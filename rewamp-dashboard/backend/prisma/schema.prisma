@@ -1,0 +1,310 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum Platform {
+  YOUTUBE
+  INSTAGRAM
+  FACEBOOK
+  LINKEDIN
+  X
+}
+
+enum ConnectionType {
+  PUBLIC_TRACKED
+  OAUTH_AUTHORIZED
+}
+
+enum AccountStatus {
+  ACTIVE
+  DISCONNECTED
+  ERROR
+}
+
+enum ConversationStatus {
+  UNREAD
+  READ
+  PENDING
+  REPLIED
+  RESOLVED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum SyncStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum DraftStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(USER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspaces        Workspace[]
+  socialAccounts    SocialAccount[]
+  assignedThreads   InboxConversation[] @relation("AssignedThreads")
+  contentDrafts     ContentDraft[]
+  activityLogs      ActivityLog[]
+  notifications     Notification[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner           User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  socialAccounts  SocialAccount[]
+  automationRules AutomationRule[]
+  contentDrafts   ContentDraft[]
+
+  @@index([ownerId])
+}
+
+model SocialAccount {
+  id                    String         @id @default(cuid())
+  workspaceId           String
+  userId                String
+  platform              Platform
+  connectionType        ConnectionType @default(PUBLIC_TRACKED)
+  externalId            String
+  name                  String
+  handle                String?
+  avatarUrl             String?
+  status                AccountStatus  @default(ACTIVE)
+  followerCount         Int            @default(0)
+  lastSyncedAt          DateTime?
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  metadata              Json?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  youtubeChannel YouTubeChannel?
+  videos         SocialVideo[]
+  conversations  InboxConversation[]
+  syncJobs       SyncJob[]
+  contentDrafts  ContentDraft[]
+
+  @@unique([workspaceId, platform, externalId])
+  @@index([userId])
+  @@index([workspaceId])
+  @@index([platform])
+}
+
+model YouTubeChannel {
+  id                String   @id @default(cuid())
+  socialAccountId   String   @unique
+  channelId         String   @unique
+  title             String
+  description       String?
+  customUrl         String?
+  thumbnailUrl      String?
+  subscriberCount   Int      @default(0)
+  viewCount         BigInt   @default(0)
+  videoCount        Int      @default(0)
+  uploadsPlaylistId String?
+  rawStats          Json?
+  updatedAt         DateTime @updatedAt
+
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+}
+
+model SocialVideo {
+  id              String    @id @default(cuid())
+  socialAccountId String
+  externalId      String
+  title           String
+  description     String?
+  thumbnailUrl    String?
+  publishedAt     DateTime?
+  duration        String?
+  viewCount       BigInt    @default(0)
+  likeCount       Int       @default(0)
+  commentCount    Int       @default(0)
+  tags            String[]  @default([])
+  categoryId      String?
+  url             String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  socialAccount SocialAccount       @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  conversations InboxConversation[]
+
+  @@unique([socialAccountId, externalId])
+  @@index([socialAccountId])
+  @@index([publishedAt])
+}
+
+model InboxConversation {
+  id              String             @id @default(cuid())
+  socialAccountId String
+  videoId         String?
+  externalThreadId String
+  platform        Platform
+  authorName      String
+  authorAvatarUrl String?
+  authorChannelId String?
+  lastMessageText String
+  lastMessageAt   DateTime
+  status          ConversationStatus @default(UNREAD)
+  priority        Priority           @default(NORMAL)
+  sentiment       String?
+  category        String?
+  unreadCount     Int                @default(1)
+  assignedToId    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  socialAccount SocialAccount  @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  video         SocialVideo?   @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  assignedTo    User?          @relation("AssignedThreads", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages      InboxMessage[]
+
+  @@unique([socialAccountId, externalThreadId])
+  @@index([socialAccountId])
+  @@index([status])
+  @@index([lastMessageAt])
+}
+
+model InboxMessage {
+  id              String   @id @default(cuid())
+  conversationId  String
+  externalId      String
+  authorName      String
+  authorAvatarUrl String?
+  isFromOwner     Boolean  @default(false)
+  text            String
+  likeCount       Int      @default(0)
+  publishedAt     DateTime
+  replyStatus     String   @default("RECEIVED")
+  createdAt       DateTime @default(now())
+
+  conversation InboxConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalId])
+  @@index([conversationId])
+  @@index([publishedAt])
+}
+
+model AutomationRule {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  name         String
+  platform     Platform @default(YOUTUBE)
+  triggerType  String
+  conditions   Json
+  actionType   String
+  actionConfig Json
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model SyncJob {
+  id              String     @id @default(cuid())
+  socialAccountId String
+  status          SyncStatus @default(PENDING)
+  itemsSynced     Int        @default(0)
+  errorMessage    String?
+  startedAt       DateTime   @default(now())
+  completedAt     DateTime?
+
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@index([socialAccountId])
+  @@index([status])
+  @@index([startedAt])
+}
+
+model ContentDraft {
+  id              String      @id @default(cuid())
+  workspaceId     String
+  userId          String
+  socialAccountId String?
+  title           String
+  body            String
+  platform        Platform    @default(YOUTUBE)
+  status          DraftStatus @default(DRAFT)
+  scheduledFor    DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String?
+  entityId   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  type      String   @default("INFO")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}

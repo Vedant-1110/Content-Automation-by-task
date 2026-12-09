@@ -1,43 +1,107 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { mockUser } from '../mocks/workspace'
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { apiFetch } from '../lib/api';
 
-type DashboardSession =
-  | { status: 'loading' }
-  | { status: 'signed-out' | 'expired' }
-  | { status: 'authenticated'; user: { name: string; initials: string; role: string } }
+export type UserRole = 'ADMIN' | 'USER';
 
-const SessionContext = createContext<DashboardSession>({ status: 'signed-out' })
-const ThemeContext = createContext<{ theme: 'light' | 'dark'; toggleTheme: () => void } | null>(null)
-
-export function DashboardProviders({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('rewamp-theme')
-    if (saved === 'light' || saved === 'dark') return saved
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  })
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.style.colorScheme = theme
-    localStorage.setItem('rewamp-theme', theme)
-  }, [theme])
-
-  const session: DashboardSession = import.meta.env.DEV
-    ? { status: 'authenticated', user: mockUser }
-    : { status: 'signed-out' }
-
-  return (
-    <SessionContext.Provider value={session}>
-      <ThemeContext.Provider value={{ theme, toggleTheme: () => setTheme((current) => current === 'light' ? 'dark' : 'light') }}>
-        {children}
-      </ThemeContext.Provider>
-    </SessionContext.Provider>
-  )
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  workspaceId: string;
 }
 
-export const useDashboardSession = () => useContext(SessionContext)
-export function useTheme() {
-  const value = useContext(ThemeContext)
-  if (!value) throw new Error('Theme provider is missing')
-  return value
+export type SessionState =
+  | { status: 'loading' }
+  | { status: 'signed-out' }
+  | { status: 'authenticated'; user: AuthUser };
+
+interface DashboardContextValue {
+  session: SessionState;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+  selectedAccountId: string;
+  setSelectedAccountId: (id: string) => void;
+  login: (email: string, password: string) => Promise<AuthUser>;
+  register: (name: string, email: string, password: string) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
+}
+
+const DashboardContext = createContext<DashboardContextValue | null>(null);
+
+export function DashboardProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<SessionState>({ status: 'loading' });
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('rewamp-theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem('rewamp-theme', theme);
+  }, [theme]);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const data = await apiFetch<{ user: AuthUser }>('/auth/me');
+      setSession({ status: 'authenticated', user: data.user });
+    } catch {
+      setSession({ status: 'signed-out' });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
+  const login = async (email: string, password: string) => {
+    const data = await apiFetch<{ user: AuthUser }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setSession({ status: 'authenticated', user: data.user });
+    return data.user;
+  };
+
+  const register = async (name: string, email: string, password: string) => {
+    const data = await apiFetch<{ user: AuthUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+    setSession({ status: 'authenticated', user: data.user });
+    return data.user;
+  };
+
+  const logout = async () => {
+    await apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    setSession({ status: 'signed-out' });
+  };
+
+  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+
+  return (
+    <DashboardContext.Provider
+      value={{
+        session,
+        theme,
+        toggleTheme,
+        selectedAccountId,
+        setSelectedAccountId,
+        login,
+        register,
+        logout,
+        refreshSession,
+      }}
+    >
+      {children}
+    </DashboardContext.Provider>
+  );
+}
+
+export function useDashboard() {
+  const ctx = useContext(DashboardContext);
+  if (!ctx) throw new Error('useDashboard must be used within DashboardProvider');
+  return ctx;
 }

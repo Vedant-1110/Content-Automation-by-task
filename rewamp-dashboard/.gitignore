@@ -14,3 +14,7 @@ coverage/
 /shared/
 /work/
 /output/
+
+backend/.env
+backend/node_modules/
+backend/dist/

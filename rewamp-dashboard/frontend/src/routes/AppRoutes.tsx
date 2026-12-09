@@ -1,43 +1,156 @@
-import { lazy, Suspense } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
-import { DashboardLayout } from '../layouts/DashboardLayout'
-import { DashboardProviders, useDashboardSession } from '../providers/dashboard'
-import { navigation } from './navigation'
+import React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useDashboard, UserRole } from '../providers/dashboard';
+import { LoginPage } from '../features/auth/LoginPage';
+import { AdminDashboard } from '../features/admin/AdminDashboard';
+import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPage';
+import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
+import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
+import Overview from '../features/overview/Overview';
+import { DashboardLayout } from '../layouts/DashboardLayout';
 
-const Overview = lazy(() => import('../features/overview/Overview'))
+function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
+  const { session } = useDashboard();
 
-function DashboardBoundary() {
-  const session = useDashboardSession()
-  if (session.status === 'loading') return <main className="route-state" role="status">Loading session…</main>
-  if (session.status !== 'authenticated') {
-    return <main className="route-state"><h1>Workspace access</h1><p>{session.status === 'expired' ? 'Your session has expired.' : 'A connected session is required to open the dashboard.'}</p></main>
+  if (session.status === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500">
+        Loading workspace...
+      </div>
+    );
   }
-  return <DashboardLayout user={session.user} />
+
+  if (session.status === 'signed-out') {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (allowedRoles && !allowedRoles.includes(session.user.role)) {
+    return <Navigate to={session.user.role === 'ADMIN' ? '/admin' : '/dashboard'} replace />;
+  }
+
+  return <>{children}</>;
+}
+
+function PlannedModule({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="p-6 max-w-4xl mx-auto">
+      <div className="p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-white mb-2">{title}</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
+      </div>
+    </div>
+  );
 }
 
 export function AppRoutes() {
+  const { session } = useDashboard();
+
   return (
-    <DashboardProviders>
-      <Suspense fallback={<main className="route-state" role="status">Loading dashboard…</main>}>
-        <Routes>
-          <Route path="/" element={<Navigate replace to="/dashboard" />} />
-          <Route path="/dashboard" element={<DashboardBoundary />}>
-            <Route index element={<Overview />} />
-            {navigation.slice(1).map(({ id, label, icon: Icon, description }) => (
-              <Route key={id} path={id} element={
-                <section className="placeholder">
-                  <div className="placeholder-icon"><Icon size={24} /></div>
-                  <h1>{label}</h1><p>{description}</p>
-                  <p className="status neutral">Planned module · Preview only</p>
-                  <Link className="text-link" to="/dashboard"><ArrowLeft size={15} /> Back to Overview</Link>
-                </section>
-              } />
-            ))}
-          </Route>
-          <Route path="*" element={<main className="route-state"><h1>Page unavailable</h1><Link className="text-link" to="/dashboard">Back to Overview</Link></main>} />
-        </Routes>
-      </Suspense>
-    </DashboardProviders>
-  )
+    <Routes>
+      <Route
+        path="/login"
+        element={
+          session.status === 'authenticated' ? (
+            <Navigate to={session.user.role === 'ADMIN' ? '/admin' : '/dashboard'} replace />
+          ) : (
+            <LoginPage />
+          )
+        }
+      />
+
+      <Route
+        path="/"
+        element={
+          session.status === 'authenticated' ? (
+            <Navigate to={session.user.role === 'ADMIN' ? '/admin' : '/dashboard'} replace />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+
+      {/* Admin Routes */}
+      <Route
+        path="/admin/*"
+        element={
+          <RequireAuth allowedRoles={['ADMIN']}>
+            <DashboardLayout isAdmin>
+              <Routes>
+                <Route index element={<AdminDashboard activeTab="overview" />} />
+                <Route path="users" element={<AdminDashboard activeTab="users" />} />
+                <Route path="accounts" element={<AdminDashboard activeTab="accounts" />} />
+                <Route path="sync" element={<AdminDashboard activeTab="sync" />} />
+                <Route path="*" element={<Navigate to="/admin" replace />} />
+              </Routes>
+            </DashboardLayout>
+          </RequireAuth>
+        }
+      />
+
+      {/* User Dashboard Routes */}
+      <Route
+        path="/dashboard/*"
+        element={
+          <RequireAuth allowedRoles={['USER', 'ADMIN']}>
+            <DashboardLayout>
+              <Routes>
+                <Route index element={<Overview />} />
+                <Route path="accounts" element={<ConnectedAccountsPage />} />
+                <Route path="inbox" element={<SmartInboxPage />} />
+                <Route path="trends" element={<TrendDiscoveryPage />} />
+                <Route
+                  path="studio"
+                  element={
+                    <PlannedModule
+                      title="Content Studio"
+                      description="AI content ideation, captions, hooks, and script drafting (Stage 3)."
+                    />
+                  }
+                />
+                <Route
+                  path="videos"
+                  element={
+                    <PlannedModule
+                      title="Video Creation"
+                      description="Video concepts, storyboards, and asset management (Stage 3)."
+                    />
+                  }
+                />
+                <Route
+                  path="calendar"
+                  element={
+                    <PlannedModule
+                      title="Publishing Calendar"
+                      description="Schedule and queue posts across connected social accounts (Stage 3)."
+                    />
+                  }
+                />
+                <Route
+                  path="analytics"
+                  element={
+                    <PlannedModule
+                      title="Analytics"
+                      description="Detailed channel and video-level performance metrics."
+                    />
+                  }
+                />
+                <Route
+                  path="settings"
+                  element={
+                    <PlannedModule
+                      title="Profile & Settings"
+                      description="Manage your workspace preferences and connected integrations."
+                    />
+                  }
+                />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+            </DashboardLayout>
+          </RequireAuth>
+        }
+      />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
 }

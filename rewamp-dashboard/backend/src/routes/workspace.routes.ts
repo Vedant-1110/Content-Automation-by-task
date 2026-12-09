@@ -1,0 +1,157 @@
+import { Router, Response } from 'express';
+import { z } from 'zod';
+import { prisma } from '../utils/prisma.js';
+import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { getYouTubeCategories, searchYouTubeTrends } from '../services/youtube.service.js';
+
+const router = Router();
+router.use(requireAuth);
+
+// Trend Discovery (YouTube Data API v3)
+router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { q, regionCode, categoryId } = req.query as Record<string, string | undefined>;
+    const items = await searchYouTubeTrends({
+      query: q,
+      regionCode: regionCode || 'US',
+      videoCategoryId: categoryId,
+    });
+    res.json({ items });
+  } catch (err) {
+    console.error('Trends error:', err);
+    res.status(500).json({ error: (err as Error).message || 'Failed to fetch YouTube trends' });
+  }
+});
+
+router.get('/trends/categories', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { regionCode } = req.query as { regionCode?: string };
+    const categories = await getYouTubeCategories(regionCode || 'US');
+    res.json({ categories });
+  } catch (err) {
+    console.error('Categories error:', err);
+    res.status(500).json({ error: (err as Error).message || 'Failed to load categories' });
+  }
+});
+
+// Analytics Overview (Real collected data from PostgreSQL)
+router.get('/analytics/overview', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { accountId } = req.query as { accountId?: string };
+    const accountFilter =
+      accountId && accountId !== 'all'
+        ? { id: accountId, workspaceId: req.user!.workspaceId }
+        : { workspaceId: req.user!.workspaceId };
+
+    const accounts = await prisma.socialAccount.findMany({
+      where: accountFilter,
+      include: { youtubeChannel: true },
+    });
+
+    const accountIds = accounts.map((a) => a.id);
+
+    const [videos, unreadInboxCount, totalInboxCount] = await Promise.all([
+      prisma.socialVideo.findMany({
+        where: { socialAccountId: { in: accountIds } },
+        orderBy: { publishedAt: 'desc' },
+        take: 20,
+      }),
+      prisma.inboxConversation.count({
+        where: { socialAccountId: { in: accountIds }, status: 'UNREAD' },
+      }),
+      prisma.inboxConversation.count({
+        where: { socialAccountId: { in: accountIds } },
+      }),
+    ]);
+
+    const totalSubscribers = accounts.reduce((sum, a) => sum + a.followerCount, 0);
+    const totalViews = videos.reduce((sum, v) => sum + Number(v.viewCount), 0);
+    const totalLikes = videos.reduce((sum, v) => sum + v.likeCount, 0);
+
+    res.json({
+      summary: {
+        connectedAccounts: accounts.length,
+        totalSubscribers,
+        totalViews,
+        totalLikes,
+        totalVideos: videos.length,
+        unreadInboxCount,
+        totalInboxCount,
+      },
+      accounts,
+      recentVideos: videos,
+    });
+  } catch (err) {
+    console.error('Analytics overview error:', err);
+    res.status(500).json({ error: 'Failed to load analytics' });
+  }
+});
+
+// Content Studio Drafts
+router.get('/studio/drafts', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const drafts = await prisma.contentDraft.findMany({
+      where: { workspaceId: req.user!.workspaceId },
+      include: {
+        socialAccount: { select: { id: true, name: true, platform: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    res.json({ drafts });
+  } catch (err) {
+    console.error('List drafts error:', err);
+    res.status(500).json({ error: 'Failed to load drafts' });
+  }
+});
+
+const draftSchema = z.object({
+  title: z.string().min(1).max(200),
+  body: z.string().min(1),
+  platform: z.enum(['YOUTUBE', 'INSTAGRAM', 'FACEBOOK', 'LINKEDIN', 'X']).default('YOUTUBE'),
+  socialAccountId: z.string().optional(),
+  scheduledFor: z.string().optional(),
+});
+
+router.post('/studio/drafts', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = draftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid draft data' });
+      return;
+    }
+
+    const draft = await prisma.contentDraft.create({
+      data: {
+        workspaceId: req.user!.workspaceId,
+        userId: req.user!.id,
+        title: parsed.data.title,
+        body: parsed.data.body,
+        platform: parsed.data.platform,
+        socialAccountId: parsed.data.socialAccountId || null,
+        scheduledFor: parsed.data.scheduledFor ? new Date(parsed.data.scheduledFor) : null,
+        status: parsed.data.scheduledFor ? 'SCHEDULED' : 'DRAFT',
+      },
+    });
+    res.status(201).json({ draft });
+  } catch (err) {
+    console.error('Create draft error:', err);
+    res.status(500).json({ error: 'Failed to save draft' });
+  }
+});
+
+// Notifications
+router.get('/notifications', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const notifications = await prisma.notification.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    res.json({ notifications });
+  } catch (err) {
+    console.error('Notifications error:', err);
+    res.status(500).json({ error: 'Failed to load notifications' });
+  }
+});
+
+export default router;

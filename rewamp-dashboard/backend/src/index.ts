@@ -1,0 +1,81 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import bcrypt from 'bcryptjs';
+import { prisma } from './utils/prisma.js';
+import authRoutes from './routes/auth.routes.js';
+import adminRoutes from './routes/admin.routes.js';
+import accountsRoutes from './routes/accounts.routes.js';
+import inboxRoutes from './routes/inbox.routes.js';
+import workspaceRoutes from './routes/workspace.routes.js';
+
+const app = express();
+const PORT = Number(process.env.PORT) || 4000;
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+
+app.use(
+  cors({
+    origin: [FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000'],
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '2mb' }));
+app.use(cookieParser());
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'rewamp-dashboard-backend',
+    youtubeApiConfigured: Boolean(process.env.YOUTUBE_API_KEY),
+  });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/accounts', accountsRoutes);
+app.use('/api/inbox', inboxRoutes);
+app.use('/api/workspace', workspaceRoutes);
+
+async function seedDefaults() {
+  try {
+    const adminEmail = 'admin@rewamp.io';
+    const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
+    if (!existingAdmin) {
+      const passwordHash = await bcrypt.hash('Admin@123', 10);
+      await prisma.user.create({
+        data: {
+          email: adminEmail,
+          name: 'Platform Admin',
+          passwordHash,
+          role: 'ADMIN',
+          workspaces: { create: { name: 'Admin Workspace' } },
+        },
+      });
+      console.log('Seeded default ADMIN: admin@rewamp.io / Admin@123');
+    }
+
+    const userEmail = 'creator@rewamp.io';
+    const existingUser = await prisma.user.findUnique({ where: { email: userEmail } });
+    if (!existingUser) {
+      const passwordHash = await bcrypt.hash('Creator@123', 10);
+      await prisma.user.create({
+        data: {
+          email: userEmail,
+          name: 'Alex Creator',
+          passwordHash,
+          role: 'USER',
+          workspaces: { create: { name: 'Alex Creator Workspace' } },
+        },
+      });
+      console.log('Seeded default USER: creator@rewamp.io / Creator@123');
+    }
+  } catch (err) {
+    console.warn('Seed skipped (database may not be migrated yet):', (err as Error).message);
+  }
+}
+
+app.listen(PORT, () => {
+  console.log(`Backend server listening on http://localhost:${PORT}`);
+  void seedDefaults();
+});
