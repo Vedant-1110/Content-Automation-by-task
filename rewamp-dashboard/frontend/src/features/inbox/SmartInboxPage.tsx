@@ -8,6 +8,7 @@ import {
   Send,
   AlertCircle,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useDashboard } from '../../providers/dashboard';
@@ -57,6 +58,10 @@ export function SmartInboxPage() {
   const [replyText, setReplyText] = useState('');
   const [loading, setLoading] = useState(true);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [automationMode, setAutomationMode] = useState<'MANUAL' | 'SMART_REPLY' | 'RULE_BASED' | 'AI_AUTO'>('SMART_REPLY');
+  const [tone, setTone] = useState('friendly');
+  const [suggestions, setSuggestions] = useState<Array<{ id: string; text: string }>>([]);
+  const [generatingAi, setGeneratingAi] = useState(false);
 
   const loadConversations = async () => {
     setLoading(true);
@@ -240,6 +245,17 @@ export function SmartInboxPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <select
+                  value={automationMode}
+                  onChange={(e) => setAutomationMode(e.target.value as typeof automationMode)}
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  title="Reply Automation Mode"
+                >
+                  <option value="MANUAL">Manual Reply</option>
+                  <option value="SMART_REPLY">AI Smart Reply</option>
+                  <option value="RULE_BASED">Rule-Based</option>
+                  <option value="AI_AUTO">AI Auto (Simulated)</option>
+                </select>
                 <button
                   onClick={() => void handleStatusChange('PENDING')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -297,7 +313,32 @@ export function SmartInboxPage() {
               ))}
             </div>
 
-            <form onSubmit={handleSendReply} className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <form onSubmit={handleSendReply} className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              {suggestions.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                    <span className="inline-flex items-center gap-1">
+                      <Sparkles className="h-3 w-3" /> AI Suggestions (Simulated — click to edit)
+                    </span>
+                    <button type="button" onClick={() => setSuggestions([])} className="underline">
+                      Clear
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {suggestions.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setReplyText(s.text)}
+                        className="text-left text-xs p-2 rounded bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900 hover:border-indigo-400"
+                      >
+                        {s.text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {activeConv.socialAccount.connectionType === 'PUBLIC_TRACKED' && (
                 <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-lg">
                   <AlertCircle className="h-4 w-4 shrink-0" />
@@ -322,6 +363,37 @@ export function SmartInboxPage() {
                   }
                   className="flex-1 px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-50"
                 />
+                <select
+                  value={tone}
+                  onChange={(e) => setTone(e.target.value)}
+                  className="px-2 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  <option value="friendly">Friendly</option>
+                  <option value="professional">Professional</option>
+                  <option value="formal">Formal</option>
+                  <option value="conversational">Conversational</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={generatingAi}
+                  onClick={async () => {
+                    if (!activeConv) return;
+                    setGeneratingAi(true);
+                    try {
+                      const res = await apiFetch<{ suggestions: Array<{ id: string; text: string }> }>(
+                        `/inbox/conversations/${activeConv.id}/smart-replies`,
+                        { method: 'POST', body: JSON.stringify({ tone }) }
+                      );
+                      setSuggestions(res.suggestions);
+                    } finally {
+                      setGeneratingAi(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generatingAi ? 'Drafting...' : 'AI Reply'}
+                </button>
                 <button
                   type="submit"
                   disabled={activeConv.socialAccount.connectionType === 'PUBLIC_TRACKED' || !replyText.trim()}

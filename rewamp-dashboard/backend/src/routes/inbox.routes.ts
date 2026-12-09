@@ -196,4 +196,97 @@ router.get('/rules', async (req: AuthRequest, res: Response): Promise<void> => {
   }
 });
 
+router.post('/rules', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { name, keyword, replyText } = req.body as {
+      name?: string;
+      keyword?: string;
+      replyText?: string;
+    };
+    if (!name?.trim() || !keyword?.trim() || !replyText?.trim()) {
+      res.status(400).json({ error: 'name, keyword, and replyText are required' });
+      return;
+    }
+    const rule = await prisma.automationRule.create({
+      data: {
+        workspaceId: req.user!.workspaceId,
+        name: name.trim(),
+        platform: 'YOUTUBE',
+        triggerType: 'KEYWORD_MATCH',
+        conditions: { keyword: keyword.trim().toLowerCase() },
+        actionType: 'SEND_PREDEFINED_REPLY',
+        actionConfig: { replyText: replyText.trim() },
+        isActive: true,
+      },
+    });
+    res.status(201).json({ rule });
+  } catch (err) {
+    console.error('Create rule error:', err);
+    res.status(500).json({ error: 'Failed to create rule' });
+  }
+});
+
+router.delete('/rules/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    await prisma.automationRule.deleteMany({
+      where: { id: String(req.params.id), workspaceId: req.user!.workspaceId },
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Delete rule error:', err);
+    res.status(500).json({ error: 'Failed to delete rule' });
+  }
+});
+
+router.post('/conversations/:id/smart-replies', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { tone = 'friendly' } = req.body as { tone?: string };
+    const conv = await prisma.inboxConversation.findFirst({
+      where: { id, socialAccount: { workspaceId: req.user!.workspaceId } },
+      include: { video: true },
+    });
+
+    if (!conv) {
+      res.status(404).json({ error: 'Conversation not found' });
+      return;
+    }
+
+    const author = conv.authorName.replace(/^@/, '');
+    const videoTitle = conv.video?.title || 'our video';
+    const suggestionsByTone: Record<string, string[]> = {
+      friendly: [
+        `Thanks so much, ${author}! Really glad you enjoyed "${videoTitle}"! 🙌`,
+        `Appreciate the support, ${author}! More videos like this coming soon!`,
+        `Thank you for watching, ${author}! Let us know what you'd like to see next.`,
+      ],
+      professional: [
+        `Thank you for your feedback, ${author}. We appreciate you watching "${videoTitle}".`,
+        `We appreciate your comment, ${author}. Please feel free to share any questions.`,
+        `Thank you for engaging with "${videoTitle}", ${author}.`,
+      ],
+      formal: [
+        `Dear ${author}, thank you for taking the time to comment on "${videoTitle}".`,
+        `We sincerely appreciate your response regarding "${videoTitle}", ${author}.`,
+        `Thank you for your thoughtful feedback, ${author}.`,
+      ],
+      conversational: [
+        `Hey ${author}! Thanks for checking out "${videoTitle}" — glad you liked it!`,
+        `Awesome to hear, ${author}! What was your favorite part?`,
+        `Thanks ${author}! Stay tuned for the next one!`,
+      ],
+    };
+
+    const suggestions = suggestionsByTone[tone] || suggestionsByTone.friendly;
+    res.json({
+      simulated: true,
+      tone,
+      suggestions: suggestions.map((text, idx) => ({ id: `sug-${idx}`, text })),
+    });
+  } catch (err) {
+    console.error('Smart reply error:', err);
+    res.status(500).json({ error: 'Failed to generate smart replies' });
+  }
+});
+
 export default router;
