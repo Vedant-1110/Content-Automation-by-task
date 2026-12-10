@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, RefreshCw, Clock, Sparkles, CheckCircle2 } from 'lucide-react';
+import { BarChart3, RefreshCw, Clock, Sparkles, CheckCircle2, Plus, Zap } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 
 interface BaselineData {
@@ -27,23 +27,37 @@ interface SnapshotItem {
   status: 'settled' | 'unsettled';
 }
 
+interface InsightRuleItem {
+  id: string;
+  name: string;
+  metricKey: string;
+  comparison: string;
+  threshold: number;
+  decisionTemplate: string;
+  severity: string;
+}
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function AnalyticsPage() {
   const [baseline, setBaseline] = useState<BaselineData | null>(null);
   const [cells, setCells] = useState<HeatmapCell[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
+  const [rules, setRules] = useState<InsightRuleItem[]>([]);
+  const [newRule, setNewRule] = useState({ name: '', metricKey: 'medianViews', comparison: 'gt', threshold: 500, decisionTemplate: '' });
   const [syncing, setSyncing] = useState(false);
 
   const loadAll = async () => {
-    const [b, h, s] = await Promise.all([
+    const [b, h, s, r] = await Promise.all([
       apiFetch<BaselineData>('/analytics/baseline'),
       apiFetch<{ cells: HeatmapCell[] }>('/analytics/heatmap'),
       apiFetch<{ snapshots: SnapshotItem[] }>('/analytics/snapshots'),
+      apiFetch<{ rules: InsightRuleItem[] }>('/analytics/rules'),
     ]);
     setBaseline(b);
     setCells(h.cells);
     setSnapshots(s.snapshots);
+    setRules(r.rules);
   };
 
   useEffect(() => {
@@ -118,6 +132,90 @@ export function AnalyticsPage() {
               ))}
           </div>
         )}
+      </div>
+
+      {/* Editable Insight Rules Engine (A-05) */}
+      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+          <Zap className="h-4 w-4 text-indigo-600" />
+          Insight Rules Engine (A-05)
+        </h2>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!newRule.name.trim() || !newRule.decisionTemplate.trim()) return;
+            await apiFetch('/analytics/rules', {
+              method: 'POST',
+              body: JSON.stringify(newRule),
+            });
+            setNewRule({ name: '', metricKey: 'medianViews', comparison: 'gt', threshold: 500, decisionTemplate: '' });
+            await loadAll();
+          }}
+          className="grid grid-cols-1 md:grid-cols-6 gap-2"
+        >
+          <input
+            type="text"
+            required
+            placeholder="Rule name"
+            value={newRule.name}
+            onChange={(e) => setNewRule({ ...newRule, name: e.target.value })}
+            className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
+          <select
+            value={newRule.metricKey}
+            onChange={(e) => setNewRule({ ...newRule, metricKey: e.target.value })}
+            className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          >
+            <option value="medianViews">Median Views</option>
+            <option value="totalLikes">Total Likes</option>
+          </select>
+          <select
+            value={newRule.comparison}
+            onChange={(e) => setNewRule({ ...newRule, comparison: e.target.value })}
+            className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          >
+            <option value="gt">&gt; Greater than</option>
+            <option value="lt">&lt; Less than</option>
+          </select>
+          <input
+            type="number"
+            required
+            value={newRule.threshold}
+            onChange={(e) => setNewRule({ ...newRule, threshold: Number(e.target.value) })}
+            className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
+          <input
+            type="text"
+            required
+            placeholder="Decision / advice text"
+            value={newRule.decisionTemplate}
+            onChange={(e) => setNewRule({ ...newRule, decisionTemplate: e.target.value })}
+            className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            <Plus className="h-4 w-4" /> Add Rule
+          </button>
+        </form>
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {rules.length === 0 ? (
+            <p className="text-xs text-slate-500 py-2">No insight rules yet. Add one above.</p>
+          ) : (
+            rules.map((r) => (
+              <div key={r.id} className="py-2.5 flex items-center justify-between text-sm">
+                <div>
+                  <span className="font-medium text-slate-900 dark:text-white">{r.name}</span>
+                  <span className="ml-2 text-xs text-slate-500">
+                    IF {r.metricKey} {r.comparison === 'gt' ? '>' : '<'} {r.threshold} → {r.decisionTemplate}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       {/* After-Post Snapshots */}

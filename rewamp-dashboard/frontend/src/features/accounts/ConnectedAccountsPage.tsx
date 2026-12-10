@@ -184,7 +184,12 @@ export function ConnectedAccountsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {acc.avatarUrl ? (
-                    <img src={acc.avatarUrl} alt={acc.name} className="h-11 w-11 rounded-full object-cover border border-slate-200 dark:border-slate-700" />
+                    <img
+                      src={acc.avatarUrl}
+                      alt={acc.name}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 rounded-full object-cover border border-slate-200 dark:border-slate-700"
+                    />
                   ) : (
                     <div className="h-11 w-11 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
                       <PlaySquare className="h-5 w-5" />
@@ -240,6 +245,23 @@ export function ConnectedAccountsPage() {
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingId === acc.id ? 'animate-spin' : ''}`} />
                   {syncingId === acc.id ? 'Syncing...' : 'Sync Now'}
                 </button>
+                {(acc.status !== 'ACTIVE' || acc.connectionType === 'PUBLIC_TRACKED') && acc.platform === 'YOUTUBE' && (
+                  <button
+                    onClick={async () => {
+                      setError(null);
+                      try {
+                        const res = await apiFetch<{ url: string }>('/accounts/oauth/google/url');
+                        window.location.href = res.url;
+                      } catch (err) {
+                        setError((err as Error).message);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                    title="Reconnect / Authorize with Google OAuth"
+                  >
+                    Reconnect
+                  </button>
+                )}
                 <button
                   onClick={() => void handleDisconnect(acc.id, acc.name)}
                   className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:border-rose-200"
