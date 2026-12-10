@@ -10,6 +10,7 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
   name: z.string().min(2).max(80),
+  role: z.enum(['STRATEGIST', 'APPROVER']).default('STRATEGIST'),
 });
 
 const loginSchema = z.object({
@@ -32,7 +33,7 @@ router.post('/register', async (req, res: Response): Promise<void> => {
       return;
     }
 
-    const { email, password, name } = parsed.data;
+    const { email, password, name, role } = parsed.data;
     const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     if (existing) {
       res.status(409).json({ error: 'Email is already registered' });
@@ -40,13 +41,13 @@ router.post('/register', async (req, res: Response): Promise<void> => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    // Security: Always assign USER role on public registration; never allow self-assigning ADMIN
+    // Security: Never allow self-assigning ADMIN on public registration
     const user = await prisma.user.create({
       data: {
         email: email.toLowerCase(),
         passwordHash,
         name,
-        role: 'USER',
+        role,
         workspaces: {
           create: { name: `${name}'s Workspace` },
         },

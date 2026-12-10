@@ -78,7 +78,7 @@ const createUserSchema = z.object({
   email: z.string().email(),
   name: z.string().min(2).max(80),
   password: z.string().min(6),
-  role: z.enum(['ADMIN', 'USER']).default('USER'),
+  role: z.enum(['ADMIN', 'STRATEGIST', 'APPROVER', 'USER']).default('STRATEGIST'),
 });
 
 router.post('/users', async (req: AuthRequest, res: Response): Promise<void> => {

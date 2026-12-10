@@ -9,6 +9,7 @@ import adminRoutes from './routes/admin.routes.js';
 import accountsRoutes from './routes/accounts.routes.js';
 import inboxRoutes from './routes/inbox.routes.js';
 import workspaceRoutes from './routes/workspace.routes.js';
+import onboardingRoutes from './routes/onboarding.routes.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -36,6 +37,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/accounts', accountsRoutes);
 app.use('/api/inbox', inboxRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/onboarding', onboardingRoutes);
 
 async function seedDefaults() {
   try {

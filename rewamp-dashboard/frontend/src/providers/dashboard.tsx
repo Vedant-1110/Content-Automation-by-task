@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../lib/api';
 
-export type UserRole = 'ADMIN' | 'USER';
+export type UserRole = 'ADMIN' | 'STRATEGIST' | 'APPROVER' | 'USER';
 
 export interface AuthUser {
   id: string;
@@ -23,7 +23,7 @@ interface DashboardContextValue {
   selectedAccountId: string;
   setSelectedAccountId: (id: string) => void;
   login: (email: string, password: string) => Promise<AuthUser>;
-  register: (name: string, email: string, password: string) => Promise<AuthUser>;
+  register: (name: string, email: string, password: string, role?: 'STRATEGIST' | 'APPROVER') => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -65,10 +65,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   };
 
-  const register = async (name: string, email: string, password: string) => {
+  const register = async (name: string, email: string, password: string, role: 'STRATEGIST' | 'APPROVER' = 'STRATEGIST') => {
     const data = await apiFetch<{ user: AuthUser }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, role }),
     });
     setSession({ status: 'authenticated', user: data.user });
     return data.user;

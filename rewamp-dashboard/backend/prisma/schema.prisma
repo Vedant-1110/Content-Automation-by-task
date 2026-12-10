@@ -9,6 +9,8 @@ datasource db {
 
 enum Role {
   ADMIN
+  STRATEGIST
+  APPROVER
   USER
 }
 
@@ -70,6 +72,7 @@ model User {
   updatedAt    DateTime @updatedAt
 
   workspaces        Workspace[]
+  memberships       Membership[]
   socialAccounts    SocialAccount[]
   assignedThreads   InboxConversation[] @relation("AssignedThreads")
   contentDrafts     ContentDraft[]
@@ -88,6 +91,8 @@ model Workspace {
   updatedAt DateTime @updatedAt
 
   owner           User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  memberships     Membership[]
+  creators        Creator[]
   socialAccounts  SocialAccount[]
   automationRules AutomationRule[]
   contentDrafts   ContentDraft[]
@@ -95,9 +100,40 @@ model Workspace {
   @@index([ownerId])
 }
 
+model Membership {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        Role     @default(USER)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Creator {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  handle      String?
+  niche       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccounts SocialAccount[]
+
+  @@index([workspaceId])
+}
+
 model SocialAccount {
   id                    String         @id @default(cuid())
   workspaceId           String
+  creatorId             String?
   userId                String
   platform              Platform
   connectionType        ConnectionType @default(PUBLIC_TRACKED)
@@ -116,6 +152,7 @@ model SocialAccount {
   updatedAt             DateTime       @updatedAt
 
   workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator        Creator?            @relation(fields: [creatorId], references: [id], onDelete: SetNull)
   user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   youtubeChannel YouTubeChannel?
   videos         SocialVideo[]
@@ -125,7 +162,7 @@ model SocialAccount {
 
   @@unique([workspaceId, platform, externalId])
   @@index([userId])
-  @@index([workspaceId])
+  @@index([workspaceId, creatorId])
   @@index([platform])
 }
 
@@ -292,6 +329,30 @@ model ActivityLog {
 
   @@index([userId])
   @@index([createdAt])
+}
+
+model OnboardingPreference {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  data        Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+}
+
+model OnboardingTopic {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  data        Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
 }
 
 model Notification {

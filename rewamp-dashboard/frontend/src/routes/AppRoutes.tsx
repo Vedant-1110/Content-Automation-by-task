@@ -6,6 +6,8 @@ import { AdminDashboard } from '../features/admin/AdminDashboard';
 import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPage';
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
+import { OnboardingPage } from '../features/onboarding/OnboardingPage';
+import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 
@@ -87,17 +89,33 @@ export function AppRoutes() {
         }
       />
 
-      {/* User Dashboard Routes */}
+      {/* Approver Routes */}
+      <Route
+        path="/approvals/*"
+        element={
+          <RequireAuth allowedRoles={['APPROVER', 'ADMIN']}>
+            <DashboardLayout>
+              <Routes>
+                <Route index element={<ApproverDashboard />} />
+                <Route path="*" element={<Navigate to="/approvals" replace />} />
+              </Routes>
+            </DashboardLayout>
+          </RequireAuth>
+        }
+      />
+
+      {/* User / Strategist Dashboard Routes */}
       <Route
         path="/dashboard/*"
         element={
-          <RequireAuth allowedRoles={['USER', 'ADMIN']}>
+          <RequireAuth allowedRoles={['STRATEGIST', 'USER', 'ADMIN']}>
             <DashboardLayout>
               <Routes>
                 <Route index element={<Overview />} />
                 <Route path="accounts" element={<ConnectedAccountsPage />} />
                 <Route path="inbox" element={<SmartInboxPage />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
+                <Route path="onboarding" element={<OnboardingPage />} />
                 <Route
                   path="studio"
                   element={

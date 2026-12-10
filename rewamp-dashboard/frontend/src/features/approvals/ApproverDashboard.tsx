@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Clock, FileText, XCircle } from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+
+interface DraftItem {
+  id: string;
+  title: string;
+  body: string;
+  platform: string;
+  status: string;
+  updatedAt: string;
+}
+
+export function ApproverDashboard() {
+  const [drafts, setDrafts] = useState<DraftItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiFetch<{ drafts: DraftItem[] }>('/workspace/studio/drafts')
+      .then((d) => setDrafts(d.drafts))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+          <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+          Content Approval Queue
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Review and approve scheduled posts, scripts, and AI-drafted replies before publishing.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2].map((i) => (
+            <div key={i} className="h-24 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+          ))}
+        </div>
+      ) : drafts.length === 0 ? (
+        <div className="p-10 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-center">
+          <Clock className="h-8 w-8 text-slate-400 mx-auto mb-2" />
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">No items awaiting approval</h3>
+          <p className="text-xs text-slate-500 mt-1">
+            When strategists submit content drafts or AI replies for review, they will appear here.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {drafts.map((d) => (
+            <div key={d.id} className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <FileText className="h-4 w-4 text-indigo-600" />
+                  <span className="text-sm font-semibold text-slate-900 dark:text-white">{d.title}</span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{d.platform}</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{d.body}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                </button>
+                <button className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50">
+                  <XCircle className="h-3.5 w-3.5" /> Reject
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

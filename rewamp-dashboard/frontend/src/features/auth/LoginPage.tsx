@@ -10,6 +10,7 @@ export function LoginPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState<'STRATEGIST' | 'APPROVER'>('STRATEGIST');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -21,8 +22,16 @@ export function LoginPage() {
       const user =
         mode === 'login'
           ? await login(email, password)
-          : await register(name, email, password);
-      navigate(user.role === 'ADMIN' ? '/admin' : '/dashboard', { replace: true });
+          : await register(name, email, password, role);
+      const target =
+        user.role === 'ADMIN'
+          ? '/admin'
+          : user.role === 'APPROVER'
+            ? '/approvals'
+            : mode === 'register'
+              ? '/dashboard/onboarding'
+              : '/dashboard';
+      navigate(target, { replace: true });
     } catch (err) {
       setError((err as Error).message || 'Authentication failed');
     } finally {
@@ -64,22 +73,37 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Full Name
-              </label>
-              <div className="relative">
-                <UserIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Alex Creator"
-                  className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Full Name
+                </label>
+                <div className="relative">
+                  <UserIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Alex Creator"
+                    className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
               </div>
-            </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Role
+                </label>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as 'STRATEGIST' | 'APPROVER')}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="STRATEGIST">Strategist (Create goals, ideas, plans &amp; channels)</option>
+                  <option value="APPROVER">Approver (Review &amp; approve content only)</option>
+                </select>
+              </div>
+            </>
           )}
 
           <div>
@@ -126,36 +150,41 @@ export function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 dark:text-slate-400">
-          {mode === 'login' ? (
-            <>
-              Don&apos;t have an account?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError(null);
-                }}
-                className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
-              >
-                Sign up
-              </button>
-            </>
-          ) : (
-            <>
-              Already have an account?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                }}
-                className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
-              >
-                Sign in
-              </button>
-            </>
-          )}
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div>
+            {mode === 'login' ? (
+              <>
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError(null);
+                  }}
+                  className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
+                >
+                  Sign up
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError(null);
+                  }}
+                  className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
+                >
+                  Sign in
+                </button>
+              </>
+            )}
+          </div>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500">
+            Roles: <strong>Admin</strong> (/admin) · <strong>Strategist</strong> (/dashboard) · <strong>Approver</strong> (/approvals)
+          </div>
         </div>
       </div>
     </div>
