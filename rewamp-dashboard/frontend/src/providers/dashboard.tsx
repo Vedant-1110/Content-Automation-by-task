@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch, setStoredToken } from '../lib/api';
 
 export type UserRole = 'ADMIN' | 'STRATEGIST' | 'APPROVER' | 'USER';
 
@@ -47,8 +47,20 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await apiFetch<{ user: AuthUser }>('/auth/me');
       setSession({ status: 'authenticated', user: data.user });
-    } catch {
-      setSession({ status: 'signed-out' });
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setStoredToken(null);
+        setSession({ status: 'signed-out' });
+        return;
+      }
+      // Retry once in case backend was restarting
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const data = await apiFetch<{ user: AuthUser }>('/auth/me');
+        setSession({ status: 'authenticated', user: data.user });
+      } catch {
+        setSession({ status: 'signed-out' });
+      }
     }
   }, []);
 
@@ -57,25 +69,28 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [refreshSession]);
 
   const login = async (email: string, password: string) => {
-    const data = await apiFetch<{ user: AuthUser }>('/auth/login', {
+    const data = await apiFetch<{ user: AuthUser; token?: string }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
+    if (data.token) setStoredToken(data.token);
     setSession({ status: 'authenticated', user: data.user });
     return data.user;
   };
 
   const register = async (name: string, email: string, password: string, role: 'STRATEGIST' | 'APPROVER' = 'STRATEGIST') => {
-    const data = await apiFetch<{ user: AuthUser }>('/auth/register', {
+    const data = await apiFetch<{ user: AuthUser; token?: string }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name, email, password, role }),
     });
+    if (data.token) setStoredToken(data.token);
     setSession({ status: 'authenticated', user: data.user });
     return data.user;
   };
 
   const logout = async () => {
     await apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    setStoredToken(null);
     setSession({ status: 'signed-out' });
   };
 
