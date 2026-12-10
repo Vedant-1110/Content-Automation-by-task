@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   Shield,
+  Layers,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
 import { apiFetch } from '../lib/api';
@@ -34,6 +35,7 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/accounts', label: 'Connected Accounts', icon: Link2 },
   { to: '/dashboard/inbox', label: 'Smart Inbox', icon: MessageSquare },
   { to: '/dashboard/trends', label: 'Trend Discovery', icon: TrendingUp },
+  { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/videos', label: 'Video Creation', icon: Video },
   { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },

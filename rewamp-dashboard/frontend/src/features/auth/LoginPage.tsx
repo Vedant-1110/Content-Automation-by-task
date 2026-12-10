@@ -56,7 +56,7 @@ export function LoginPage() {
           : user.role === 'APPROVER'
             ? '/approvals'
             : mode === 'register'
-              ? '/dashboard/onboarding'
+              ? '/onboarding'
               : '/dashboard';
       navigate(target, { replace: true });
     } catch (err) {
