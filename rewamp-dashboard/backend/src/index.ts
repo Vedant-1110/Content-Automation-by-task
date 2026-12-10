@@ -29,6 +29,16 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'rewamp-dashboard-backend',
     youtubeApiConfigured: Boolean(process.env.YOUTUBE_API_KEY),
+    bufferApiConfigured: Boolean(process.env.BUFFER_API_KEY),
+    linkedinApiConfigured: Boolean(
+      process.env.BUFFER_API_KEY ||
+        (process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET) ||
+        process.env.LINKEDIN_ACCESS_TOKEN
+    ),
+    facebookApiConfigured: Boolean(
+      (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
+        process.env.FACEBOOK_ACCESS_TOKEN
+    ),
   });
 });
 
