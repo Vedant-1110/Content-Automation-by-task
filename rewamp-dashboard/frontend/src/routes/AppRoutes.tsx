@@ -53,7 +53,18 @@ export function AppRoutes() {
         path="/login"
         element={
           session.status === 'authenticated' ? (
-            <Navigate to={session.user.role === 'ADMIN' ? '/admin' : '/dashboard'} replace />
+            <Navigate
+              to={
+                session.user.role === 'ADMIN'
+                  ? '/admin'
+                  : session.user.role === 'APPROVER'
+                    ? '/approvals'
+                    : sessionStorage.getItem('just_registered')
+                      ? '/dashboard/onboarding'
+                      : '/dashboard'
+              }
+              replace
+            />
           ) : (
             <LoginPage />
           )

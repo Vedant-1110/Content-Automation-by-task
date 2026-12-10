@@ -47,7 +47,7 @@ export default function Overview() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
-            Welcome back, {userName}
+            Welcome, {userName}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Real-time overview of your connected channels, synced videos, and Smart Inbox.

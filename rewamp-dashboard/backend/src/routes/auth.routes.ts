@@ -2,13 +2,21 @@ import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
+import { sendEmail } from '../utils/mailer.js';
 import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
 
 const router = Router();
 
+const passwordPolicy = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .regex(/[A-Za-z]/, 'Password must include a letter')
+  .regex(/\d/, 'Password must include a number')
+  .regex(/[^A-Za-z0-9]/, 'Password must include a special character');
+
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: passwordPolicy,
   name: z.string().min(2).max(80),
   role: z.enum(['STRATEGIST', 'APPROVER']).default('STRATEGIST'),
 });
@@ -58,6 +66,12 @@ router.post('/register', async (req, res: Response): Promise<void> => {
     await prisma.activityLog.create({
       data: { userId: user.id, action: 'USER_REGISTERED', entityType: 'User', entityId: user.id },
     });
+
+    void sendEmail({
+      to: user.email,
+      subject: 'Welcome to Rewamp Social AI',
+      html: `<p>Hi ${user.name},</p><p>Your <strong>${user.role}</strong> account is ready on Rewamp Social AI.</p>`,
+    }).catch((err) => console.warn('Welcome email failed:', (err as Error).message));
 
     const token = signToken({ userId: user.id, role: user.role });
     res.cookie('auth_token', token, COOKIE_OPTIONS);
@@ -111,6 +125,12 @@ router.post('/login', async (req, res: Response): Promise<void> => {
       data: { userId: user.id, action: 'USER_LOGIN', entityType: 'User', entityId: user.id },
     });
 
+    void sendEmail({
+      to: user.email,
+      subject: 'Welcome back to Rewamp Social AI',
+      html: `<p>Hi ${user.name},</p><p>You just signed in to your Rewamp Social AI account.</p>`,
+    }).catch((err) => console.warn('Login email failed:', (err as Error).message));
+
     const token = signToken({ userId: user.id, role: user.role });
     res.cookie('auth_token', token, COOKIE_OPTIONS);
     res.json({
@@ -135,6 +155,70 @@ router.post('/logout', (_req, res: Response): void => {
 
 router.get('/me', requireAuth, (req: AuthRequest, res: Response): void => {
   res.json({ user: req.user });
+});
+
+const resetOtpStore = new Map<string, { code: string; expiresAt: number }>();
+
+router.post('/forgot-password', async (req, res: Response): Promise<void> => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) {
+      res.status(400).json({ error: 'Email is required' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      resetOtpStore.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
+      await sendEmail({
+        to: email,
+        subject: 'Your Rewamp Social AI Password Reset Code',
+        html: `<p>Hi ${user.name},</p><p>Your 6-digit password reset code is: <strong>${code}</strong></p><p>This code expires in 10 minutes.</p>`,
+      });
+    }
+
+    res.json({ ok: true, message: 'If an account exists, a 6-digit reset code has been sent to your email.' });
+  } catch (err) {
+    console.error('Forgot password error:', err);
+    res.status(500).json({ error: 'Failed to send reset code' });
+  }
+});
+
+router.post('/reset-password', async (req, res: Response): Promise<void> => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!email || !code || !passwordPolicy.safeParse(newPassword).success) {
+      res.status(400).json({
+        error: 'Password must be at least 8 characters and include a letter, number, and special character',
+      });
+      return;
+    }
+
+    const entry = resetOtpStore.get(email);
+    if (!entry || entry.code !== code || Date.now() > entry.expiresAt) {
+      res.status(400).json({ error: 'Invalid or expired reset code' });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({ where: { email }, data: { passwordHash } });
+    resetOtpStore.delete(email);
+
+    void sendEmail({
+      to: email,
+      subject: 'Your Rewamp Social AI Password Was Updated',
+      html: `<p>Your password has been successfully updated.</p>`,
+    }).catch(() => {});
+
+    res.json({ ok: true, message: 'Password updated successfully. You can now sign in.' });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    res.status(500).json({ error: 'Failed to reset password' });
+  }
 });
 
 export default router;
