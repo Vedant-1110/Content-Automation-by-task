@@ -9,6 +9,8 @@ import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
+import { ContentStudioPage } from '../features/studio/ContentStudioPage';
+import { VideoCreationPage } from '../features/videos/VideoCreationPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { DashboardLayout } from '../layouts/DashboardLayout';
@@ -140,24 +142,8 @@ export function AppRoutes() {
                 <Route path="trends" element={<TrendDiscoveryPage />} />
                 <Route path="onboarding" element={<OnboardingPage />} />
                 <Route path="niche-brief" element={<NicheBriefPage />} />
-                <Route
-                  path="studio"
-                  element={
-                    <PlannedModule
-                      title="Content Studio"
-                      description="AI content ideation, captions, hooks, and script drafting (Stage 3)."
-                    />
-                  }
-                />
-                <Route
-                  path="videos"
-                  element={
-                    <PlannedModule
-                      title="Video Creation"
-                      description="Video concepts, storyboards, and asset management (Stage 3)."
-                    />
-                  }
-                />
+                <Route path="studio" element={<ContentStudioPage />} />
+                <Route path="videos" element={<VideoCreationPage />} />
                 <Route
                   path="calendar"
                   element={

@@ -169,7 +169,7 @@ model SocialAccount {
 model YouTubeChannel {
   id                String   @id @default(cuid())
   socialAccountId   String   @unique
-  channelId         String   @unique
+  channelId         String
   title             String
   description       String?
   customUrl         String?
@@ -441,6 +441,115 @@ model PostSnapshot {
   comments    Int       @default(0)
 
   @@index([workspaceId, videoId])
+}
+
+model ResearchKeyword {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  keyword     String
+  source      String   @default("ai")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@unique([workspaceId, keyword])
+  @@index([workspaceId])
+}
+
+model CollectedContent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  platform    Platform
+  externalId  String
+  title       String
+  description String?
+  author      String?
+  sourceUrl   String?
+  publishedAt DateTime?
+  collectedAt DateTime  @default(now())
+  views       Int?
+  likes       Int?
+  comments    Int?
+  shares      Int?
+  hashtags    String[]  @default([])
+  keywords    String[]  @default([])
+  format      String?
+
+  @@unique([workspaceId, platform, externalId])
+  @@index([workspaceId, platform])
+  @@index([publishedAt])
+}
+
+model DiscoveredTrend {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  userId            String
+  title             String
+  summary           String
+  classification    String
+  trendScore        Int
+  confidenceScore   Int
+  growthPercent     Float?
+  platforms         String[] @default([])
+  recommendedFormat String?
+  suggestedHooks    String[] @default([])
+  sourceUrls        String[] @default([])
+  isSaved           Boolean  @default(false)
+  isDismissed       Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([workspaceId, isDismissed])
+  @@index([trendScore])
+}
+
+model ResearchJob {
+  id             String     @id @default(cuid())
+  workspaceId    String
+  status         SyncStatus @default(PENDING)
+  itemsCollected Int        @default(0)
+  trendsDetected Int        @default(0)
+  errorMessage   String?
+  startedAt      DateTime   @default(now())
+  completedAt    DateTime?
+
+  @@index([workspaceId, startedAt])
+}
+
+model BrandKit {
+  id             String   @id @default(cuid())
+  workspaceId    String   @unique
+  brandName      String   @default("My Brand")
+  primaryColor   String   @default("#4f46e5")
+  secondaryColor String   @default("#0f172a")
+  fontFamily     String   @default("Inter, sans-serif")
+  voice          String   @default("Professional & Engaging")
+  updatedAt      DateTime @updatedAt
+}
+
+model ContentPackage {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  userId             String
+  trendId            String?
+  title              String
+  platform           Platform @default(YOUTUBE)
+  format             String   @default("Short Video")
+  strategyJson       Json?
+  scriptText         String
+  captionText        String
+  hashtags           String[] @default([])
+  seoKeywords        String[] @default([])
+  hooks              String[] @default([])
+  thumbnailSvg       String?
+  carouselSlidesJson Json?
+  subtitlesSrt       String?
+  status             String   @default("DRAFT")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([workspaceId, status])
+  @@index([userId])
 }
 
 model Notification {

@@ -12,6 +12,9 @@ import workspaceRoutes from './routes/workspace.routes.js';
 import onboardingRoutes from './routes/onboarding.routes.js';
 import nicheBriefRoutes from './routes/nicheBrief.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
+import trendsRoutes from './routes/trends.routes.js';
+import studioRoutes from './routes/studio.routes.js';
+import { runTrendDiscoveryForWorkspace } from './services/trend-engine.service.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -53,6 +56,8 @@ app.use('/api/workspace', workspaceRoutes);
 app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/niche-brief', nicheBriefRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/trends', trendsRoutes);
+app.use('/api/studio', studioRoutes);
 
 async function seedDefaults() {
   try {
@@ -95,4 +100,16 @@ async function seedDefaults() {
 app.listen(PORT, () => {
   console.log(`Backend server listening on http://localhost:${PORT}`);
   void seedDefaults();
+
+  // Automated 6-hour background trend research schedule
+  setInterval(async () => {
+    try {
+      const workspaces = await prisma.workspace.findMany({ take: 20 });
+      for (const ws of workspaces) {
+        await runTrendDiscoveryForWorkspace(ws.id, ws.ownerId).catch(() => {});
+      }
+    } catch (err) {
+      console.warn('Scheduled trend discovery error:', (err as Error).message);
+    }
+  }, 6 * 60 * 60 * 1000);
 });
