@@ -30,11 +30,11 @@ export interface SocialAccount {
 }
 
 const PLATFORMS = [
-  { id: 'YOUTUBE', name: 'YouTube', icon: PlaySquare, available: true, color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/40' },
-  { id: 'INSTAGRAM', name: 'Instagram', icon: Camera, available: false, color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40' },
-  { id: 'FACEBOOK', name: 'Facebook', icon: Globe, available: false, color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/40' },
-  { id: 'LINKEDIN', name: 'LinkedIn', icon: Briefcase, available: false, color: 'text-sky-700 bg-sky-50 dark:bg-sky-950/40' },
-  { id: 'X', name: 'X (Twitter)', icon: AtSign, available: false, color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 dark:text-slate-200' },
+  { id: 'YOUTUBE', name: 'YouTube', icon: PlaySquare, available: true, statusLabel: 'Ready (Stage 1)', color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/40' },
+  { id: 'LINKEDIN', name: 'LinkedIn', icon: Briefcase, available: true, statusLabel: 'Ready (Buffer API)', color: 'text-sky-700 bg-sky-50 dark:bg-sky-950/40' },
+  { id: 'INSTAGRAM', name: 'Instagram', icon: Camera, available: false, statusLabel: 'Coming Soon', color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40' },
+  { id: 'FACEBOOK', name: 'Facebook', icon: Globe, available: true, statusLabel: 'Ready (Graph API)', color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/40' },
+  { id: 'X', name: 'X (Twitter)', icon: AtSign, available: false, statusLabel: 'Coming Soon', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 dark:text-slate-200' },
 ] as const;
 
 export function ConnectedAccountsPage() {
@@ -44,6 +44,8 @@ export function ConnectedAccountsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
   const [channelInput, setChannelInput] = useState('');
+  const [linkedinToken, setLinkedinToken] = useState('');
+  const [facebookToken, setFacebookToken] = useState('');
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -61,6 +63,30 @@ export function ConnectedAccountsPage() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauth = params.get('oauth');
+    const platform = params.get('platform');
+    if (oauth === 'success') {
+      const label =
+        platform === 'linkedin'
+          ? 'LinkedIn'
+          : platform === 'facebook'
+            ? 'Facebook'
+            : 'YouTube';
+      setToast(`${label} account connected successfully via OAuth!`);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (oauth === 'error') {
+      const label =
+        platform === 'linkedin'
+          ? 'LinkedIn'
+          : platform === 'facebook'
+            ? 'Facebook'
+            : 'YouTube';
+      setError(
+        `${label} OAuth connection failed. Check your backend .env credentials and try again.`
+      );
+      window.history.replaceState({}, '', window.location.pathname);
+    }
     void loadAccounts();
   }, []);
 
@@ -90,15 +116,91 @@ export function ConnectedAccountsPage() {
     }
   };
 
-  const handleSync = async (id: string) => {
+  const handleConnectLinkedInBuffer = async () => {
+    setAdding(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ accounts: SocialAccount[]; account?: SocialAccount }>(
+        '/accounts/linkedin/buffer',
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      const count = res.accounts?.length ?? (res.account ? 1 : 0);
+      const names = res.accounts?.map((a) => a.name).join(', ') || res.account?.name || 'LinkedIn';
+      setToast(`Connected ${count} LinkedIn account${count === 1 ? '' : 's'} via Buffer: ${names}!`);
+      setModalOpen(false);
+      setSelectedPlatform(null);
+      await loadAccounts();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleConnectLinkedInToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdding(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ account: SocialAccount }>('/accounts/linkedin/token', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(linkedinToken.trim() ? { accessToken: linkedinToken.trim() } : {}),
+        }),
+      });
+      setToast(`Connected LinkedIn account: ${res.account.name}!`);
+      setModalOpen(false);
+      setSelectedPlatform(null);
+      setLinkedinToken('');
+      await loadAccounts();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleConnectFacebookToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdding(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ accounts: SocialAccount[]; account?: SocialAccount }>(
+        '/accounts/facebook/token',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(facebookToken.trim() ? { accessToken: facebookToken.trim() } : {}),
+          }),
+        }
+      );
+      const count = res.accounts?.length ?? (res.account ? 1 : 0);
+      const names = res.accounts?.map((a) => a.name).join(', ') || res.account?.name || 'Facebook';
+      setToast(`Connected ${count} Facebook account${count === 1 ? '' : 's'}: ${names}!`);
+      setModalOpen(false);
+      setSelectedPlatform(null);
+      setFacebookToken('');
+      await loadAccounts();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleSync = async (id: string, platform: SocialAccount['platform']) => {
     setSyncingId(id);
     setError(null);
     try {
-      const res = await apiFetch<{ syncResult: { videosSynced: number; commentsSynced: number } }>(
-        `/accounts/${id}/sync`,
-        { method: 'POST' }
-      );
-      setToast(`Synced ${res.syncResult.videosSynced} videos and ${res.syncResult.commentsSynced} comments.`);
+      const res = await apiFetch<{
+        syncResult: { videosSynced?: number; postsSynced?: number; commentsSynced: number; note?: string };
+      }>(`/accounts/${id}/sync`, { method: 'POST' });
+      const itemCount =
+        platform === 'LINKEDIN' || platform === 'FACEBOOK'
+          ? `${res.syncResult.postsSynced ?? 0} posts`
+          : `${res.syncResult.videosSynced ?? 0} videos`;
+      const noteSuffix = res.syncResult.note ? ` (${res.syncResult.note})` : '';
+      setToast(`Synced ${itemCount} and ${res.syncResult.commentsSynced} comments.${noteSuffix}`);
       await loadAccounts();
     } catch (err) {
       setError((err as Error).message);
@@ -164,14 +266,14 @@ export function ConnectedAccountsPage() {
           <PlaySquare className="h-10 w-10 text-rose-500 mx-auto mb-3" />
           <h3 className="text-base font-semibold text-slate-900 dark:text-white">No accounts connected yet</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1 mb-4">
-            Connect a YouTube channel to start collecting real videos, engagement metrics, and public comments into your Smart Inbox.
+            Connect a YouTube channel or LinkedIn account to start collecting content, engagement metrics, and comments into your Smart Inbox.
           </p>
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
           >
             <Plus className="h-4 w-4" />
-            Connect YouTube Channel
+            Connect Social Account
           </button>
         </div>
       ) : (
@@ -190,6 +292,14 @@ export function ConnectedAccountsPage() {
                       referrerPolicy="no-referrer"
                       className="h-11 w-11 rounded-full object-cover border border-slate-200 dark:border-slate-700"
                     />
+                  ) : acc.platform === 'LINKEDIN' ? (
+                    <div className="h-11 w-11 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-400 flex items-center justify-center">
+                      <Briefcase className="h-5 w-5" />
+                    </div>
+                  ) : acc.platform === 'FACEBOOK' ? (
+                    <div className="h-11 w-11 rounded-full bg-blue-100 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400 flex items-center justify-center">
+                      <Globe className="h-5 w-5" />
+                    </div>
                   ) : (
                     <div className="h-11 w-11 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
                       <PlaySquare className="h-5 w-5" />
@@ -211,13 +321,21 @@ export function ConnectedAccountsPage() {
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     {acc.followerCount.toLocaleString()}
                   </div>
-                  <div className="text-[11px] text-slate-500">Subscribers</div>
+                  <div className="text-[11px] text-slate-500">
+                    {acc.platform === 'FACEBOOK'
+                      ? 'Friends'
+                      : acc.platform === 'LINKEDIN'
+                        ? 'Followers'
+                        : 'Subscribers'}
+                  </div>
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     {acc._count?.videos ?? 0}
                   </div>
-                  <div className="text-[11px] text-slate-500">Videos</div>
+                  <div className="text-[11px] text-slate-500">
+                    {acc.platform === 'LINKEDIN' || acc.platform === 'FACEBOOK' ? 'Posts' : 'Videos'}
+                  </div>
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -238,7 +356,7 @@ export function ConnectedAccountsPage() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => void handleSync(acc.id)}
+                  onClick={() => void handleSync(acc.id, acc.platform)}
                   disabled={syncingId === acc.id}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-50"
                 >
@@ -280,7 +398,13 @@ export function ConnectedAccountsPage() {
           <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                {selectedPlatform ? 'Connect YouTube Channel' : 'Select Social Platform'}
+                {selectedPlatform === 'YOUTUBE'
+                  ? 'Connect YouTube Channel'
+                  : selectedPlatform === 'LINKEDIN'
+                    ? 'Connect LinkedIn Account'
+                    : selectedPlatform === 'FACEBOOK'
+                      ? 'Connect Facebook Page / Account'
+                      : 'Select Social Platform'}
               </h2>
               <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="h-5 w-5" />
@@ -314,14 +438,141 @@ export function ConnectedAccountsPage() {
                         </div>
                         <div>
                           <div className="text-sm font-medium text-slate-900 dark:text-white">{p.name}</div>
-                          <div className="text-xs text-slate-500">
-                            {p.available ? 'Ready (Stage 1)' : 'Coming Soon'}
-                          </div>
+                          <div className="text-xs text-slate-500">{p.statusLabel}</div>
                         </div>
                       </div>
                     </button>
                   );
                 })}
+              </div>
+            ) : selectedPlatform === 'LINKEDIN' ? (
+              <div className="space-y-5">
+                <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/50 dark:bg-sky-950/20 space-y-3">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">
+                    Connect LinkedIn via Buffer API (Recommended)
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Uses <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">BUFFER_API_KEY</code> from backend{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">.env</code> to import and sync your LinkedIn channels connected in Buffer.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={adding}
+                    onClick={() => void handleConnectLinkedInBuffer()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-sky-700 hover:bg-sky-800 text-white transition-colors disabled:opacity-50"
+                  >
+                    <Briefcase className="h-4 w-4" />
+                    {adding ? 'Connecting via Buffer...' : 'Connect LinkedIn via Buffer'}
+                  </button>
+                </div>
+
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Or connect directly (OAuth / Token)
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          const res = await apiFetch<{ url: string }>('/accounts/oauth/linkedin/url');
+                          window.location.href = res.url;
+                        } catch (err) {
+                          setError((err as Error).message);
+                        }
+                      }}
+                      className="flex-1 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      LinkedIn OAuth 2.0
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlatform(null)}
+                      className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                    >
+                      Back
+                    </button>
+                  </div>
+                  <form onSubmit={handleConnectLinkedInToken} className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={linkedinToken}
+                      onChange={(e) => setLinkedinToken(e.target.value)}
+                      placeholder="Optional direct LinkedIn access token"
+                      className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={adding}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+                    >
+                      Connect Token
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  </form>
+                </div>
+              </div>
+            ) : selectedPlatform === 'FACEBOOK' ? (
+              <div className="space-y-5">
+                <form onSubmit={handleConnectFacebookToken} className="p-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 space-y-3">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">
+                    Option 1: Connect via User Access Token / .env
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Leave blank to use <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">FACEBOOK_ACCESS_TOKEN</code> from backend{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">.env</code>, or paste a generated User Access Token below. Automatically imports managed Facebook Pages.
+                  </p>
+                  <input
+                    type="password"
+                    value={facebookToken}
+                    onChange={(e) => setFacebookToken(e.target.value)}
+                    placeholder="Leave blank to use FACEBOOK_ACCESS_TOKEN from .env"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={adding}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+                  >
+                    <Globe className="h-4 w-4" />
+                    {adding ? 'Connecting Facebook...' : 'Connect Facebook Account'}
+                  </button>
+                </form>
+
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Option 2: Facebook OAuth 2.0
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Uses <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FACEBOOK_APP_ID</code> and{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FACEBOOK_APP_SECRET</code> from backend <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.env</code>.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          const res = await apiFetch<{ url: string }>('/accounts/oauth/facebook/url');
+                          window.location.href = res.url;
+                        } catch (err) {
+                          setError((err as Error).message);
+                        }
+                      }}
+                      className="flex-1 px-3.5 py-2 text-xs font-medium rounded-lg border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                    >
+                      Connect with Facebook OAuth
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlatform(null)}
+                      className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                    >
+                      Back
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleAddYouTube} className="space-y-4">

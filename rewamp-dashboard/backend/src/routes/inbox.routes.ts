@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { replyToYouTubeComment } from '../services/google-oauth.service.js';
+import { replyToLinkedInComment } from '../services/linkedin-oauth.service.js';
+import { replyToFacebookComment } from '../services/facebook.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -152,17 +154,30 @@ router.post('/conversations/:id/reply', async (req: AuthRequest, res: Response):
       return;
     }
 
-    // Post external reply via YouTube Data API v3 (OAuth 2.0)
-    const inserted = await replyToYouTubeComment(
-      conv.socialAccountId,
-      conv.externalThreadId,
-      text.trim()
-    );
+    // Post external reply via platform API (OAuth 2.0)
+    const inserted =
+      conv.platform === 'LINKEDIN'
+        ? await replyToLinkedInComment(
+            conv.socialAccountId,
+            conv.externalThreadId,
+            text.trim()
+          )
+        : conv.platform === 'FACEBOOK'
+          ? await replyToFacebookComment(
+              conv.socialAccountId,
+              conv.externalThreadId,
+              text.trim()
+            )
+          : await replyToYouTubeComment(
+              conv.socialAccountId,
+              conv.externalThreadId,
+              text.trim()
+            );
 
     const msg = await prisma.inboxMessage.create({
       data: {
         conversationId: conv.id,
-        externalId: inserted.id || `yt-${Date.now()}`,
+        externalId: inserted.id || `${conv.platform.toLowerCase()}-${Date.now()}`,
         authorName: conv.socialAccount.name,
         isFromOwner: true,
         text: text.trim(),

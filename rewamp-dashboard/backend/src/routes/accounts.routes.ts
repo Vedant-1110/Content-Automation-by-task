@@ -4,8 +4,117 @@ import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { resolveYouTubeChannel, syncYouTubeAccount } from '../services/youtube.service.js';
 import { getGoogleAuthUrl, handleGoogleOAuthCallback } from '../services/google-oauth.service.js';
+import { syncLinkedInAccount } from '../services/linkedin.service.js';
+import {
+  getLinkedInAuthUrl,
+  handleLinkedInOAuthCallback,
+  publishLinkedInPost,
+  upsertLinkedInAccountFromToken,
+} from '../services/linkedin-oauth.service.js';
+import {
+  connectBufferLinkedInChannels,
+  createBufferPost,
+  listBufferChannels,
+} from '../services/buffer.service.js';
+import {
+  connectFacebookFromToken,
+  getFacebookAuthUrl,
+  handleFacebookOAuthCallback,
+  publishFacebookPost,
+  syncFacebookAccount,
+} from '../services/facebook.service.js';
 
 const router = Router();
+
+// OAuth callbacks are redirected directly by external providers without Authorization headers
+router.get('/oauth/google/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state } = req.query as { code?: string; state?: string };
+    if (!code || !state) {
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=youtube`);
+      return;
+    }
+    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
+      userId: string;
+      workspaceId: string;
+    };
+    await handleGoogleOAuthCallback(code, decoded.userId, decoded.workspaceId);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=youtube`);
+  } catch (err) {
+    console.error('Google OAuth callback error:', err);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=youtube`);
+  }
+});
+
+router.get('/oauth/linkedin/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error: oauthError } = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+    };
+    if (oauthError || !code || !state) {
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=linkedin`);
+      return;
+    }
+    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
+      userId: string;
+      workspaceId: string;
+    };
+    const account = await handleLinkedInOAuthCallback(code, decoded.userId, decoded.workspaceId);
+    await prisma.activityLog.create({
+      data: {
+        userId: decoded.userId,
+        action: 'LINKEDIN_ACCOUNT_CONNECTED',
+        entityType: 'SocialAccount',
+        entityId: account.id,
+        details: { externalId: account.externalId, name: account.name },
+      },
+    });
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=linkedin`);
+  } catch (err) {
+    console.error('LinkedIn OAuth callback error:', err);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=linkedin`);
+  }
+});
+
+router.get('/oauth/facebook/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error: oauthError } = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+    };
+    if (oauthError || !code || !state) {
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook`);
+      return;
+    }
+    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
+      userId: string;
+      workspaceId: string;
+    };
+    const accounts = await handleFacebookOAuthCallback(code, decoded.userId, decoded.workspaceId);
+    for (const acc of accounts) {
+      await prisma.activityLog.create({
+        data: {
+          userId: decoded.userId,
+          action: 'FACEBOOK_ACCOUNT_CONNECTED',
+          entityType: 'SocialAccount',
+          entityId: acc.id,
+          details: { externalId: acc.externalId, name: acc.name, via: 'oauth' },
+        },
+      });
+    }
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
+  } catch (err) {
+    console.error('Facebook OAuth callback error:', err);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook`);
+  }
+});
+
 router.use(requireAuth);
 
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
@@ -114,13 +223,25 @@ router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> 
       return;
     }
 
-    if (account.platform !== 'YOUTUBE') {
-      res.status(400).json({ error: `Sync for ${account.platform} is not yet configured.` });
+    if (account.platform === 'YOUTUBE') {
+      const syncResult = await syncYouTubeAccount(account.id);
+      res.json({ ok: true, syncResult });
       return;
     }
 
-    const syncResult = await syncYouTubeAccount(account.id);
-    res.json({ ok: true, syncResult });
+    if (account.platform === 'LINKEDIN') {
+      const syncResult = await syncLinkedInAccount(account.id);
+      res.json({ ok: true, syncResult });
+      return;
+    }
+
+    if (account.platform === 'FACEBOOK') {
+      const syncResult = await syncFacebookAccount(account.id);
+      res.json({ ok: true, syncResult });
+      return;
+    }
+
+    res.status(400).json({ error: `Sync for ${account.platform} is not yet configured.` });
   } catch (err) {
     console.error('Manual sync error:', err);
     res.status(500).json({ error: (err as Error).message || 'Synchronization failed' });
@@ -183,23 +304,264 @@ router.get('/oauth/google/url', (req: AuthRequest, res: Response): void => {
   }
 });
 
-router.get('/oauth/google/callback', async (req, res: Response): Promise<void> => {
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+router.get('/oauth/linkedin/status', (_req: AuthRequest, res: Response): void => {
+  const oauthConfigured = Boolean(
+    process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET
+  );
+  const tokenConfigured = Boolean(process.env.LINKEDIN_ACCESS_TOKEN);
+  res.json({
+    configured: oauthConfigured || tokenConfigured,
+    oauthConfigured,
+    tokenConfigured,
+    message: oauthConfigured
+      ? 'LinkedIn OAuth 2.0 is configured.'
+      : tokenConfigured
+        ? 'LinkedIn Access Token is configured in .env.'
+        : 'LinkedIn credentials (LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, or LINKEDIN_ACCESS_TOKEN) are not yet configured.',
+  });
+});
+
+router.get('/oauth/linkedin/url', (req: AuthRequest, res: Response): void => {
   try {
-    const { code, state } = req.query as { code?: string; state?: string };
-    if (!code || !state) {
-      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error`);
+    const state = Buffer.from(
+      JSON.stringify({ userId: req.user!.id, workspaceId: req.user!.workspaceId })
+    ).toString('base64url');
+    const url = getLinkedInAuthUrl(state);
+    res.json({ url });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+const connectLinkedInTokenSchema = z.object({
+  accessToken: z.string().optional(),
+});
+
+router.post('/linkedin/token', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = connectLinkedInTokenSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid request body' });
       return;
     }
-    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
-      userId: string;
-      workspaceId: string;
-    };
-    await handleGoogleOAuthCallback(code, decoded.userId, decoded.workspaceId);
-    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success`);
+
+    const token = parsed.data.accessToken?.trim() || process.env.LINKEDIN_ACCESS_TOKEN?.trim();
+    if (!token) {
+      res.status(400).json({
+        error:
+          'No LinkedIn access token provided, and LINKEDIN_ACCESS_TOKEN is not set in backend .env.',
+      });
+      return;
+    }
+
+    const account = await upsertLinkedInAccountFromToken(
+      token,
+      req.user!.id,
+      req.user!.workspaceId
+    );
+
+    await prisma.activityLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'LINKEDIN_ACCOUNT_CONNECTED',
+        entityType: 'SocialAccount',
+        entityId: account.id,
+        details: { externalId: account.externalId, name: account.name, via: 'access_token' },
+      },
+    });
+
+    const fullAccount = await prisma.socialAccount.findUnique({
+      where: { id: account.id },
+      include: {
+        youtubeChannel: true,
+        _count: { select: { videos: true, conversations: true } },
+      },
+    });
+
+    res.status(201).json({ account: fullAccount });
   } catch (err) {
-    console.error('Google OAuth callback error:', err);
-    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error`);
+    console.error('Connect LinkedIn token error:', err);
+    res.status(400).json({ error: (err as Error).message || 'Failed to connect LinkedIn account' });
+  }
+});
+
+router.get('/buffer/status', (_req: AuthRequest, res: Response): void => {
+  const configured = Boolean(process.env.BUFFER_API_KEY?.trim());
+  res.json({
+    configured,
+    message: configured
+      ? 'Buffer API is configured.'
+      : 'BUFFER_API_KEY is not yet configured in backend .env.',
+  });
+});
+
+router.get('/buffer/channels', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const service = typeof req.query.service === 'string' ? req.query.service : 'linkedin';
+    const channels = await listBufferChannels(service || undefined);
+    res.json({ channels });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Failed to load Buffer channels' });
+  }
+});
+
+const connectBufferLinkedInSchema = z.object({
+  channelId: z.string().optional(),
+});
+
+router.post('/linkedin/buffer', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = connectBufferLinkedInSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid request body' });
+      return;
+    }
+
+    const accounts = await connectBufferLinkedInChannels(
+      req.user!.id,
+      req.user!.workspaceId,
+      parsed.data.channelId
+    );
+
+    for (const acc of accounts) {
+      await prisma.activityLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'LINKEDIN_BUFFER_CONNECTED',
+          entityType: 'SocialAccount',
+          entityId: acc.id,
+          details: { externalId: acc.externalId, name: acc.name, via: 'buffer' },
+        },
+      });
+    }
+
+    res.status(201).json({ accounts, account: accounts[0] });
+  } catch (err) {
+    console.error('Connect LinkedIn via Buffer error:', err);
+    res.status(400).json({ error: (err as Error).message || 'Failed to connect LinkedIn via Buffer' });
+  }
+});
+
+const publishPostSchema = z.object({
+  text: z.string().min(1, 'Post text is required'),
+  mode: z.enum(['addToQueue', 'shareNow']).optional(),
+});
+
+router.post('/:id/publish', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const parsed = publishPostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post payload' });
+      return;
+    }
+
+    const account = await prisma.socialAccount.findFirst({
+      where: { id, workspaceId: req.user!.workspaceId },
+    });
+
+    if (!account) {
+      res.status(404).json({ error: 'Account not found in your workspace' });
+      return;
+    }
+
+    if (account.platform === 'FACEBOOK') {
+      const result = await publishFacebookPost(account.id, parsed.data.text);
+      res.status(201).json({ ok: true, post: result });
+      return;
+    }
+
+    if (account.platform !== 'LINKEDIN') {
+      res.status(400).json({ error: `Publishing for ${account.platform} is not yet configured.` });
+      return;
+    }
+
+    const meta = (account.metadata as Record<string, unknown> | null) || {};
+    const result =
+      meta.provider === 'buffer' || (!account.accessTokenEncrypted && process.env.BUFFER_API_KEY)
+        ? await createBufferPost(account.id, parsed.data.text, parsed.data.mode || 'addToQueue')
+        : await publishLinkedInPost(account.id, parsed.data.text);
+
+    res.status(201).json({ ok: true, post: result });
+  } catch (err) {
+    console.error('Publish post error:', err);
+    res.status(400).json({ error: (err as Error).message || 'Failed to publish post' });
+  }
+});
+
+router.get('/oauth/facebook/status', (_req: AuthRequest, res: Response): void => {
+  const oauthConfigured = Boolean(
+    process.env.FACEBOOK_APP_ID?.trim() && process.env.FACEBOOK_APP_SECRET?.trim()
+  );
+  const tokenConfigured = Boolean(process.env.FACEBOOK_ACCESS_TOKEN?.trim());
+  res.json({
+    configured: oauthConfigured || tokenConfigured,
+    oauthConfigured,
+    tokenConfigured,
+    message: tokenConfigured
+      ? 'Facebook Access Token is configured in .env.'
+      : oauthConfigured
+        ? 'Facebook OAuth is configured.'
+        : 'Facebook credentials (FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, or FACEBOOK_ACCESS_TOKEN) are not yet configured.',
+  });
+});
+
+router.get('/oauth/facebook/url', (req: AuthRequest, res: Response): void => {
+  try {
+    const state = Buffer.from(
+      JSON.stringify({ userId: req.user!.id, workspaceId: req.user!.workspaceId })
+    ).toString('base64url');
+    const url = getFacebookAuthUrl(state);
+    res.json({ url });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+const connectFacebookTokenSchema = z.object({
+  accessToken: z.string().optional(),
+});
+
+router.post('/facebook/token', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = connectFacebookTokenSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid request body' });
+      return;
+    }
+
+    const token =
+      parsed.data.accessToken?.trim() || process.env.FACEBOOK_ACCESS_TOKEN?.trim();
+    if (!token) {
+      res.status(400).json({
+        error:
+          'No Facebook access token provided, and FACEBOOK_ACCESS_TOKEN is not set in backend .env.',
+      });
+      return;
+    }
+
+    const accounts = await connectFacebookFromToken(
+      token,
+      req.user!.id,
+      req.user!.workspaceId
+    );
+
+    for (const acc of accounts) {
+      await prisma.activityLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'FACEBOOK_ACCOUNT_CONNECTED',
+          entityType: 'SocialAccount',
+          entityId: acc.id,
+          details: { externalId: acc.externalId, name: acc.name, via: 'access_token' },
+        },
+      });
+    }
+
+    res.status(201).json({ accounts, account: accounts[0] });
+  } catch (err) {
+    console.error('Connect Facebook token error:', err);
+    res.status(400).json({ error: (err as Error).message || 'Failed to connect Facebook account' });
   }
 });
 

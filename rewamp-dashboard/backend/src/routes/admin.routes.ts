@@ -41,9 +41,18 @@ router.get('/stats', async (_req: AuthRequest, res: Response): Promise<void> => 
       recentSyncJobs,
       failedSyncJobs,
       youtubeApiConfigured: Boolean(process.env.YOUTUBE_API_KEY),
+      bufferApiConfigured: Boolean(process.env.BUFFER_API_KEY),
       googleOAuthConfigured: Boolean(
         process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
       ),
+      linkedinOAuthConfigured: Boolean(
+        process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET
+      ),
+      linkedinTokenConfigured: Boolean(process.env.LINKEDIN_ACCESS_TOKEN),
+      facebookOAuthConfigured: Boolean(
+        process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET
+      ),
+      facebookTokenConfigured: Boolean(process.env.FACEBOOK_ACCESS_TOKEN),
     });
   } catch (err) {
     console.error('Admin stats error:', err);
