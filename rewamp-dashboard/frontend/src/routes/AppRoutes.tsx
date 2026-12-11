@@ -7,6 +7,8 @@ import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPag
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
+import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
+import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { DashboardLayout } from '../layouts/DashboardLayout';
@@ -60,7 +62,7 @@ export function AppRoutes() {
                   : session.user.role === 'APPROVER'
                     ? '/approvals'
                     : sessionStorage.getItem('just_registered')
-                      ? '/dashboard/onboarding'
+                      ? '/onboarding'
                       : '/dashboard'
               }
               replace
@@ -100,6 +102,16 @@ export function AppRoutes() {
         }
       />
 
+      {/* Standalone Creator Onboarding (first-time sign up, no dashboard sidebar) */}
+      <Route
+        path="/onboarding"
+        element={
+          <RequireAuth allowedRoles={['STRATEGIST', 'USER', 'ADMIN']}>
+            <OnboardingPage />
+          </RequireAuth>
+        }
+      />
+
       {/* Approver Routes */}
       <Route
         path="/approvals/*"
@@ -127,6 +139,7 @@ export function AppRoutes() {
                 <Route path="inbox" element={<SmartInboxPage />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
                 <Route path="onboarding" element={<OnboardingPage />} />
+                <Route path="niche-brief" element={<NicheBriefPage />} />
                 <Route
                   path="studio"
                   element={
@@ -154,15 +167,7 @@ export function AppRoutes() {
                     />
                   }
                 />
-                <Route
-                  path="analytics"
-                  element={
-                    <PlannedModule
-                      title="Analytics"
-                      description="Detailed channel and video-level performance metrics."
-                    />
-                  }
-                />
+                <Route path="analytics" element={<AnalyticsPage />} />
                 <Route
                   path="settings"
                   element={

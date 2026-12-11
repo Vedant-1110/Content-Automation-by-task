@@ -10,6 +10,8 @@ import accountsRoutes from './routes/accounts.routes.js';
 import inboxRoutes from './routes/inbox.routes.js';
 import workspaceRoutes from './routes/workspace.routes.js';
 import onboardingRoutes from './routes/onboarding.routes.js';
+import nicheBriefRoutes from './routes/nicheBrief.routes.js';
+import analyticsRoutes from './routes/analytics.routes.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -49,6 +51,8 @@ app.use('/api/accounts', accountsRoutes);
 app.use('/api/inbox', inboxRoutes);
 app.use('/api/workspace', workspaceRoutes);
 app.use('/api/onboarding', onboardingRoutes);
+app.use('/api/niche-brief', nicheBriefRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 async function seedDefaults() {
   try {

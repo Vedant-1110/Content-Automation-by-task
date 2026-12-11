@@ -355,6 +355,94 @@ model OnboardingTopic {
   @@index([workspaceId])
 }
 
+model NicheBrief {
+  id                   String          @id @default(cuid())
+  workspaceId          String
+  createdById          String
+  version              Int             @default(1)
+  isCurrent            Boolean         @default(true)
+  category             String
+  painPoint            String
+  persona              String
+  positioningStatement String
+  createdAt            DateTime        @default(now())
+  pillars              ContentPillar[]
+
+  @@index([workspaceId, isCurrent])
+}
+
+model ContentPillar {
+  id                 String     @id @default(cuid())
+  briefId            String
+  name               String
+  description        String?
+  targetSharePercent Int
+  brief              NicheBrief @relation(fields: [briefId], references: [id], onDelete: Cascade)
+
+  @@index([briefId])
+}
+
+model MetricPoint {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  socialAccountId String
+  videoId         String?
+  metricKey       String
+  value           Float
+  periodStart     DateTime
+  granularity     String   @default("day")
+  capturedAt      DateTime @default(now())
+  isSettled       Boolean  @default(false)
+  source          String   @default("api")
+
+  @@index([socialAccountId, metricKey, periodStart])
+  @@index([workspaceId])
+}
+
+model BaselineReport {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  socialAccountId String?
+  periodStart     DateTime
+  periodEnd       DateTime
+  dataJson        Json
+  isCurrent       Boolean  @default(true)
+  generatedAt     DateTime @default(now())
+
+  @@index([workspaceId, isCurrent])
+}
+
+model InsightRule {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  name             String
+  metricKey        String
+  comparison       String   @default("gt")
+  threshold        Float
+  windowDays       Int      @default(30)
+  decisionTemplate String
+  severity         String   @default("suggest")
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  @@index([workspaceId])
+}
+
+model PostSnapshot {
+  id          String    @id @default(cuid())
+  workspaceId String
+  videoId     String
+  windowLabel String
+  dueAt       DateTime
+  capturedAt  DateTime?
+  status      String    @default("pending")
+  views       Int       @default(0)
+  likes       Int       @default(0)
+  comments    Int       @default(0)
+
+  @@index([workspaceId, videoId])
+}
+
 model Notification {
   id        String   @id @default(cuid())
   userId    String
