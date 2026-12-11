@@ -101,6 +101,9 @@ export function SmartInboxPage() {
     ).then((data) => {
       setActiveConv(data.conversation);
       setMessages(data.messages);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === selectedId && c.status === 'UNREAD' ? { ...c, status: 'READ', unreadCount: 0 } : c))
+      );
     });
   }, [selectedId]);
 
@@ -340,11 +343,27 @@ export function SmartInboxPage() {
               )}
 
               {activeConv.socialAccount.connectionType === 'PUBLIC_TRACKED' && (
-                <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-lg">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>
-                    This channel is connected via Public Channel Tracking (API key). External YouTube comment replies require Google OAuth 2.0 authorization.
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 rounded-lg">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>
+                      This channel is in Public Channel Tracking (read-only) mode. Authorize with Google OAuth 2.0 to reply to YouTube comments.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await apiFetch<{ url: string }>('/accounts/oauth/google/url');
+                        window.location.href = res.url;
+                      } catch (err) {
+                        setReplyError((err as Error).message);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium shrink-0"
+                  >
+                    Connect with Google OAuth
+                  </button>
                 </div>
               )}
               {replyError && (

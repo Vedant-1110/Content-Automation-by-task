@@ -45,6 +45,8 @@ export function LoginPage() {
       }
       if (mode === 'register') {
         sessionStorage.setItem('just_registered', '1');
+      } else {
+        sessionStorage.removeItem('just_registered');
       }
       const user =
         mode === 'login'
@@ -56,7 +58,7 @@ export function LoginPage() {
           : user.role === 'APPROVER'
             ? '/approvals'
             : mode === 'register'
-              ? '/dashboard/onboarding'
+              ? '/onboarding'
               : '/dashboard';
       navigate(target, { replace: true });
     } catch (err) {
