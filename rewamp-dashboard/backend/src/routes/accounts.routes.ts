@@ -23,6 +23,10 @@ import {
   publishFacebookPost,
   syncFacebookAccount,
 } from '../services/facebook.service.js';
+import {
+  connectInstagramFromToken,
+  syncInstagramAccount,
+} from '../services/instagram.service.js';
 
 const router = Router();
 
@@ -237,6 +241,12 @@ router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> 
 
     if (account.platform === 'FACEBOOK') {
       const syncResult = await syncFacebookAccount(account.id);
+      res.json({ ok: true, syncResult });
+      return;
+    }
+
+    if (account.platform === 'INSTAGRAM') {
+      const syncResult = await syncInstagramAccount(account.id);
       res.json({ ok: true, syncResult });
       return;
     }
@@ -562,6 +572,71 @@ router.post('/facebook/token', async (req: AuthRequest, res: Response): Promise<
   } catch (err) {
     console.error('Connect Facebook token error:', err);
     res.status(400).json({ error: (err as Error).message || 'Failed to connect Facebook account' });
+  }
+});
+
+router.get('/instagram/status', (_req: AuthRequest, res: Response): void => {
+  const tokenConfigured = Boolean(process.env.INSTAGRAM_ACCESS_TOKEN?.trim());
+  const accountIdConfigured = Boolean(process.env.INSTAGRAM_ACCOUNT_ID?.trim());
+  res.json({
+    configured: tokenConfigured,
+    tokenConfigured,
+    accountIdConfigured,
+    message: tokenConfigured
+      ? 'Instagram Access Token is configured in .env.'
+      : 'INSTAGRAM_ACCESS_TOKEN is not yet configured in backend .env.',
+  });
+});
+
+const connectInstagramTokenSchema = z.object({
+  accountId: z.string().optional(),
+  accessToken: z.string().optional(),
+});
+
+router.post('/instagram/token', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = connectInstagramTokenSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid request body' });
+      return;
+    }
+
+    const token =
+      parsed.data.accessToken?.trim() || process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+    const accountId =
+      parsed.data.accountId?.trim() || process.env.INSTAGRAM_ACCOUNT_ID?.trim();
+
+    if (!token) {
+      res.status(400).json({
+        error:
+          'No Instagram access token provided, and INSTAGRAM_ACCESS_TOKEN is not set in backend .env.',
+      });
+      return;
+    }
+
+    const account = await connectInstagramFromToken(
+      token,
+      req.user!.id,
+      req.user!.workspaceId,
+      accountId
+    );
+
+    if (account) {
+      await prisma.activityLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'INSTAGRAM_ACCOUNT_CONNECTED',
+          entityType: 'SocialAccount',
+          entityId: account.id,
+          details: { externalId: account.externalId, name: account.name, via: 'access_token' },
+        },
+      });
+    }
+
+    res.status(201).json({ account });
+  } catch (err) {
+    console.error('Connect Instagram token error:', err);
+    res.status(400).json({ error: (err as Error).message || 'Failed to connect Instagram account' });
   }
 });
 

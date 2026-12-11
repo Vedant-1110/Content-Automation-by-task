@@ -32,7 +32,7 @@ export interface SocialAccount {
 const PLATFORMS = [
   { id: 'YOUTUBE', name: 'YouTube', icon: PlaySquare, available: true, statusLabel: 'Ready (Stage 1)', color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/40' },
   { id: 'LINKEDIN', name: 'LinkedIn', icon: Briefcase, available: true, statusLabel: 'Ready (Buffer API)', color: 'text-sky-700 bg-sky-50 dark:bg-sky-950/40' },
-  { id: 'INSTAGRAM', name: 'Instagram', icon: Camera, available: false, statusLabel: 'Coming Soon', color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40' },
+  { id: 'INSTAGRAM', name: 'Instagram', icon: Camera, available: true, statusLabel: 'Ready (Graph API)', color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40' },
   { id: 'FACEBOOK', name: 'Facebook', icon: Globe, available: true, statusLabel: 'Ready (Graph API)', color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/40' },
   { id: 'X', name: 'X (Twitter)', icon: AtSign, available: false, statusLabel: 'Coming Soon', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 dark:text-slate-200' },
 ] as const;
@@ -46,6 +46,8 @@ export function ConnectedAccountsPage() {
   const [channelInput, setChannelInput] = useState('');
   const [linkedinToken, setLinkedinToken] = useState('');
   const [facebookToken, setFacebookToken] = useState('');
+  const [instagramAccountId, setInstagramAccountId] = useState('');
+  const [instagramToken, setInstagramToken] = useState('');
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -188,6 +190,31 @@ export function ConnectedAccountsPage() {
     }
   };
 
+  const handleConnectInstagramToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdding(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ account: SocialAccount }>('/accounts/instagram/token', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(instagramAccountId.trim() ? { accountId: instagramAccountId.trim() } : {}),
+          ...(instagramToken.trim() ? { accessToken: instagramToken.trim() } : {}),
+        }),
+      });
+      setToast(`Connected Instagram account: ${res.account.name}!`);
+      setModalOpen(false);
+      setSelectedPlatform(null);
+      setInstagramAccountId('');
+      setInstagramToken('');
+      await loadAccounts();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const handleSync = async (id: string, platform: SocialAccount['platform']) => {
     setSyncingId(id);
     setError(null);
@@ -196,7 +223,7 @@ export function ConnectedAccountsPage() {
         syncResult: { videosSynced?: number; postsSynced?: number; commentsSynced: number; note?: string };
       }>(`/accounts/${id}/sync`, { method: 'POST' });
       const itemCount =
-        platform === 'LINKEDIN' || platform === 'FACEBOOK'
+        platform === 'LINKEDIN' || platform === 'FACEBOOK' || platform === 'INSTAGRAM'
           ? `${res.syncResult.postsSynced ?? 0} posts`
           : `${res.syncResult.videosSynced ?? 0} videos`;
       const noteSuffix = res.syncResult.note ? ` (${res.syncResult.note})` : '';
@@ -300,6 +327,10 @@ export function ConnectedAccountsPage() {
                     <div className="h-11 w-11 rounded-full bg-blue-100 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400 flex items-center justify-center">
                       <Globe className="h-5 w-5" />
                     </div>
+                  ) : acc.platform === 'INSTAGRAM' ? (
+                    <div className="h-11 w-11 rounded-full bg-pink-100 text-pink-600 dark:bg-pink-950/50 dark:text-pink-400 flex items-center justify-center">
+                      <Camera className="h-5 w-5" />
+                    </div>
                   ) : (
                     <div className="h-11 w-11 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
                       <PlaySquare className="h-5 w-5" />
@@ -324,7 +355,7 @@ export function ConnectedAccountsPage() {
                   <div className="text-[11px] text-slate-500">
                     {acc.platform === 'FACEBOOK'
                       ? 'Friends'
-                      : acc.platform === 'LINKEDIN'
+                      : acc.platform === 'LINKEDIN' || acc.platform === 'INSTAGRAM'
                         ? 'Followers'
                         : 'Subscribers'}
                   </div>
@@ -334,7 +365,7 @@ export function ConnectedAccountsPage() {
                     {acc._count?.videos ?? 0}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {acc.platform === 'LINKEDIN' || acc.platform === 'FACEBOOK' ? 'Posts' : 'Videos'}
+                    {acc.platform === 'LINKEDIN' || acc.platform === 'FACEBOOK' || acc.platform === 'INSTAGRAM' ? 'Posts' : 'Videos'}
                   </div>
                 </div>
                 <div>
@@ -404,7 +435,9 @@ export function ConnectedAccountsPage() {
                     ? 'Connect LinkedIn Account'
                     : selectedPlatform === 'FACEBOOK'
                       ? 'Connect Facebook Page / Account'
-                      : 'Select Social Platform'}
+                      : selectedPlatform === 'INSTAGRAM'
+                        ? 'Connect Instagram Account'
+                        : 'Select Social Platform'}
               </h2>
               <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="h-5 w-5" />
@@ -574,6 +607,60 @@ export function ConnectedAccountsPage() {
                   </div>
                 </div>
               </div>
+            ) : selectedPlatform === 'INSTAGRAM' ? (
+              <form onSubmit={handleConnectInstagramToken} className="space-y-4">
+                <div className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-3">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">
+                    Connect via Instagram Account ID &amp; Access Token
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Leave blank to use <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">INSTAGRAM_ACCOUNT_ID</code> and{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">INSTAGRAM_ACCESS_TOKEN</code> from backend{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">.env</code>.
+                  </p>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Instagram Account ID (optional if set in .env)
+                    </label>
+                    <input
+                      type="text"
+                      value={instagramAccountId}
+                      onChange={(e) => setInstagramAccountId(e.target.value)}
+                      placeholder="Leave blank to use INSTAGRAM_ACCOUNT_ID from .env"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Instagram Access Token (optional if set in .env)
+                    </label>
+                    <input
+                      type="password"
+                      value={instagramToken}
+                      onChange={(e) => setInstagramToken(e.target.value)}
+                      placeholder="Leave blank to use INSTAGRAM_ACCESS_TOKEN from .env"
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlatform(null)}
+                    className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={adding}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white disabled:opacity-50"
+                  >
+                    <Camera className="h-4 w-4" />
+                    {adding ? 'Connecting Instagram...' : 'Connect Instagram'}
+                  </button>
+                </div>
+              </form>
             ) : (
               <form onSubmit={handleAddYouTube} className="space-y-4">
                 <div>

@@ -53,6 +53,7 @@ router.get('/stats', async (_req: AuthRequest, res: Response): Promise<void> => 
         process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET
       ),
       facebookTokenConfigured: Boolean(process.env.FACEBOOK_ACCESS_TOKEN),
+      instagramTokenConfigured: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
     });
   } catch (err) {
     console.error('Admin stats error:', err);

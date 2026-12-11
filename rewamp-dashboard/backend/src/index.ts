@@ -41,6 +41,7 @@ app.get('/api/health', (_req, res) => {
       (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
         process.env.FACEBOOK_ACCESS_TOKEN
     ),
+    instagramApiConfigured: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
   });
 });
 
