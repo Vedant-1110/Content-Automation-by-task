@@ -6,6 +6,7 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { replyToYouTubeComment } from '../services/google-oauth.service.js';
 import { replyToLinkedInComment } from '../services/linkedin-oauth.service.js';
 import { replyToFacebookComment } from '../services/facebook.service.js';
+import { replyToInstagramComment } from '../services/instagram.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -168,11 +169,17 @@ router.post('/conversations/:id/reply', async (req: AuthRequest, res: Response):
               conv.externalThreadId,
               text.trim()
             )
-          : await replyToYouTubeComment(
-              conv.socialAccountId,
-              conv.externalThreadId,
-              text.trim()
-            );
+          : conv.platform === 'INSTAGRAM'
+            ? await replyToInstagramComment(
+                conv.socialAccountId,
+                conv.externalThreadId,
+                text.trim()
+              )
+            : await replyToYouTubeComment(
+                conv.socialAccountId,
+                conv.externalThreadId,
+                text.trim()
+              );
 
     const msg = await prisma.inboxMessage.create({
       data: {
