@@ -12,6 +12,8 @@ import workspaceRoutes from './routes/workspace.routes.js';
 import onboardingRoutes from './routes/onboarding.routes.js';
 import nicheBriefRoutes from './routes/nicheBrief.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
+import studioRoutes from './routes/studio.routes.js';
+import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -34,12 +36,12 @@ app.get('/api/health', (_req, res) => {
     bufferApiConfigured: Boolean(process.env.BUFFER_API_KEY),
     linkedinApiConfigured: Boolean(
       process.env.BUFFER_API_KEY ||
-        (process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET) ||
-        process.env.LINKEDIN_ACCESS_TOKEN
+      (process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET) ||
+      process.env.LINKEDIN_ACCESS_TOKEN
     ),
     facebookApiConfigured: Boolean(
       (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
-        process.env.FACEBOOK_ACCESS_TOKEN
+      process.env.FACEBOOK_ACCESS_TOKEN
     ),
     instagramApiConfigured: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
   });
@@ -53,6 +55,8 @@ app.use('/api/workspace', workspaceRoutes);
 app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/niche-brief', nicheBriefRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/studio', studioRoutes);
+app.use('/api/media', express.static(getMediaRootDir()));
 
 async function seedDefaults() {
   try {
