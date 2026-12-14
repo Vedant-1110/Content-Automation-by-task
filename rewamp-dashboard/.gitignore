@@ -18,3 +18,7 @@ coverage/
 backend/.env
 backend/node_modules/
 backend/dist/
+
+# Generated media uploads
+rewamp-dashboard/backend/uploads/*
+!rewamp-dashboard/backend/uploads/.gitkeep
