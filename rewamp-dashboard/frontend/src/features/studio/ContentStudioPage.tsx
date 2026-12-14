@@ -42,19 +42,24 @@ export function ContentStudioPage() {
   const [thumbnailPrompt, setThumbnailPrompt] = useState('');
   const [generatingThumb, setGeneratingThumb] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const loadData = async () => {
-    const [pkgRes, kitRes] = await Promise.all([
-      apiFetch<{ packages: ContentPackage[] }>('/studio/packages'),
-      apiFetch<{ brandKit: { brandName: string; primaryColor: string } | null }>('/studio/brand-kit'),
-    ]);
-    setPackages(pkgRes.packages);
-    if (pkgRes.packages.length > 0 && !selected) {
-      setSelected(pkgRes.packages[0]);
-    }
-    if (kitRes.brandKit) {
-      setBrandName(kitRes.brandKit.brandName);
-      setPrimaryColor(kitRes.brandKit.primaryColor);
+    try {
+      const [pkgRes, kitRes] = await Promise.all([
+        apiFetch<{ packages: ContentPackage[] }>('/studio/packages'),
+        apiFetch<{ brandKit: { brandName: string; primaryColor: string } | null }>('/studio/brand-kit'),
+      ]);
+      setPackages(pkgRes.packages);
+      if (pkgRes.packages.length > 0 && !selected) {
+        setSelected(pkgRes.packages[0]);
+      }
+      if (kitRes.brandKit) {
+        setBrandName(kitRes.brandKit.brandName);
+        setPrimaryColor(kitRes.brandKit.primaryColor);
+      }
+    } catch (err) {
+      setError((err as Error).message);
     }
   };
 
@@ -69,6 +74,7 @@ export function ContentStudioPage() {
   const handleGenerateThumbnail = async () => {
     if (!selected) return;
     setGeneratingThumb(true);
+    setError(null);
     try {
       const res = await apiFetch<{
         package: ContentPackage;
@@ -91,6 +97,8 @@ export function ContentStudioPage() {
             ? `FFmpeg thumbnail generated with solid background (${res.aiError})`
             : 'Generated FFmpeg PNG thumbnail (solid background fallback used).'
       );
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setGeneratingThumb(false);
     }
@@ -100,6 +108,7 @@ export function ContentStudioPage() {
     e.preventDefault();
     if (!topic.trim()) return;
     setGenerating(true);
+    setError(null);
     try {
       const res = await apiFetch<{
         package: ContentPackage;
@@ -121,6 +130,8 @@ export function ContentStudioPage() {
       if (res.aiNote) {
         setToast(res.aiNote);
       }
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setGenerating(false);
     }
@@ -129,6 +140,7 @@ export function ContentStudioPage() {
   const handleSave = async (status?: string) => {
     if (!selected) return;
     setSaving(true);
+    setError(null);
     try {
       const res = await apiFetch<{ package: ContentPackage }>(`/studio/packages/${selected.id}`, {
         method: 'PATCH',
@@ -142,6 +154,8 @@ export function ContentStudioPage() {
       setSelected(res.package);
       setPackages((prev) => prev.map((p) => (p.id === res.package.id ? res.package : p)));
       setToast(status === 'PENDING_APPROVAL' ? 'Sent for approval!' : 'Draft saved.');
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -172,6 +186,13 @@ export function ContentStudioPage() {
         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
           <span>{toast}</span>
           <button onClick={() => setToast(null)} className="text-xs underline">Dismiss</button>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-xs underline">Dismiss</button>
         </div>
       )}
 
