@@ -1,27 +1,20 @@
+import crypto from 'crypto';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
-const IG_GRAPH_VERSION = process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0';
+const IG_GRAPH_VERSION = 'v21.0';
+const IG_GRAPH_BASE = `https://graph.facebook.com/${IG_GRAPH_VERSION}`;
 
-function getGraphBase(accessToken: string, overrideHost?: string): string {
-  if (overrideHost === 'graph.instagram.com' || accessToken.startsWith('IG')) {
-    return `https://graph.instagram.com/${IG_GRAPH_VERSION}`;
-  }
-  return `https://graph.facebook.com/${IG_GRAPH_VERSION}`;
-}
-
-interface InstagramProfileResponse {
-  id?: string;
-  user_id?: string;
+interface InstagramProfile {
+  id: string;
   username?: string;
   name?: string;
   profile_picture_url?: string;
   followers_count?: number;
-  follows_count?: number;
   media_count?: number;
 }
 
-interface InstagramMediaItem {
+interface InstagramMedia {
   id: string;
   caption?: string;
   media_type?: string;
@@ -33,99 +26,250 @@ interface InstagramMediaItem {
   comments_count?: number;
 }
 
-interface InstagramCommentItem {
+interface InstagramComment {
   id: string;
   text?: string;
-  username?: string;
-  from?: { id?: string; username?: string };
   timestamp?: string;
+  username?: string;
   like_count?: number;
 }
 
-async function igFetch<T>(
-  path: string,
+async function instagramFetch<T>(
+  pathOrUrl: string,
   accessToken: string,
-  init: RequestInit = {},
-  overrideHost?: string
+  init: RequestInit = {}
 ): Promise<T> {
-  const base = getGraphBase(accessToken, overrideHost);
-  const url = new URL(`${base}${path.startsWith('/') ? '' : '/'}${path}`);
-  if (!url.searchParams.has('access_token')) {
-    url.searchParams.set('access_token', accessToken);
-  }
+  const url = pathOrUrl.startsWith('http')
+    ? new URL(pathOrUrl)
+    : new URL(
+        `${IG_GRAPH_BASE}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`
+      );
 
-  const res = await fetch(url.toString(), init);
-  const data = (await res.json().catch(() => ({}))) as T & {
-    error?: { message?: string; code?: number };
+  url.searchParams.set('access_token', accessToken);
+
+  const response = await fetch(url.toString(), init);
+  const data = (await response.json()) as {
+    error?: { message?: string };
   };
 
-  if (!res.ok || data?.error) {
-    const msg = data?.error?.message || res.statusText || 'Instagram Graph API request failed';
-    const err = new Error(`Instagram API error (${res.status}): ${msg}`) as Error & {
-      status?: number;
-    };
-    err.status = res.status;
-    throw err;
-  }
-
-  return data;
-}
-
-async function resolveInstagramAccountId(
-  accessToken: string,
-  providedAccountId?: string
-): Promise<{ accountId: string; apiHost: string }> {
-  const isIgToken = accessToken.startsWith('IG');
-  const apiHost = isIgToken ? 'graph.instagram.com' : 'graph.facebook.com';
-
-  if (providedAccountId?.trim()) {
-    return { accountId: providedAccountId.trim(), apiHost };
-  }
-
-  if (isIgToken) {
-    const me = await igFetch<{ id?: string; user_id?: string }>(
-      '/me?fields=id,user_id,username',
-      accessToken,
-      {},
-      'graph.instagram.com'
-    );
-    const id = me.user_id || me.id;
-    if (!id) {
-      throw new Error('Unable to resolve Instagram account ID from access token.');
-    }
-    return { accountId: id, apiHost: 'graph.instagram.com' };
-  }
-
-  // Facebook Graph token: try discovering linked Instagram Business Account via /me/accounts
-  const pages = await igFetch<{
-    data?: Array<{ id: string; instagram_business_account?: { id: string } }>;
-  }>('/me/accounts?fields=id,instagram_business_account', accessToken, {}, 'graph.facebook.com');
-
-  const igId = pages.data?.find((p) => p.instagram_business_account?.id)?.instagram_business_account?.id;
-  if (!igId) {
+  if (!response.ok || data.error) {
     throw new Error(
-      'No Instagram Business Account ID was provided or found via /me/accounts. Please provide INSTAGRAM_ACCOUNT_ID.'
+      data.error?.message || `Instagram API request failed (${response.status})`
     );
   }
-  return { accountId: igId, apiHost: 'graph.facebook.com' };
+
+  return data as T;
 }
 
+function getCloudinaryConfig() {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new Error(
+      'Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are not configured in backend/.env'
+    );
+  }
+
+  return { cloudName, apiKey, apiSecret };
+}
+
+function getInstagramConfig() {
+  const accountId = process.env.INSTAGRAM_ACCOUNT_ID;
+  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN;
+
+  if (!accountId || !accessToken) {
+    throw new Error(
+      'Instagram credentials (INSTAGRAM_ACCOUNT_ID, INSTAGRAM_ACCESS_TOKEN) are not configured in backend/.env'
+    );
+  }
+
+  return { accountId, accessToken };
+}
+
+export async function uploadVideoToCloudinary(
+  videoDataUri: string
+): Promise<string> {
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'rewamp-reels';
+
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto
+    .createHash('sha1')
+    .update(paramsToSign)
+    .digest('hex');
+
+  const formData = new FormData();
+  formData.append('file', videoDataUri);
+  formData.append('api_key', apiKey);
+  formData.append('timestamp', String(timestamp));
+  formData.append('folder', folder);
+  formData.append('signature', signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+
+  const data = (await res.json()) as {
+    secure_url?: string;
+    error?: { message?: string };
+  };
+
+  if (!res.ok || !data.secure_url) {
+    throw new Error(
+      data.error?.message || `Cloudinary upload failed (${res.status})`
+    );
+  }
+
+  return data.secure_url;
+}
+
+async function waitForContainerReady(
+  creationId: string,
+  accessToken: string
+): Promise<void> {
+  const maxAttempts = 20;
+
+  for (let i = 0; i < maxAttempts; i++) {
+    const statusRes = await fetch(
+      `https://graph.facebook.com/v21.0/${creationId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`
+    );
+
+    const statusJson = (await statusRes.json()) as {
+      status_code?: string;
+      error?: { message?: string };
+    };
+
+    if (statusJson.error) {
+      throw new Error(
+        statusJson.error.message ||
+          'Failed to check Instagram container status'
+      );
+    }
+
+    if (statusJson.status_code === 'FINISHED') {
+      return;
+    }
+
+    if (statusJson.status_code === 'ERROR') {
+      throw new Error('Instagram failed to process the video container');
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+
+  throw new Error('Timed out waiting for Instagram to process the Reel');
+}
+
+export async function publishInstagramReel(params: {
+  videoUrl?: string;
+  videoDataUri?: string;
+  caption?: string;
+}): Promise<{ cloudinaryUrl: string; creationId: string; mediaId: string }> {
+  const { accountId, accessToken } = getInstagramConfig();
+
+  let publicVideoUrl = params.videoUrl?.trim();
+
+  if (!publicVideoUrl) {
+    if (!params.videoDataUri) {
+      throw new Error('Either videoUrl or videoDataUri is required');
+    }
+
+    publicVideoUrl = await uploadVideoToCloudinary(params.videoDataUri);
+  }
+
+  // Step 1: Create IG Reel media container
+  const createUrl = new URL(
+    `https://graph.facebook.com/v21.0/${accountId}/media`
+  );
+
+  createUrl.searchParams.set('media_type', 'REELS');
+  createUrl.searchParams.set('video_url', publicVideoUrl);
+
+  if (params.caption) {
+    createUrl.searchParams.set('caption', params.caption);
+  }
+
+  createUrl.searchParams.set('access_token', accessToken);
+
+  const createRes = await fetch(createUrl.toString(), { method: 'POST' });
+
+  const createJson = (await createRes.json()) as {
+    id?: string;
+    error?: { message?: string };
+  };
+
+  if (!createRes.ok || !createJson.id) {
+    throw new Error(
+      createJson.error?.message ||
+        'Failed to create Instagram Reel container'
+    );
+  }
+
+  // Step 2: Wait for video processing
+  await waitForContainerReady(createJson.id, accessToken);
+
+  // Step 3: Publish Reel
+  const publishUrl = new URL(
+    `https://graph.facebook.com/v21.0/${accountId}/media_publish`
+  );
+
+  publishUrl.searchParams.set('creation_id', createJson.id);
+  publishUrl.searchParams.set('access_token', accessToken);
+
+  const publishRes = await fetch(publishUrl.toString(), { method: 'POST' });
+
+  const publishJson = (await publishRes.json()) as {
+    id?: string;
+    error?: { message?: string };
+  };
+
+  if (!publishRes.ok || !publishJson.id) {
+    throw new Error(
+      publishJson.error?.message || 'Failed to publish Instagram Reel'
+    );
+  }
+
+  return {
+    cloudinaryUrl: publicVideoUrl,
+    creationId: createJson.id,
+    mediaId: publishJson.id,
+  };
+}
+
+/**
+ * Connects an Instagram professional account using an access token.
+ */
 export async function connectInstagramFromToken(
   accessToken: string,
   userId: string,
   workspaceId: string,
-  providedAccountId?: string
+  accountId?: string
 ) {
-  const { accountId, apiHost } = await resolveInstagramAccountId(accessToken, providedAccountId);
+  const instagramAccountId =
+    accountId?.trim() || process.env.INSTAGRAM_ACCOUNT_ID?.trim();
 
-  const profile = await igFetch<InstagramProfileResponse>(
-    `/${accountId}?fields=id,username,name,profile_picture_url,followers_count,follows_count,media_count`,
-    accessToken,
-    {},
-    apiHost
+  if (!instagramAccountId) {
+    throw new Error(
+      'Instagram account ID is missing. Provide accountId or configure INSTAGRAM_ACCOUNT_ID in backend/.env.'
+    );
+  }
+
+  const profile = await instagramFetch<InstagramProfile>(
+    `/${instagramAccountId}?fields=id,username,name,profile_picture_url,followers_count,media_count`,
+    accessToken
   );
 
-  const externalId = profile.id || accountId;
+  if (!profile.id) {
+    throw new Error('Unable to retrieve Instagram profile from access token.');
+  }
+
   const accessTokenEncrypted = encryptSecret(accessToken);
 
   const account = await prisma.socialAccount.upsert({
@@ -133,55 +277,68 @@ export async function connectInstagramFromToken(
       workspaceId_platform_externalId: {
         workspaceId,
         platform: 'INSTAGRAM',
-        externalId,
+        externalId: profile.id,
       },
     },
+
     create: {
       workspaceId,
       userId,
       platform: 'INSTAGRAM',
       connectionType: 'OAUTH_AUTHORIZED',
-      externalId,
+      externalId: profile.id,
       name: profile.name || profile.username || 'Instagram Account',
-      handle: profile.username ? `@${profile.username}` : `ig:${externalId}`,
+      handle: profile.username ? `@${profile.username}` : `ig:${profile.id}`,
       avatarUrl: profile.profile_picture_url || null,
       status: 'ACTIVE',
       followerCount: Number(profile.followers_count || 0),
       accessTokenEncrypted,
       metadata: {
-        apiHost,
-        mediaCount: Number(profile.media_count || 0),
+        accountKind: 'professional',
       },
     },
+
     update: {
       connectionType: 'OAUTH_AUTHORIZED',
       name: profile.name || profile.username || 'Instagram Account',
-      handle: profile.username ? `@${profile.username}` : `ig:${externalId}`,
+      handle: profile.username ? `@${profile.username}` : `ig:${profile.id}`,
       avatarUrl: profile.profile_picture_url || null,
       status: 'ACTIVE',
       followerCount: Number(profile.followers_count || 0),
       accessTokenEncrypted,
       metadata: {
-        apiHost,
-        mediaCount: Number(profile.media_count || 0),
+        accountKind: 'professional',
       },
     },
   });
 
   await syncInstagramAccount(account.id).catch((err) => {
-    console.warn(`Initial Instagram sync warning (${externalId}):`, (err as Error).message);
+    console.warn(
+      `Initial Instagram sync warning (${profile.id}):`,
+      (err as Error).message
+    );
   });
 
-  return prisma.socialAccount.findUnique({
+  return await prisma.socialAccount.findUnique({
     where: { id: account.id },
     include: {
       youtubeChannel: true,
-      _count: { select: { videos: true, conversations: true } },
+      _count: {
+        select: {
+          videos: true,
+          conversations: true,
+        },
+      },
     },
   });
 }
 
-export async function syncInstagramAccount(socialAccountId: string): Promise<{
+/**
+ * Synchronizes Instagram profile, media, and comments into the database.
+ */
+export async function syncInstagramAccount(
+  socialAccountId: string
+): Promise<{
   postsSynced: number;
   commentsSynced: number;
   note?: string;
@@ -200,12 +357,9 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
 
   if (!accessToken) {
     throw new Error(
-      'No Instagram access token is available for this account. Reconnect or configure INSTAGRAM_ACCESS_TOKEN in .env.'
+      'No Instagram access token is available for this account. Reconnect or configure INSTAGRAM_ACCESS_TOKEN in backend/.env.'
     );
   }
-
-  const meta = (account.metadata as Record<string, unknown> | null) || {};
-  const apiHost = typeof meta.apiHost === 'string' ? meta.apiHost : undefined;
 
   const syncJob = await prisma.syncJob.create({
     data: {
@@ -215,11 +369,9 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
   });
 
   try {
-    const profile = await igFetch<InstagramProfileResponse>(
-      `/${account.externalId}?fields=id,username,name,profile_picture_url,followers_count,follows_count,media_count`,
-      accessToken,
-      {},
-      apiHost
+    const profile = await instagramFetch<InstagramProfile>(
+      `/${account.externalId}?fields=id,username,name,profile_picture_url,followers_count,media_count`,
+      accessToken
     );
 
     await prisma.socialAccount.update({
@@ -228,13 +380,11 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
         name: profile.name || profile.username || account.name,
         handle: profile.username ? `@${profile.username}` : account.handle,
         avatarUrl: profile.profile_picture_url || account.avatarUrl,
-        followerCount: Number(profile.followers_count ?? account.followerCount),
+        followerCount: Number(
+          profile.followers_count ?? account.followerCount
+        ),
         status: 'ACTIVE',
         lastSyncedAt: new Date(),
-        metadata: {
-          ...meta,
-          mediaCount: Number(profile.media_count ?? meta.mediaCount ?? 0),
-        },
       },
     });
 
@@ -243,119 +393,141 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
     let note: string | undefined;
 
     try {
-      const mediaRes = await igFetch<{ data?: InstagramMediaItem[] }>(
+      const mediaResponse = await instagramFetch<{
+        data?: InstagramMedia[];
+      }>(
         `/${account.externalId}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=25`,
-        accessToken,
-        {},
-        apiHost
+        accessToken
       );
 
-      for (const item of mediaRes.data || []) {
-        if (!item.id) continue;
-        const caption = item.caption || '';
-        const title = caption
-          ? caption.length > 90
-            ? `${caption.slice(0, 87)}...`
-            : caption
-          : `Instagram ${item.media_type || 'Post'}`;
+      for (const media of mediaResponse.data || []) {
+        if (!media.id) continue;
 
-        const upsertedMedia = await prisma.socialVideo.upsert({
+        const bodyText = media.caption || 'Instagram Post';
+        const title =
+          bodyText.length > 90
+            ? `${bodyText.slice(0, 87)}...`
+            : bodyText;
+
+        const upsertedPost = await prisma.socialVideo.upsert({
           where: {
             socialAccountId_externalId: {
               socialAccountId: account.id,
-              externalId: item.id,
+              externalId: media.id,
             },
           },
+
           create: {
             socialAccountId: account.id,
-            externalId: item.id,
+            externalId: media.id,
             title,
-            description: caption,
-            thumbnailUrl: item.thumbnail_url || item.media_url || null,
-            publishedAt: item.timestamp ? new Date(item.timestamp) : new Date(),
-            likeCount: Number(item.like_count || 0),
-            commentCount: Number(item.comments_count || 0),
-            url: item.permalink || null,
+            description: media.caption || '',
+            thumbnailUrl: media.thumbnail_url || media.media_url || null,
+            publishedAt: media.timestamp
+              ? new Date(media.timestamp)
+              : new Date(),
+            likeCount: Number(media.like_count || 0),
+            commentCount: Number(media.comments_count || 0),
+            url:
+              media.permalink ||
+              `https://www.instagram.com/p/${media.id}/`,
           },
+
           update: {
             title,
-            description: caption,
-            thumbnailUrl: item.thumbnail_url || item.media_url || null,
-            likeCount: Number(item.like_count || 0),
-            commentCount: Number(item.comments_count || 0),
+            description: media.caption || '',
+            thumbnailUrl: media.thumbnail_url || media.media_url || null,
+            likeCount: Number(media.like_count || 0),
+            commentCount: Number(media.comments_count || 0),
+            url:
+              media.permalink ||
+              `https://www.instagram.com/p/${media.id}/`,
           },
         });
+
         postsSynced++;
 
-        if (postsSynced <= 10 && Number(item.comments_count || 0) > 0) {
-          try {
-            const commentsRes = await igFetch<{ data?: InstagramCommentItem[] }>(
-              `/${item.id}/comments?fields=id,text,username,timestamp,like_count&limit=20`,
-              accessToken,
-              {},
-              apiHost
-            );
+        // Synchronize comments for each media item
+        try {
+          const commentsResponse = await instagramFetch<{
+            data?: InstagramComment[];
+          }>(
+            `/${media.id}/comments?fields=id,text,timestamp,username,like_count&limit=25`,
+            accessToken
+          );
 
-            for (const c of commentsRes.data || []) {
-              if (!c.id || !c.text) continue;
-              const authorName = c.username || c.from?.username || 'Instagram User';
-              const publishedAt = c.timestamp ? new Date(c.timestamp) : new Date();
+          for (const comment of commentsResponse.data || []) {
+            if (!comment.id || !comment.text) continue;
 
-              const conv = await prisma.inboxConversation.upsert({
-                where: {
-                  socialAccountId_externalThreadId: {
-                    socialAccountId: account.id,
-                    externalThreadId: c.id,
-                  },
-                },
-                create: {
+            const publishedAt = comment.timestamp
+              ? new Date(comment.timestamp)
+              : new Date();
+
+            const authorName = comment.username || 'Instagram User';
+
+            const conversation = await prisma.inboxConversation.upsert({
+              where: {
+                socialAccountId_externalThreadId: {
                   socialAccountId: account.id,
-                  videoId: upsertedMedia.id,
-                  externalThreadId: c.id,
-                  platform: 'INSTAGRAM',
-                  authorName,
-                  lastMessageText: c.text,
-                  lastMessageAt: publishedAt,
-                  status: 'UNREAD',
-                  unreadCount: 1,
+                  externalThreadId: comment.id,
                 },
-                update: {
-                  authorName,
-                  lastMessageText: c.text,
-                },
-              });
+              },
 
-              await prisma.inboxMessage.upsert({
-                where: {
-                  conversationId_externalId: {
-                    conversationId: conv.id,
-                    externalId: c.id,
-                  },
+              create: {
+                socialAccountId: account.id,
+                videoId: upsertedPost.id,
+                externalThreadId: comment.id,
+                platform: 'INSTAGRAM',
+                authorName,
+                authorChannelId: comment.username || null,
+                lastMessageText: comment.text,
+                lastMessageAt: publishedAt,
+                status: 'UNREAD',
+                unreadCount: 1,
+              },
+
+              update: {
+                authorName,
+                lastMessageText: comment.text,
+                lastMessageAt: publishedAt,
+              },
+            });
+
+            await prisma.inboxMessage.upsert({
+              where: {
+                conversationId_externalId: {
+                  conversationId: conversation.id,
+                  externalId: comment.id,
                 },
-                create: {
-                  conversationId: conv.id,
-                  externalId: c.id,
-                  authorName,
-                  isFromOwner:
-                    Boolean(profile.username) && authorName === profile.username,
-                  text: c.text,
-                  likeCount: Number(c.like_count || 0),
-                  publishedAt,
-                },
-                update: {
-                  text: c.text,
-                  likeCount: Number(c.like_count || 0),
-                },
-              });
-              commentsSynced++;
-            }
-          } catch {
-            // Comments may be disabled or lack permission on a specific media item
+              },
+
+              create: {
+                conversationId: conversation.id,
+                externalId: comment.id,
+                authorName,
+                isFromOwner: false,
+                text: comment.text,
+                likeCount: Number(comment.like_count || 0),
+                publishedAt,
+              },
+
+              update: {
+                text: comment.text,
+                likeCount: Number(comment.like_count || 0),
+              },
+            });
+
+            commentsSynced++;
           }
+        } catch (commentErr) {
+          console.warn(
+            `Instagram comments skipped for media ${media.id}:`,
+            (commentErr as Error).message
+          );
         }
       }
-    } catch (mediaErr) {
-      note = `Profile synced. Reading media/comments skipped (${(mediaErr as Error).message}).`;
+    } catch (postErr) {
+      note = `Profile synced. Reading media/comments skipped (${(postErr as Error).message}).`;
     }
 
     await prisma.syncJob.update({
@@ -367,7 +539,11 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
       },
     });
 
-    return { postsSynced, commentsSynced, ...(note ? { note } : {}) };
+    return {
+      postsSynced,
+      commentsSynced,
+      ...(note ? { note } : {}),
+    };
   } catch (err) {
     await prisma.syncJob.update({
       where: { id: syncJob.id },
@@ -377,44 +553,12 @@ export async function syncInstagramAccount(socialAccountId: string): Promise<{
         completedAt: new Date(),
       },
     });
+
     await prisma.socialAccount.update({
       where: { id: account.id },
       data: { status: 'ERROR' },
     });
+
     throw err;
   }
-}
-
-export async function replyToInstagramComment(
-  socialAccountId: string,
-  commentId: string,
-  message: string
-): Promise<{ id: string }> {
-  const account = await prisma.socialAccount.findUnique({
-    where: { id: socialAccountId },
-  });
-
-  if (!account || account.platform !== 'INSTAGRAM') {
-    throw new Error('Instagram account not found.');
-  }
-
-  const accessToken = account.accessTokenEncrypted
-    ? decryptSecret(account.accessTokenEncrypted)
-    : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
-
-  if (!accessToken) {
-    throw new Error('Instagram access token is missing. Please reconnect your Instagram account.');
-  }
-
-  const meta = (account.metadata as Record<string, unknown> | null) || {};
-  const apiHost = typeof meta.apiHost === 'string' ? meta.apiHost : undefined;
-
-  const res = await igFetch<{ id?: string }>(
-    `/${commentId}/replies?message=${encodeURIComponent(message)}`,
-    accessToken,
-    { method: 'POST' },
-    apiHost
-  );
-
-  return { id: res.id || `ig-reply-${Date.now()}` };
 }
