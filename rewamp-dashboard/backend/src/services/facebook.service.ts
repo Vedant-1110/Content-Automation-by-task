@@ -1,0 +1,547 @@
+import { prisma } from '../utils/prisma.js';
+import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+
+const FB_GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v21.0';
+const FB_GRAPH_BASE = `https://graph.facebook.com/${FB_GRAPH_VERSION}`;
+const FB_OAUTH_DIALOG = `https://www.facebook.com/${FB_GRAPH_VERSION}/dialog/oauth`;
+
+interface FacebookPageItem {
+  id: string;
+  name: string;
+  username?: string;
+  fan_count?: number;
+  followers_count?: number;
+  picture?: { data?: { url?: string } };
+  access_token?: string;
+}
+
+interface FacebookUserMe {
+  id: string;
+  name?: string;
+  picture?: { data?: { url?: string } };
+}
+
+interface FacebookCommentItem {
+  id: string;
+  from?: { id?: string; name?: string };
+  message?: string;
+  created_time?: string;
+  like_count?: number;
+}
+
+interface FacebookPostItem {
+  id: string;
+  message?: string;
+  story?: string;
+  created_time?: string;
+  full_picture?: string;
+  permalink_url?: string;
+  reactions?: { summary?: { total_count?: number } };
+  comments?: {
+    summary?: { total_count?: number };
+    data?: FacebookCommentItem[];
+  };
+}
+
+async function fbFetch<T>(pathOrUrl: string, accessToken: string, init: RequestInit = {}): Promise<T> {
+  const url = pathOrUrl.startsWith('http')
+    ? new URL(pathOrUrl)
+    : new URL(`${FB_GRAPH_BASE}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`);
+
+  if (!url.searchParams.has('access_token')) {
+    url.searchParams.set('access_token', accessToken);
+  }
+
+  const res = await fetch(url.toString(), init);
+  const data = (await res.json().catch(() => ({}))) as T & {
+    error?: { message?: string; code?: number; type?: string };
+  };
+
+  if (!res.ok || data?.error) {
+    const msg = data?.error?.message || res.statusText || 'Facebook Graph API request failed';
+    const err = new Error(`Facebook API error (${res.status}): ${msg}`) as Error & {
+      status?: number;
+      fbCode?: number;
+    };
+    err.status = res.status;
+    err.fbCode = data?.error?.code;
+    throw err;
+  }
+
+  return data;
+}
+
+function getFacebookOAuthConfig() {
+  const appId = process.env.FACEBOOK_APP_ID?.trim();
+  const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+  const redirectUri =
+    process.env.FACEBOOK_REDIRECT_URI?.trim() ||
+    'http://localhost:4000/api/accounts/oauth/facebook/callback';
+
+  if (!appId || !appSecret) {
+    throw new Error(
+      'Facebook OAuth credentials (FACEBOOK_APP_ID, FACEBOOK_APP_SECRET) are not configured in backend .env.'
+    );
+  }
+
+  return { appId, appSecret, redirectUri };
+}
+
+export function getFacebookAuthUrl(state: string): string {
+  const { appId, redirectUri } = getFacebookOAuthConfig();
+  const scopes =
+    process.env.FACEBOOK_SCOPES ||
+    'public_profile,user_friends,pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement';
+
+  const params = new URLSearchParams({
+    client_id: appId,
+    redirect_uri: redirectUri,
+    state,
+    scope: scopes,
+    response_type: 'code',
+  });
+
+  return `${FB_OAUTH_DIALOG}?${params.toString()}`;
+}
+
+export async function handleFacebookOAuthCallback(
+  code: string,
+  userId: string,
+  workspaceId: string
+) {
+  const { appId, appSecret, redirectUri } = getFacebookOAuthConfig();
+
+  const tokenUrl = new URL(`${FB_GRAPH_BASE}/oauth/access_token`);
+  tokenUrl.searchParams.set('client_id', appId);
+  tokenUrl.searchParams.set('client_secret', appSecret);
+  tokenUrl.searchParams.set('redirect_uri', redirectUri);
+  tokenUrl.searchParams.set('code', code);
+
+  const tokenRes = await fetch(tokenUrl.toString());
+  const tokenData = (await tokenRes.json().catch(() => ({}))) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: { message?: string };
+  };
+
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new Error(
+      `Facebook OAuth token exchange failed: ${tokenData.error?.message || tokenRes.statusText}`
+    );
+  }
+
+  return connectFacebookFromToken(
+    tokenData.access_token,
+    userId,
+    workspaceId,
+    tokenData.expires_in
+  );
+}
+
+async function fetchFacebookFriendCount(accessToken: string): Promise<number | null> {
+  try {
+    const friendsRes = await fbFetch<{
+      data?: Array<{ id: string }>;
+      summary?: { total_count?: number };
+    }>('/me/friends?limit=1', accessToken);
+    if (typeof friendsRes.summary?.total_count === 'number') {
+      return friendsRes.summary.total_count;
+    }
+    if (Array.isArray(friendsRes.data)) {
+      return friendsRes.data.length;
+    }
+    return null;
+  } catch (err) {
+    console.warn('Facebook /me/friends skipped:', (err as Error).message);
+    return null;
+  }
+}
+
+/**
+ * Connects managed Facebook Pages (or falls back to the authenticated User profile if no Pages exist)
+ * using a Facebook User Access Token.
+ */
+export async function connectFacebookFromToken(
+  userAccessToken: string,
+  userId: string,
+  workspaceId: string,
+  expiresInSeconds?: number
+) {
+  const tokenExpiresAt = expiresInSeconds
+    ? new Date(Date.now() + expiresInSeconds * 1000)
+    : null;
+
+  let pages: FacebookPageItem[] = [];
+  try {
+    const pagesRes = await fbFetch<{ data?: FacebookPageItem[] }>(
+      '/me/accounts?fields=id,name,username,fan_count,followers_count,picture{url},access_token',
+      userAccessToken
+    );
+    pages = pagesRes.data || [];
+  } catch (err) {
+    // If pages_show_list is not granted on this token, fall back to /me
+    console.warn('Facebook /me/accounts skipped, falling back to /me:', (err as Error).message);
+  }
+
+  const connectedAccounts = [];
+
+  if (pages.length > 0) {
+    for (const page of pages) {
+      const pageToken = page.access_token || userAccessToken;
+      const accessTokenEncrypted = encryptSecret(pageToken);
+      const followerCount = Number(page.followers_count ?? page.fan_count ?? 0);
+
+      const account = await prisma.socialAccount.upsert({
+        where: {
+          workspaceId_platform_externalId: {
+            workspaceId,
+            platform: 'FACEBOOK',
+            externalId: page.id,
+          },
+        },
+        create: {
+          workspaceId,
+          userId,
+          platform: 'FACEBOOK',
+          connectionType: 'OAUTH_AUTHORIZED',
+          externalId: page.id,
+          name: page.name || 'Facebook Page',
+          handle: page.username ? `@${page.username}` : `fb:${page.id}`,
+          avatarUrl: page.picture?.data?.url || null,
+          status: 'ACTIVE',
+          followerCount,
+          accessTokenEncrypted,
+          tokenExpiresAt,
+          metadata: { accountKind: 'page' },
+        },
+        update: {
+          connectionType: 'OAUTH_AUTHORIZED',
+          name: page.name || 'Facebook Page',
+          handle: page.username ? `@${page.username}` : `fb:${page.id}`,
+          avatarUrl: page.picture?.data?.url || null,
+          status: 'ACTIVE',
+          followerCount,
+          accessTokenEncrypted,
+          ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
+          metadata: { accountKind: 'page' },
+        },
+      });
+
+      await syncFacebookAccount(account.id).catch((err) => {
+        console.warn(`Initial Facebook Page sync warning (${page.id}):`, (err as Error).message);
+      });
+
+      const full = await prisma.socialAccount.findUnique({
+        where: { id: account.id },
+        include: {
+          youtubeChannel: true,
+          _count: { select: { videos: true, conversations: true } },
+        },
+      });
+      if (full) connectedAccounts.push(full);
+    }
+
+    return connectedAccounts;
+  }
+
+  // Fallback: connect the Facebook user profile directly
+  const me = await fbFetch<FacebookUserMe>('/me?fields=id,name,picture{url}', userAccessToken);
+  if (!me.id) {
+    throw new Error('Unable to retrieve Facebook profile from access token.');
+  }
+
+  const friendCount = (await fetchFacebookFriendCount(userAccessToken)) ?? 0;
+  const accessTokenEncrypted = encryptSecret(userAccessToken);
+  const account = await prisma.socialAccount.upsert({
+    where: {
+      workspaceId_platform_externalId: {
+        workspaceId,
+        platform: 'FACEBOOK',
+        externalId: me.id,
+      },
+    },
+    create: {
+      workspaceId,
+      userId,
+      platform: 'FACEBOOK',
+      connectionType: 'OAUTH_AUTHORIZED',
+      externalId: me.id,
+      name: me.name || 'Facebook Account',
+      handle: `fb:${me.id}`,
+      avatarUrl: me.picture?.data?.url || null,
+      status: 'ACTIVE',
+      followerCount: friendCount,
+      accessTokenEncrypted,
+      tokenExpiresAt,
+      metadata: { accountKind: 'user' },
+    },
+    update: {
+      connectionType: 'OAUTH_AUTHORIZED',
+      name: me.name || 'Facebook Account',
+      avatarUrl: me.picture?.data?.url || null,
+      status: 'ACTIVE',
+      followerCount: friendCount,
+      accessTokenEncrypted,
+      ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
+      metadata: { accountKind: 'user' },
+    },
+  });
+
+  await syncFacebookAccount(account.id).catch((err) => {
+    console.warn(`Initial Facebook user sync warning (${me.id}):`, (err as Error).message);
+  });
+
+  const full = await prisma.socialAccount.findUnique({
+    where: { id: account.id },
+    include: {
+      youtubeChannel: true,
+      _count: { select: { videos: true, conversations: true } },
+    },
+  });
+  if (full) connectedAccounts.push(full);
+
+  return connectedAccounts;
+}
+
+export async function syncFacebookAccount(socialAccountId: string): Promise<{
+  postsSynced: number;
+  commentsSynced: number;
+  note?: string;
+}> {
+  const account = await prisma.socialAccount.findUnique({
+    where: { id: socialAccountId },
+  });
+
+  if (!account || account.platform !== 'FACEBOOK') {
+    throw new Error('Facebook social account not found');
+  }
+
+  const accessToken = account.accessTokenEncrypted
+    ? decryptSecret(account.accessTokenEncrypted)
+    : process.env.FACEBOOK_ACCESS_TOKEN?.trim();
+
+  if (!accessToken) {
+    throw new Error(
+      'No Facebook access token is available for this account. Reconnect or configure FACEBOOK_ACCESS_TOKEN in .env.'
+    );
+  }
+
+  const syncJob = await prisma.syncJob.create({
+    data: {
+      socialAccountId: account.id,
+      status: 'RUNNING',
+    },
+  });
+
+  try {
+    const meta = (account.metadata as Record<string, unknown> | null) || {};
+    const isPage = meta.accountKind === 'page';
+
+    if (isPage) {
+      const page = await fbFetch<FacebookPageItem>(
+        `/${account.externalId}?fields=id,name,username,fan_count,followers_count,picture{url}`,
+        accessToken
+      );
+      await prisma.socialAccount.update({
+        where: { id: account.id },
+        data: {
+          name: page.name || account.name,
+          handle: page.username ? `@${page.username}` : account.handle,
+          avatarUrl: page.picture?.data?.url || account.avatarUrl,
+          followerCount: Number(page.followers_count ?? page.fan_count ?? account.followerCount),
+          status: 'ACTIVE',
+          lastSyncedAt: new Date(),
+        },
+      });
+    } else {
+      const me = await fbFetch<FacebookUserMe>('/me?fields=id,name,picture{url}', accessToken);
+      const friendCount = await fetchFacebookFriendCount(accessToken);
+      await prisma.socialAccount.update({
+        where: { id: account.id },
+        data: {
+          name: me.name || account.name,
+          avatarUrl: me.picture?.data?.url || account.avatarUrl,
+          ...(friendCount !== null ? { followerCount: friendCount } : {}),
+          status: 'ACTIVE',
+          lastSyncedAt: new Date(),
+        },
+      });
+    }
+
+    let postsSynced = 0;
+    let commentsSynced = 0;
+    let note: string | undefined;
+
+    try {
+      const postsRes = await fbFetch<{ data?: FacebookPostItem[] }>(
+        `/${account.externalId}/posts?fields=id,message,story,created_time,full_picture,permalink_url,reactions.summary(true),comments.summary(true){id,from,message,created_time,like_count}&limit=25`,
+        accessToken
+      );
+
+      for (const post of postsRes.data || []) {
+        if (!post.id) continue;
+        const bodyText = post.message || post.story || 'Facebook Post';
+        const title = bodyText.length > 90 ? `${bodyText.slice(0, 87)}...` : bodyText;
+
+        const upsertedPost = await prisma.socialVideo.upsert({
+          where: {
+            socialAccountId_externalId: {
+              socialAccountId: account.id,
+              externalId: post.id,
+            },
+          },
+          create: {
+            socialAccountId: account.id,
+            externalId: post.id,
+            title,
+            description: post.message || post.story || '',
+            thumbnailUrl: post.full_picture || null,
+            publishedAt: post.created_time ? new Date(post.created_time) : new Date(),
+            likeCount: Number(post.reactions?.summary?.total_count || 0),
+            commentCount: Number(post.comments?.summary?.total_count || 0),
+            url: post.permalink_url || `https://www.facebook.com/${post.id}`,
+          },
+          update: {
+            title,
+            description: post.message || post.story || '',
+            thumbnailUrl: post.full_picture || null,
+            likeCount: Number(post.reactions?.summary?.total_count || 0),
+            commentCount: Number(post.comments?.summary?.total_count || 0),
+          },
+        });
+        postsSynced++;
+
+        for (const c of post.comments?.data || []) {
+          if (!c.id || !c.message) continue;
+          const publishedAt = c.created_time ? new Date(c.created_time) : new Date();
+          const authorName = c.from?.name || 'Facebook User';
+
+          const conv = await prisma.inboxConversation.upsert({
+            where: {
+              socialAccountId_externalThreadId: {
+                socialAccountId: account.id,
+                externalThreadId: c.id,
+              },
+            },
+            create: {
+              socialAccountId: account.id,
+              videoId: upsertedPost.id,
+              externalThreadId: c.id,
+              platform: 'FACEBOOK',
+              authorName,
+              authorChannelId: c.from?.id || null,
+              lastMessageText: c.message,
+              lastMessageAt: publishedAt,
+              status: 'UNREAD',
+              unreadCount: 1,
+            },
+            update: {
+              authorName,
+              lastMessageText: c.message,
+            },
+          });
+
+          await prisma.inboxMessage.upsert({
+            where: {
+              conversationId_externalId: {
+                conversationId: conv.id,
+                externalId: c.id,
+              },
+            },
+            create: {
+              conversationId: conv.id,
+              externalId: c.id,
+              authorName,
+              isFromOwner: c.from?.id === account.externalId,
+              text: c.message,
+              likeCount: Number(c.like_count || 0),
+              publishedAt,
+            },
+            update: {
+              text: c.message,
+              likeCount: Number(c.like_count || 0),
+            },
+          });
+          commentsSynced++;
+        }
+      }
+    } catch (postErr) {
+      note = `Profile synced. Reading posts/comments skipped (${(postErr as Error).message}).`;
+    }
+
+    await prisma.syncJob.update({
+      where: { id: syncJob.id },
+      data: {
+        status: 'SUCCESS',
+        itemsSynced: postsSynced + commentsSynced,
+        completedAt: new Date(),
+      },
+    });
+
+    return { postsSynced, commentsSynced, ...(note ? { note } : {}) };
+  } catch (err) {
+    await prisma.syncJob.update({
+      where: { id: syncJob.id },
+      data: {
+        status: 'FAILED',
+        errorMessage: (err as Error).message,
+        completedAt: new Date(),
+      },
+    });
+    await prisma.socialAccount.update({
+      where: { id: account.id },
+      data: { status: 'ERROR' },
+    });
+    throw err;
+  }
+}
+
+async function getFacebookAccessToken(socialAccountId: string): Promise<{
+  accessToken: string;
+  externalId: string;
+}> {
+  const account = await prisma.socialAccount.findUnique({
+    where: { id: socialAccountId },
+  });
+
+  if (!account || account.platform !== 'FACEBOOK') {
+    throw new Error('Facebook account not found.');
+  }
+
+  const accessToken = account.accessTokenEncrypted
+    ? decryptSecret(account.accessTokenEncrypted)
+    : process.env.FACEBOOK_ACCESS_TOKEN?.trim();
+
+  if (!accessToken) {
+    throw new Error('Facebook access token is missing. Please reconnect your Facebook account.');
+  }
+
+  return { accessToken, externalId: account.externalId };
+}
+
+export async function publishFacebookPost(
+  socialAccountId: string,
+  message: string
+): Promise<{ id: string }> {
+  const { accessToken, externalId } = await getFacebookAccessToken(socialAccountId);
+  const res = await fbFetch<{ id?: string }>(`/${externalId}/feed`, accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+  return { id: res.id || `fb-post-${Date.now()}` };
+}
+
+export async function replyToFacebookComment(
+  socialAccountId: string,
+  commentId: string,
+  message: string
+): Promise<{ id: string }> {
+  const { accessToken } = await getFacebookAccessToken(socialAccountId);
+  const res = await fbFetch<{ id?: string }>(`/${commentId}/comments`, accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+  return { id: res.id || `fb-comment-${Date.now()}` };
+}

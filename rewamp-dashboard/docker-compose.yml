@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rewamp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rewamp_dashboard
+    ports:
+      - "5433:5432"
+    volumes:
+      - rewamp_pgdata:/var/lib/postgresql/data
+
+volumes:
+  rewamp_pgdata:
