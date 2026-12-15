@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main, Dashboard]
+  pull_request:
+    branches: [main, Dashboard]
+
+jobs:
+  typecheck-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend typecheck
+        working-directory: rewamp-dashboard/backend
+        run: npm ci && npx prisma generate && npm run typecheck
+      - name: Frontend typecheck & build
+        working-directory: rewamp-dashboard/frontend
+        run: npm ci && npm run build
