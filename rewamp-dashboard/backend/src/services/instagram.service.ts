@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
@@ -561,4 +563,191 @@ export async function syncInstagramAccount(
 
     throw err;
   }
+}
+
+export interface ScheduledInstagramReel {
+  id: string;
+  cloudinaryUrl: string;
+  caption?: string;
+  scheduledAt: string;
+  status: 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  creationId?: string;
+  mediaId?: string;
+  error?: string;
+  createdAt: string;
+  publishedAt?: string;
+}
+
+const SCHEDULED_REELS_FILE = path.resolve(
+  process.cwd(),
+  'uploads',
+  'scheduled-reels.json'
+);
+
+function readScheduledReels(): ScheduledInstagramReel[] {
+  try {
+    if (!fs.existsSync(SCHEDULED_REELS_FILE)) {
+      return [];
+    }
+    const raw = fs.readFileSync(SCHEDULED_REELS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeScheduledReels(items: ScheduledInstagramReel[]): void {
+  fs.mkdirSync(path.dirname(SCHEDULED_REELS_FILE), { recursive: true });
+  fs.writeFileSync(SCHEDULED_REELS_FILE, JSON.stringify(items, null, 2), 'utf8');
+}
+
+export function listScheduledInstagramReels(): ScheduledInstagramReel[] {
+  return readScheduledReels().sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+export function cancelScheduledInstagramReel(id: string): boolean {
+  const items = readScheduledReels();
+  const target = items.find((item) => item.id === id);
+  if (!target || target.status !== 'SCHEDULED') {
+    return false;
+  }
+  writeScheduledReels(items.filter((item) => item.id !== id));
+  return true;
+}
+
+export async function scheduleInstagramReel(params: {
+  videoUrl?: string;
+  videoDataUri?: string;
+  caption?: string;
+  scheduledAt: string;
+}): Promise<ScheduledInstagramReel> {
+  const scheduledDate = new Date(params.scheduledAt);
+  if (Number.isNaN(scheduledDate.getTime())) {
+    throw new Error('Invalid scheduled date/time');
+  }
+
+  let publicVideoUrl = params.videoUrl?.trim();
+  if (!publicVideoUrl) {
+    if (!params.videoDataUri) {
+      throw new Error('Either videoUrl or videoDataUri is required');
+    }
+    publicVideoUrl = await uploadVideoToCloudinary(params.videoDataUri);
+  }
+
+  const job: ScheduledInstagramReel = {
+    id: crypto.randomUUID(),
+    cloudinaryUrl: publicVideoUrl,
+    caption: params.caption?.trim() || undefined,
+    scheduledAt: scheduledDate.toISOString(),
+    status: 'SCHEDULED',
+    createdAt: new Date().toISOString(),
+  };
+
+  const items = readScheduledReels();
+  items.push(job);
+  writeScheduledReels(items);
+
+  return job;
+}
+
+let schedulerRunning = false;
+
+export async function processDueScheduledReels(): Promise<void> {
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    const now = Date.now();
+    const items = readScheduledReels();
+    const dueIds = items
+      .filter(
+        (item) =>
+          item.status === 'SCHEDULED' &&
+          new Date(item.scheduledAt).getTime() <= now
+      )
+      .map((item) => item.id);
+
+    for (const id of dueIds) {
+      const current = readScheduledReels();
+      const idx = current.findIndex((item) => item.id === id);
+      if (idx === -1 || current[idx].status !== 'SCHEDULED') continue;
+
+      current[idx].status = 'PUBLISHING';
+      writeScheduledReels(current);
+
+      try {
+        const res = await publishInstagramReel({
+          videoUrl: current[idx].cloudinaryUrl,
+          caption: current[idx].caption,
+        });
+        const updated = readScheduledReels();
+        const uIdx = updated.findIndex((item) => item.id === id);
+        if (uIdx !== -1) {
+          updated[uIdx].status = 'PUBLISHED';
+          updated[uIdx].creationId = res.creationId;
+          updated[uIdx].mediaId = res.mediaId;
+          updated[uIdx].publishedAt = new Date().toISOString();
+          writeScheduledReels(updated);
+        }
+      } catch (err) {
+        const updated = readScheduledReels();
+        const uIdx = updated.findIndex((item) => item.id === id);
+        if (uIdx !== -1) {
+          updated[uIdx].status = 'FAILED';
+          updated[uIdx].error = (err as Error).message;
+          writeScheduledReels(updated);
+        }
+      }
+    }
+  } finally {
+    schedulerRunning = false;
+  }
+}
+
+export function startInstagramReelScheduler(): void {
+  void processDueScheduledReels();
+  setInterval(() => {
+    void processDueScheduledReels();
+  }, 15000);
+}
+
+/**
+ * Replies to an Instagram comment via the Graph API.
+ */
+export async function replyToInstagramComment(
+  socialAccountId: string,
+  commentId: string,
+  message: string
+): Promise<{ id: string }> {
+  const account = await prisma.socialAccount.findUnique({
+    where: { id: socialAccountId },
+  });
+
+  if (!account || account.platform !== 'INSTAGRAM') {
+    throw new Error('Instagram social account not found');
+  }
+
+  const accessToken = account.accessTokenEncrypted
+    ? decryptSecret(account.accessTokenEncrypted)
+    : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+
+  if (!accessToken) {
+    throw new Error(
+      'No Instagram access token is available for this account. Reconnect or configure INSTAGRAM_ACCESS_TOKEN in backend/.env.'
+    );
+  }
+
+  const res = await instagramFetch<{ id?: string }>(
+    `/${commentId}/replies`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }
+  );
+
+  return { id: res.id || `ig-comment-${Date.now()}` };
 }

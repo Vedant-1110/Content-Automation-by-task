@@ -10,6 +10,7 @@ import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
 import { ContentStudioPage } from '../features/studio/ContentStudioPage';
 import { VideoCreationPage } from '../features/videos/VideoCreationPage';
+import { InstagramReelUploadPage } from '../features/videos/InstagramReelUploadPage';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
@@ -144,6 +145,7 @@ export function AppRoutes() {
                 <Route path="niche-brief" element={<NicheBriefPage />} />
                 <Route path="studio" element={<ContentStudioPage />} />
                 <Route path="videos" element={<VideoCreationPage />} />
+                <Route path="instagram" element={<InstagramReelUploadPage />} />
                 <Route
                   path="calendar"
                   element={

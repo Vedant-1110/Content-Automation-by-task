@@ -38,6 +38,7 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/videos', label: 'Video Creation', icon: Video },
+  { to: '/dashboard/instagram', label: 'Instagram Reels', icon: Video },
   { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },
   { to: '/dashboard/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },

@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink } from 'lucide-react';
+import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+
+interface GoogleTrendTopic {
+  query: string;
+  searchVolume?: number;
+  increasePercentage?: number;
+  categories?: string[];
+  trendBreakdown?: string[];
+  serpapiLink?: string;
+}
 
 interface TrendVideo {
   id: string;
@@ -20,6 +29,55 @@ export function TrendDiscoveryPage() {
   const [items, setItems] = useState<TrendVideo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [googleTrends, setGoogleTrends] = useState<GoogleTrendTopic[]>([]);
+  const [googleLoading, setGoogleLoading] = useState(true);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [googleGeo, setGoogleGeo] = useState('US');
+  const [googleCategory, setGoogleCategory] = useState('all');
+  const [googleQuery, setGoogleQuery] = useState('');
+  const [keywordResults, setKeywordResults] = useState<{
+    query: string;
+    relatedQueries: Array<{ query: string; value?: string | number }>;
+    interestOverTime: Array<{ date: string; value: number }>;
+  } | null>(null);
+
+  const loadGoogleTrends = async (region = googleGeo, category = googleCategory) => {
+    setGoogleLoading(true);
+    setGoogleError(null);
+    try {
+      const params = new URLSearchParams({ geo: region });
+      if (category && category !== 'all') params.set('category', category);
+      const data = await apiFetch<{ trends: GoogleTrendTopic[] }>(`/trends/trending?${params.toString()}`);
+      setGoogleTrends(data.trends || []);
+    } catch (err) {
+      setGoogleError((err as Error).message);
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleKeywordSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!googleQuery.trim()) {
+      setKeywordResults(null);
+      return;
+    }
+    setGoogleLoading(true);
+    setGoogleError(null);
+    try {
+      const params = new URLSearchParams({ q: googleQuery.trim(), geo: googleGeo });
+      const data = await apiFetch<{
+        query: string;
+        relatedQueries: Array<{ query: string; value?: string | number }>;
+        interestOverTime: Array<{ date: string; value: number }>;
+      }>(`/trends/search?${params.toString()}`);
+      setKeywordResults(data);
+    } catch (err) {
+      setGoogleError((err as Error).message);
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const loadTrends = async (q = query, region = regionCode) => {
     setLoading(true);
@@ -38,6 +96,7 @@ export function TrendDiscoveryPage() {
 
   useEffect(() => {
     void loadTrends('', 'US');
+    void loadGoogleTrends('US', 'all');
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
@@ -145,6 +204,204 @@ export function TrendDiscoveryPage() {
           ))}
         </div>
       )}
+
+      {/* Google Trends (SerpApi) Section */}
+      <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Flame className="h-5 w-5 text-orange-500" />
+              Google Trends ({googleGeo})
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Filter Google Trends by country, topic category, or search any niche keyword for rising queries.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleGoogleKeywordSearch} className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={googleQuery}
+              onChange={(e) => {
+                setGoogleQuery(e.target.value);
+                if (!e.target.value.trim()) setKeywordResults(null);
+              }}
+              placeholder="Search Google Trends by topic/niche (e.g. AI, fitness, finance)..."
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <select
+            value={googleGeo}
+            onChange={(e) => {
+              const nextGeo = e.target.value;
+              setGoogleGeo(nextGeo);
+              setKeywordResults(null);
+              void loadGoogleTrends(nextGeo, googleCategory);
+            }}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+          >
+            <option value="US">United States (US)</option>
+            <option value="IN">India (IN)</option>
+            <option value="GB">United Kingdom (GB)</option>
+            <option value="CA">Canada (CA)</option>
+            <option value="AU">Australia (AU)</option>
+            <option value="DE">Germany (DE)</option>
+            <option value="AE">UAE (AE)</option>
+          </select>
+
+          <select
+            value={googleCategory}
+            onChange={(e) => {
+              const nextCat = e.target.value;
+              setGoogleCategory(nextCat);
+              setKeywordResults(null);
+              void loadGoogleTrends(googleGeo, nextCat);
+            }}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+          >
+            <option value="all">All Topics</option>
+            <option value="18">Technology</option>
+            <option value="3">Business &amp; Finance</option>
+            <option value="4">Entertainment</option>
+            <option value="17">Sports</option>
+            <option value="7">Health</option>
+            <option value="14">Science</option>
+            <option value="6">Games</option>
+          </select>
+
+          <button
+            type="submit"
+            className="px-4 py-2 text-sm font-medium rounded-lg bg-orange-600 hover:bg-orange-700 text-white"
+          >
+            Search Topic
+          </button>
+        </form>
+
+        {keywordResults && (
+          <div className="p-4 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-950/20 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Rising Related Queries for &ldquo;{keywordResults.query}&rdquo; ({googleGeo})
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setGoogleQuery('');
+                  setKeywordResults(null);
+                }}
+                className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              >
+                Clear
+              </button>
+            </div>
+            {keywordResults.relatedQueries.length === 0 ? (
+              <p className="text-xs text-slate-500">No rising related queries found for this keyword.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {keywordResults.relatedQueries.slice(0, 9).map((rq, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{rq.query}</p>
+                      {rq.value !== undefined && (
+                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400">{String(rq.value)}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery(rq.query);
+                        void loadTrends(rq.query, googleGeo);
+                      }}
+                      className="text-[11px] font-medium text-indigo-600 hover:underline shrink-0"
+                    >
+                      YouTube →
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {googleError && (
+          <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 text-sm text-amber-700 dark:text-amber-300">
+            {googleError}
+          </div>
+        )}
+
+        {googleLoading ? (
+          <div className="text-sm text-slate-500">Loading Google Trends...</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {googleTrends.slice(0, 12).map((t, idx) => (
+              <div
+                key={`${t.query}-${idx}`}
+                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.query}
+                    </h3>
+                    {t.increasePercentage !== undefined && (
+                      <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
+                        +{t.increasePercentage}%
+                      </span>
+                    )}
+                  </div>
+                  {t.searchVolume !== undefined && (
+                    <p className="text-xs text-slate-500 mt-1">
+                      Search volume: {t.searchVolume.toLocaleString()}+
+                    </p>
+                  )}
+                  {t.trendBreakdown && t.trendBreakdown.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {t.trendBreakdown.slice(0, 3).map((rel, rIdx) => (
+                        <span
+                          key={rIdx}
+                          className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                        >
+                          {rel}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery(t.query);
+                      void loadTrends(t.query, regionCode);
+                    }}
+                    className="text-xs font-medium text-indigo-600 hover:underline"
+                  >
+                    Search on YouTube →
+                  </button>
+                  {t.serpapiLink && (
+                    <a
+                      href={t.serpapiLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 inline-flex items-center gap-0.5"
+                    >
+                      Details <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
