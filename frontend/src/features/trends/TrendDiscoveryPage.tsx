@@ -1,3 +1,4 @@
+import { TrendingReelsPanel } from './TrendingReelsPanel';
 import React, { useEffect, useState } from 'react';
 import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
@@ -106,6 +107,7 @@ export function TrendDiscoveryPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <TrendingReelsPanel />
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
           <TrendingUp className="h-6 w-6 text-indigo-600" />
