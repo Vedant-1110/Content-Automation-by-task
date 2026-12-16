@@ -161,31 +161,37 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
       },
     });
 
-    await prisma.youTubeChannel.upsert({
-      where: { socialAccountId: account.id },
-      create: {
-        socialAccountId: account.id,
-        channelId: channelData.channelId,
-        title: channelData.title,
-        description: channelData.description,
-        customUrl: channelData.customUrl,
-        thumbnailUrl: channelData.thumbnailUrl,
-        subscriberCount: channelData.subscriberCount,
-        viewCount: channelData.viewCount,
-        videoCount: channelData.videoCount,
-        uploadsPlaylistId: channelData.uploadsPlaylistId,
-      },
-      update: {
-        title: channelData.title,
-        description: channelData.description,
-        customUrl: channelData.customUrl,
-        thumbnailUrl: channelData.thumbnailUrl,
-        subscriberCount: channelData.subscriberCount,
-        viewCount: channelData.viewCount,
-        videoCount: channelData.videoCount,
-        uploadsPlaylistId: channelData.uploadsPlaylistId,
-      },
+    const channelFields = {
+      title: channelData.title,
+      description: channelData.description,
+      customUrl: channelData.customUrl,
+      thumbnailUrl: channelData.thumbnailUrl,
+      subscriberCount: channelData.subscriberCount,
+      viewCount: channelData.viewCount,
+      videoCount: channelData.videoCount,
+      uploadsPlaylistId: channelData.uploadsPlaylistId,
+    };
+    const existingChannel = await prisma.youTubeChannel.findFirst({
+      where: { channelId: channelData.channelId, socialAccount: { workspaceId: account.workspaceId } },
+      include: { socialAccount: { select: { id: true, workspaceId: true } } },
     });
+
+    if (existingChannel && existingChannel.socialAccountId !== account.id) {
+      if (existingChannel.socialAccount.workspaceId !== account.workspaceId) {
+        throw new Error('This YouTube channel is already connected to another workspace.');
+      }
+      // A previous connection in this workspace owns the same global channel
+      // row. Move the metadata row to the current account instead of failing
+      // on YouTubeChannel.channelId uniqueness.
+      await prisma.youTubeChannel.deleteMany({ where: { socialAccountId: account.id } });
+      await prisma.youTubeChannel.update({ where: { id: existingChannel.id }, data: { socialAccountId: account.id, ...channelFields } });
+    } else {
+      await prisma.youTubeChannel.upsert({
+        where: { socialAccountId: account.id },
+        create: { socialAccountId: account.id, channelId: channelData.channelId, ...channelFields },
+        update: channelFields,
+      });
+    }
 
     let videosSynced = 0;
     let commentsSynced = 0;
@@ -401,11 +407,13 @@ export async function searchYouTubeTrends(opts: {
   regionCode?: string;
   videoCategoryId?: string;
   maxResults?: number;
+  publishedAfter?: string; publishedBefore?: string;
+  format?: 'all' | 'shorts' | 'long';
 }) {
   const yt = getYouTubeClient();
-  const maxResults = Math.min(opts.maxResults || 12, 25);
+  const maxResults = Math.min(opts.maxResults || 12, 50);
 
-  if (!opts.query?.trim()) {
+  if (!opts.query?.trim() && !opts.publishedAfter && !opts.publishedBefore && (!opts.format || opts.format==="all")) {
     const res = await withRetry(() =>
       yt.videos.list({
         part: ['snippet', 'statistics', 'contentDetails'],
@@ -415,17 +423,18 @@ export async function searchYouTubeTrends(opts: {
         maxResults,
       })
     );
-    return (res.data.items || []).map((v) => ({
+    return rankTrendVideos((res.data.items || []).map((v) => ({
       id: v.id,
       title: v.snippet?.title,
       channelTitle: v.snippet?.channelTitle,
       publishedAt: v.snippet?.publishedAt,
-      thumbnailUrl: v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
+      missing: [!v.statistics?.viewCount,!v.statistics?.likeCount,!v.statistics?.commentCount], channelId:v.snippet?.channelId, thumbnailUrl: v.snippet?.thumbnails?.maxres?.url || v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
       viewCount: Number(v.statistics?.viewCount || 0),
       likeCount: Number(v.statistics?.likeCount || 0),
       commentCount: Number(v.statistics?.commentCount || 0),
+      duration: v.contentDetails?.duration || null,
       url: `https://www.youtube.com/watch?v=${v.id}`,
-    }));
+    })));
   }
 
   const searchRes = await withRetry(() =>
@@ -437,6 +446,8 @@ export async function searchYouTubeTrends(opts: {
       videoCategoryId: opts.videoCategoryId || undefined,
       maxResults,
       order: 'viewCount',
+      publishedAfter: opts.publishedAfter, publishedBefore:opts.publishedBefore,
+      videoDuration: opts.format === 'shorts' ? 'short' : undefined,
     })
   );
 
@@ -453,17 +464,34 @@ export async function searchYouTubeTrends(opts: {
     })
   );
 
-  return (videosRes.data.items || []).map((v) => ({
+  const ranked=rankTrendVideos((videosRes.data.items || []).map((v) => ({
     id: v.id,
     title: v.snippet?.title,
     channelTitle: v.snippet?.channelTitle,
     publishedAt: v.snippet?.publishedAt,
-    thumbnailUrl: v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
+    missing: [!v.statistics?.viewCount,!v.statistics?.likeCount,!v.statistics?.commentCount], channelId:v.snippet?.channelId, thumbnailUrl: v.snippet?.thumbnails?.maxres?.url || v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
     viewCount: Number(v.statistics?.viewCount || 0),
     likeCount: Number(v.statistics?.likeCount || 0),
     commentCount: Number(v.statistics?.commentCount || 0),
+    duration: v.contentDetails?.duration || null,
     url: `https://www.youtube.com/watch?v=${v.id}`,
-  }));
+  })));
+  const channels=await yt.channels.list({part:['snippet'],id:[...new Set(ranked.map(v=>v.channelId).filter((id):id is string=>!!id))]}).catch(()=>null)
+  return ranked.filter(v=>{
+    const [h,m,s]=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration||'')?.slice(1).map(n=>Number(n||0))||[]
+    const seconds=h*3600+m*60+s
+    return opts.format==='shorts'?seconds<=180:opts.format==='long'?seconds>180:true
+  }).map(v=>({...v,avatar:channels?.data.items?.find(c=>c.id===v.channelId)?.snippet?.thumbnails?.default?.url}))
+}
+export type RankedTrendVideo = { missing?:boolean[];channelId?:string|null; id: string | null | undefined; title: string | null | undefined; channelTitle: string | null | undefined; publishedAt: string | null | undefined; thumbnailUrl: string | null | undefined; viewCount: number; likeCount: number; commentCount: number; duration: string | null; url: string; engagementRate: number; viewsPerDay: number; trendScore: number };
+
+/** Public-API ranking; views/day is an age-based estimate rather than historical growth. */
+export function rankTrendVideos(videos: Array<Omit<RankedTrendVideo, 'engagementRate' | 'viewsPerDay' | 'trendScore'>>): RankedTrendVideo[] {
+  const now = Date.now();
+  const enriched = videos.map((video) => { const ageDays = Math.max(1 / 24, (now - new Date(video.publishedAt || now).getTime()) / 86_400_000); return { ...video, engagementRate: video.viewCount ? ((video.likeCount + video.commentCount) / video.viewCount) * 100 : 0, viewsPerDay: video.viewCount / ageDays, recency: 1 / Math.max(1, ageDays) }; });
+  const max = (key: 'viewCount' | 'likeCount' | 'engagementRate' | 'viewsPerDay' | 'recency') => Math.max(0, ...enriched.map((item) => item[key]));
+  const [views, likes, engagement, velocity, recency] = [max('viewCount'), max('likeCount'), max('engagementRate'), max('viewsPerDay'), max('recency')]; const score = (value: number, maximum: number) => maximum ? value / maximum : 0;
+  return enriched.map(({ recency: freshness, ...video }) => ({ ...video, trendScore: Math.round(100 * (score(video.viewCount, views) * .3 + score(video.likeCount, likes) * .2 + score(video.engagementRate, engagement) * .2 + score(video.viewsPerDay, velocity) * .2 + score(freshness, recency) * .1)) })).sort((a, b) => b.trendScore - a.trendScore);
 }
 
 export async function getYouTubeCategories(regionCode = 'US') {

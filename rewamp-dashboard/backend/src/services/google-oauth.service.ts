@@ -1,4 +1,5 @@
 import { google, youtube_v3 } from 'googleapis';
+import { Readable } from 'node:stream';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { syncYouTubeAccount } from './youtube.service.js';
@@ -26,6 +27,7 @@ export function getGoogleAuthUrl(state: string): string {
     scope: [
       'https://www.googleapis.com/auth/youtube.readonly',
       'https://www.googleapis.com/auth/youtube.force-ssl',
+      'https://www.googleapis.com/auth/youtube.upload',
     ],
     state,
   });
@@ -125,6 +127,16 @@ export async function getAuthorizedYouTubeClient(
   return google.youtube({ version: 'v3', auth: oauth2Client });
 }
 
+export async function refreshGoogleAccountToken(socialAccountId: string) {
+  const account = await prisma.socialAccount.findUnique({ where: { id: socialAccountId } });
+  if (!account || account.platform !== 'YOUTUBE' || !account.refreshTokenEncrypted) throw new Error('This YouTube account has no refresh token; reconnect it.');
+  const oauth2Client = getOAuth2Client();
+  oauth2Client.setCredentials({ refresh_token: decryptSecret(account.refreshTokenEncrypted) });
+  const { token } = await oauth2Client.getAccessToken();
+  if (!token) throw new Error('Google did not return a refreshed access token; reconnect the account.');
+  return prisma.socialAccount.update({ where: { id: account.id }, data: { accessTokenEncrypted: encryptSecret(token), tokenExpiresAt: oauth2Client.credentials.expiry_date ? new Date(oauth2Client.credentials.expiry_date) : null, status: 'ACTIVE' } });
+}
+
 export async function replyToYouTubeComment(
   socialAccountId: string,
   parentCommentId: string,
@@ -141,4 +153,23 @@ export async function replyToYouTubeComment(
     },
   });
   return res.data;
+}
+
+export async function uploadYouTubeVideo(input: { socialAccountId: string; title: string; description: string; tags: string[]; categoryId?: string; privacyStatus: 'public' | 'private' | 'unlisted'; publishAt?: string; madeForKids: boolean; notifySubscribers: boolean; mimeType: string; data: Buffer; synthetic?: boolean; thumbnail?: Buffer; signal?: AbortSignal }, client?: youtube_v3.Youtube) {
+  const yt = client ?? await getAuthorizedYouTubeClient(input.socialAccountId);
+  const uploaded = await yt.videos.insert({
+    part: ['snippet', 'status'],
+    notifySubscribers: input.notifySubscribers,
+    requestBody: { snippet: { title: input.title, description: input.description, tags: input.tags, categoryId: input.categoryId || '27' }, status: { privacyStatus: input.privacyStatus, publishAt: input.publishAt, containsSyntheticMedia: input.synthetic, selfDeclaredMadeForKids: input.madeForKids } },
+    media: { mimeType: input.mimeType, body: Readable.from(input.data) },
+  }, { signal: input.signal });
+  if (!uploaded.data.id) throw new Error('YouTube accepted the upload but did not return a video ID.');
+  let thumbnailStatus = 'Skipped';
+  if (input.thumbnail) {
+    try {
+      await yt.thumbnails.set({videoId:uploaded.data.id,media:{mimeType:'image/jpeg',body:Readable.from(input.thumbnail)}});
+      thumbnailStatus='Applied';
+    } catch { thumbnailStatus='Video accepted. Custom thumbnail failed. Check channel eligibility in YouTube Studio.' }
+  }
+  return { thumbnailStatus, videoId: uploaded.data.id, url: `https://www.youtube.com/watch?v=${uploaded.data.id}`, status: uploaded.data.status?.uploadStatus || 'uploaded', privacyStatus: uploaded.data.status?.privacyStatus };
 }

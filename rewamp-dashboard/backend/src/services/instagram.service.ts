@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
@@ -86,6 +88,53 @@ function getInstagramConfig() {
   }
 
   return { accountId, accessToken };
+}
+
+export function getInstagramAuthUrl(state: string): string {
+  const appId = process.env.INSTAGRAM_APP_ID?.trim();
+  const instagramSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  if (appId && instagramSecret) {
+    const redirectUri = process.env.INSTAGRAM_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/instagram/callback';
+    const scope = process.env.INSTAGRAM_SCOPES || 'instagram_business_basic,instagram_business_content_publishing,instagram_business_manage_comments';
+    const params = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: 'code', state, scope });
+    return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
+  }
+
+  const facebookAppId = process.env.FACEBOOK_APP_ID?.trim();
+  const facebookRedirectUri = process.env.FACEBOOK_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/facebook/callback';
+  if (!facebookAppId || !process.env.FACEBOOK_APP_SECRET?.trim()) throw new Error('Configure Meta App credentials before connecting Instagram.');
+  const scope = process.env.INSTAGRAM_FACEBOOK_SCOPES || 'public_profile,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish,instagram_manage_comments';
+  const params = new URLSearchParams({ client_id: facebookAppId, redirect_uri: facebookRedirectUri, response_type: 'code', state, scope });
+  return `https://www.facebook.com/${IG_GRAPH_VERSION}/dialog/oauth?${params.toString()}`;
+}
+
+export async function handleInstagramOAuthCallback(code: string, userId: string, workspaceId: string) {
+  const appId = process.env.INSTAGRAM_APP_ID?.trim();
+  const appSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  if (!appId || !appSecret) {
+    const facebookAppId = process.env.FACEBOOK_APP_ID?.trim();
+    const facebookAppSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+    const facebookRedirectUri = process.env.FACEBOOK_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/facebook/callback';
+    if (!facebookAppId || !facebookAppSecret) throw new Error('Meta OAuth is not configured.');
+    const tokenUrl = new URL(`${IG_GRAPH_BASE}/oauth/access_token`);
+    tokenUrl.searchParams.set('client_id', facebookAppId); tokenUrl.searchParams.set('client_secret', facebookAppSecret); tokenUrl.searchParams.set('redirect_uri', facebookRedirectUri); tokenUrl.searchParams.set('code', code);
+    const tokenResponse = await fetch(tokenUrl.toString());
+    const token = await tokenResponse.json() as { access_token?: string; error?: { message?: string } };
+    if (!tokenResponse.ok || !token.access_token) throw new Error(token.error?.message || 'Meta OAuth token exchange failed.');
+    const pages = await instagramFetch<{ data?: Array<{ access_token?: string; instagram_business_account?: { id?: string } }> }>('/me/accounts?fields=access_token,instagram_business_account', token.access_token);
+    const instagramPage = pages.data?.find((page) => page.instagram_business_account?.id);
+    if (!instagramPage?.instagram_business_account?.id) throw new Error('No eligible Instagram professional account is linked to a Facebook Page.');
+    return connectInstagramFromToken(instagramPage.access_token || token.access_token, userId, workspaceId, instagramPage.instagram_business_account.id);
+  }
+  const redirectUri = process.env.INSTAGRAM_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/instagram/callback';
+  const tokenRes = await fetch('https://api.instagram.com/oauth/access_token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: appId, client_secret: appSecret, grant_type: 'authorization_code', redirect_uri: redirectUri, code }),
+  });
+  const token = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; user_id?: string; error_message?: string };
+  if (!tokenRes.ok || !token.access_token || !token.user_id) throw new Error(token.error_message || 'Instagram OAuth token exchange failed.');
+  return connectInstagramFromToken(token.access_token, userId, workspaceId, token.user_id);
 }
 
 export async function uploadVideoToCloudinary(
@@ -561,4 +610,191 @@ export async function syncInstagramAccount(
 
     throw err;
   }
+}
+
+export interface ScheduledInstagramReel {
+  id: string;
+  cloudinaryUrl: string;
+  caption?: string;
+  scheduledAt: string;
+  status: 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  creationId?: string;
+  mediaId?: string;
+  error?: string;
+  createdAt: string;
+  publishedAt?: string;
+}
+
+const SCHEDULED_REELS_FILE = path.resolve(
+  process.cwd(),
+  'uploads',
+  'scheduled-reels.json'
+);
+
+function readScheduledReels(): ScheduledInstagramReel[] {
+  try {
+    if (!fs.existsSync(SCHEDULED_REELS_FILE)) {
+      return [];
+    }
+    const raw = fs.readFileSync(SCHEDULED_REELS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeScheduledReels(items: ScheduledInstagramReel[]): void {
+  fs.mkdirSync(path.dirname(SCHEDULED_REELS_FILE), { recursive: true });
+  fs.writeFileSync(SCHEDULED_REELS_FILE, JSON.stringify(items, null, 2), 'utf8');
+}
+
+export function listScheduledInstagramReels(): ScheduledInstagramReel[] {
+  return readScheduledReels().sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+export function cancelScheduledInstagramReel(id: string): boolean {
+  const items = readScheduledReels();
+  const target = items.find((item) => item.id === id);
+  if (!target || target.status !== 'SCHEDULED') {
+    return false;
+  }
+  writeScheduledReels(items.filter((item) => item.id !== id));
+  return true;
+}
+
+export async function scheduleInstagramReel(params: {
+  videoUrl?: string;
+  videoDataUri?: string;
+  caption?: string;
+  scheduledAt: string;
+}): Promise<ScheduledInstagramReel> {
+  const scheduledDate = new Date(params.scheduledAt);
+  if (Number.isNaN(scheduledDate.getTime())) {
+    throw new Error('Invalid scheduled date/time');
+  }
+
+  let publicVideoUrl = params.videoUrl?.trim();
+  if (!publicVideoUrl) {
+    if (!params.videoDataUri) {
+      throw new Error('Either videoUrl or videoDataUri is required');
+    }
+    publicVideoUrl = await uploadVideoToCloudinary(params.videoDataUri);
+  }
+
+  const job: ScheduledInstagramReel = {
+    id: crypto.randomUUID(),
+    cloudinaryUrl: publicVideoUrl,
+    caption: params.caption?.trim() || undefined,
+    scheduledAt: scheduledDate.toISOString(),
+    status: 'SCHEDULED',
+    createdAt: new Date().toISOString(),
+  };
+
+  const items = readScheduledReels();
+  items.push(job);
+  writeScheduledReels(items);
+
+  return job;
+}
+
+let schedulerRunning = false;
+
+export async function processDueScheduledReels(): Promise<void> {
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    const now = Date.now();
+    const items = readScheduledReels();
+    const dueIds = items
+      .filter(
+        (item) =>
+          item.status === 'SCHEDULED' &&
+          new Date(item.scheduledAt).getTime() <= now
+      )
+      .map((item) => item.id);
+
+    for (const id of dueIds) {
+      const current = readScheduledReels();
+      const idx = current.findIndex((item) => item.id === id);
+      if (idx === -1 || current[idx].status !== 'SCHEDULED') continue;
+
+      current[idx].status = 'PUBLISHING';
+      writeScheduledReels(current);
+
+      try {
+        const res = await publishInstagramReel({
+          videoUrl: current[idx].cloudinaryUrl,
+          caption: current[idx].caption,
+        });
+        const updated = readScheduledReels();
+        const uIdx = updated.findIndex((item) => item.id === id);
+        if (uIdx !== -1) {
+          updated[uIdx].status = 'PUBLISHED';
+          updated[uIdx].creationId = res.creationId;
+          updated[uIdx].mediaId = res.mediaId;
+          updated[uIdx].publishedAt = new Date().toISOString();
+          writeScheduledReels(updated);
+        }
+      } catch (err) {
+        const updated = readScheduledReels();
+        const uIdx = updated.findIndex((item) => item.id === id);
+        if (uIdx !== -1) {
+          updated[uIdx].status = 'FAILED';
+          updated[uIdx].error = (err as Error).message;
+          writeScheduledReels(updated);
+        }
+      }
+    }
+  } finally {
+    schedulerRunning = false;
+  }
+}
+
+export function startInstagramReelScheduler(): void {
+  void processDueScheduledReels();
+  setInterval(() => {
+    void processDueScheduledReels();
+  }, 15000);
+}
+
+/**
+ * Replies to an Instagram comment via the Graph API.
+ */
+export async function replyToInstagramComment(
+  socialAccountId: string,
+  commentId: string,
+  message: string
+): Promise<{ id: string }> {
+  const account = await prisma.socialAccount.findUnique({
+    where: { id: socialAccountId },
+  });
+
+  if (!account || account.platform !== 'INSTAGRAM') {
+    throw new Error('Instagram social account not found');
+  }
+
+  const accessToken = account.accessTokenEncrypted
+    ? decryptSecret(account.accessTokenEncrypted)
+    : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+
+  if (!accessToken) {
+    throw new Error(
+      'No Instagram access token is available for this account. Reconnect or configure INSTAGRAM_ACCESS_TOKEN in backend/.env.'
+    );
+  }
+
+  const res = await instagramFetch<{ id?: string }>(
+    `/${commentId}/replies`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }
+  );
+
+  return { id: res.id || `ig-comment-${Date.now()}` };
 }

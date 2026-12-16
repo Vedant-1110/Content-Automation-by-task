@@ -3,7 +3,8 @@ import crypto from 'crypto';
 const ALGORITHM = 'aes-256-gcm';
 
 function getKey(): Buffer {
-  const raw = process.env.ENCRYPTION_KEY || 'default-dev-encryption-key-32ch';
+  const raw = process.env.TOKEN_ENCRYPTION_KEY || process.env.ENCRYPTION_KEY || (process.env.NODE_ENV === 'production' ? '' : 'local-development-only-token-key');
+  if (!raw) throw new Error('TOKEN_ENCRYPTION_KEY must be configured in production');
   return crypto.createHash('sha256').update(raw).digest();
 }
 

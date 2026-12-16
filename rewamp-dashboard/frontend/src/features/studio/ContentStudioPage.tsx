@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Sparkles, Download, Save, CheckCircle2, Palette, FileText, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 
@@ -28,6 +29,7 @@ interface ContentPackage {
 }
 
 export function ContentStudioPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [packages, setPackages] = useState<ContentPackage[]>([]);
   const [selected, setSelected] = useState<ContentPackage | null>(null);
   const [topic, setTopic] = useState('');
@@ -43,6 +45,11 @@ export function ContentStudioPage() {
   const [generatingThumb, setGeneratingThumb] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [youtubeAccounts, setYoutubeAccounts] = useState<Array<{ id: string; name: string; connectionType: string }>>([]);
+  const [youtubeAccountId, setYoutubeAccountId] = useState('');
+  const [publishFile, setPublishFile] = useState<File | null>(null);
+  const [publishApproved, setPublishApproved] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   const loadData = async () => {
     try {
@@ -58,6 +65,10 @@ export function ContentStudioPage() {
         setBrandName(kitRes.brandKit.brandName);
         setPrimaryColor(kitRes.brandKit.primaryColor);
       }
+      const accountRes = await apiFetch<{ accounts: Array<{ id: string; name: string; platform: string; connectionType: string }> }>('/accounts');
+      const youtube = accountRes.accounts.filter((account) => account.platform === 'YOUTUBE' && account.connectionType === 'OAUTH_AUTHORIZED');
+      setYoutubeAccounts(youtube);
+      if (youtube[0]) setYoutubeAccountId((current) => current || youtube[0].id);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -66,6 +77,17 @@ export function ContentStudioPage() {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useEffect(() => {
+    const referenceTopic = searchParams.get('topic');
+    const referenceUrl = searchParams.get('reference');
+    if (referenceTopic) {
+      setTopic(referenceTopic);
+      setPlatform('YOUTUBE');
+      setDescription(referenceUrl ? `Create an original video inspired by public metadata from this reference: ${referenceUrl}. Do not copy its transcript or script.` : 'Create an original video inspired by the selected reference; do not copy it.');
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     setThumbnailPrompt(selected?.strategyJson?.thumbnailPrompt || '');
@@ -159,6 +181,16 @@ export function ContentStudioPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handlePublishYouTube = async () => {
+    if (!selected || !publishFile || !youtubeAccountId || !publishApproved) return;
+    setPublishing(true); setError(null);
+    try {
+      const videoDataUri = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error('Could not read the video file.')); reader.onload = () => resolve(String(reader.result)); reader.readAsDataURL(publishFile); });
+      const response = await apiFetch<{ result: { url: string; videoId: string } }>('/youtube/publish', { method: 'POST', body: JSON.stringify({ packageId: selected.id, socialAccountId: youtubeAccountId, approved: true, videoDataUri, title: selected.title, description: selected.captionText, tags: selected.seoKeywords, privacyStatus: 'private', madeForKids: false, notifySubscribers: true }) });
+      setToast(`Uploaded to YouTube: ${response.result.url}`); setPublishFile(null); setPublishApproved(false);
+    } catch (err) { setError((err as Error).message); } finally { setPublishing(false); }
   };
 
   return (
@@ -427,6 +459,16 @@ export function ContentStudioPage() {
                   className="w-full p-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                 />
               </div>
+
+              {selected.platform === 'YOUTUBE' && (
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
+                  <div><h3 className="text-sm font-semibold">YouTube Publishing Portal</h3><p className="text-xs text-slate-500 mt-1">Upload is sent only after explicit approval to an OAuth-authorized channel. Default visibility is private.</p></div>
+                  <div className="grid sm:grid-cols-2 gap-3"><select value={youtubeAccountId} onChange={(e) => setYoutubeAccountId(e.target.value)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="">Select authorized YouTube channel</option>{youtubeAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><input type="file" accept="video/*" onChange={(e) => setPublishFile(e.target.files?.[0] || null)} className="text-xs" /></div>
+                  <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300"><input type="checkbox" checked={publishApproved} onChange={(e) => setPublishApproved(e.target.checked)} /> I approve this video upload to the selected YouTube channel.</label>
+                  <button onClick={() => void handlePublishYouTube()} disabled={!publishFile || !youtubeAccountId || !publishApproved || publishing} className="px-3 py-2 text-xs font-medium rounded-lg bg-indigo-600 text-white disabled:opacity-50">{publishing ? 'Uploading to YouTube…' : 'Upload to YouTube'}</button>
+                  {!youtubeAccounts.length && <p className="text-xs text-amber-700 dark:text-amber-300">Connect a Google OAuth YouTube account with the youtube.upload permission in Connected Accounts first.</p>}
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">Caption</label>
