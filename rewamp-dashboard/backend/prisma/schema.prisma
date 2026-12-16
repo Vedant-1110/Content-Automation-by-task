@@ -609,65 +609,6 @@ model Notification {
   @@index([isRead])
 }
 
-model DiscoveredTrend {
-  id                String   @id @default(cuid())
-  workspaceId       String
-  userId            String
-  title             String
-  summary           String
-  classification    String
-  trendScore        Int
-  confidenceScore   Int
-  growthPercent     Float?
-  platforms         String[] @default([])
-  recommendedFormat String?
-  suggestedHooks    String[] @default([])
-  sourceUrls        String[] @default([])
-  isSaved           Boolean  @default(false)
-  isDismissed       Boolean  @default(false)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-
-  @@index([workspaceId, isDismissed])
-  @@index([trendScore])
-}
-
-model BrandKit {
-  id             String   @id @default(cuid())
-  workspaceId    String   @unique
-  brandName      String   @default("My Brand")
-  primaryColor   String   @default("#4f46e5")
-  secondaryColor String   @default("#0f172a")
-  fontFamily     String   @default("Inter, sans-serif")
-  voice          String   @default("Professional & Engaging")
-  updatedAt      DateTime @updatedAt
-}
-
-model ContentPackage {
-  id                 String   @id @default(cuid())
-  workspaceId        String
-  userId             String
-  trendId            String?
-  title              String
-  platform           Platform @default(YOUTUBE)
-  format             String   @default("Short Video")
-  strategyJson       Json?
-  scriptText         String
-  captionText        String
-  hashtags           String[] @default([])
-  seoKeywords        String[] @default([])
-  hooks              String[] @default([])
-  thumbnailSvg       String?
-  carouselSlidesJson Json?
-  subtitlesSrt       String?
-  status             String   @default("DRAFT")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  @@index([workspaceId, status])
-  @@index([userId])
-}
-
 model YoutubeDraft {
  id String @id
  userId String
@@ -678,4 +619,29 @@ model YoutubeDraft {
  status String @default("Draft")
  updatedAt DateTime @updatedAt
  @@index([workspaceId,userId])
+}
+
+model InstagramDraft {
+  id          String   @id
+  userId      String
+  workspaceId String
+  title       String
+  state       Json
+  result      Json?
+  status      String   @default("Draft")
+  updatedAt   DateTime @updatedAt
+  @@index([workspaceId, userId])
+}
+
+model InstagramPromptTraining {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  prompt      String
+  keywords    String[] @default([])
+  style       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([workspaceId, userId])
 }

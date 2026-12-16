@@ -6,6 +6,7 @@ import { AdminDashboard } from '../features/admin/AdminDashboard';
 import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPage';
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
 import { YoutubeWorkspace } from '../features/youtube/Workspace';
+import { InstagramWorkspace } from '../features/instagram/Workspace';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
@@ -148,7 +149,8 @@ export function AppRoutes() {
                 <Route path="niche-brief" element={<NicheBriefPage />} />
                 <Route path="studio" element={<ContentStudioPage />} />
                 <Route path="videos" element={<VideoCreationPage />} />
-                <Route path="instagram" element={<InstagramReelUploadPage />} />
+                <Route path="instagram" element={<InstagramWorkspace />} />
+                <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
                 <Route
                   path="calendar"
                   element={
