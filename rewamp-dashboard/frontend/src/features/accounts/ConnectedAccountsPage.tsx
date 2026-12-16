@@ -67,26 +67,21 @@ export function ConnectedAccountsPage() {
     const oauth = params.get('oauth');
     const platform = params.get('platform');
     const oauthMessage = params.get('message');
+    const label =
+      platform === 'linkedin'
+        ? 'LinkedIn'
+        : platform === 'facebook'
+          ? 'Facebook'
+          : platform === 'instagram'
+            ? 'Instagram'
+            : 'YouTube';
     if (oauth === 'success') {
-      const label =
-        platform === 'linkedin'
-          ? 'LinkedIn'
-          : platform === 'facebook'
-            ? 'Facebook'
-            : platform === 'instagram'
-              ? 'Instagram'
-              : 'YouTube';
       setToast(`${label} account connected successfully via OAuth!`);
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (oauth === 'cancelled') {
+      setError(`${label} OAuth login was cancelled.`);
+      window.history.replaceState({}, '', window.location.pathname);
     } else if (oauth === 'error') {
-      const label =
-        platform === 'linkedin'
-          ? 'LinkedIn'
-          : platform === 'facebook'
-            ? 'Facebook'
-            : platform === 'instagram'
-              ? 'Instagram'
-              : 'YouTube';
       setError(
         oauthMessage || `${label} OAuth connection failed. Check your Meta configuration and try again.`
       );

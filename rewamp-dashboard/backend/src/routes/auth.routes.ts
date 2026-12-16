@@ -86,8 +86,21 @@ router.get('/facebook', requireAuth, async (req: AuthRequest, res: Response): Pr
 router.get('/facebook/callback', async (req, res: Response): Promise<void> => {
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
   try {
-    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
-    if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=facebook`); return; }
+    const { code, state, error, error_description } = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (error) {
+      const msg = error_description || error;
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook&message=${encodeURIComponent(msg)}`);
+      return;
+    }
+    if (!code || !state) {
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=facebook`);
+      return;
+    }
     const transaction = await consumeOAuthTransaction(state, 'FACEBOOK');
     await connectFacebookWithCode(code, transaction.userId, transaction.workspaceId, metaCallbackUri(req, 'facebook'));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
@@ -110,8 +123,21 @@ router.get('/instagram', requireAuth, async (req: AuthRequest, res: Response): P
 router.get('/instagram/callback', async (req, res: Response): Promise<void> => {
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
   try {
-    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
-    if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=instagram`); return; }
+    const { code, state, error, error_description } = req.query as {
+      code?: string;
+      state?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (error) {
+      const msg = error_description || error;
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=instagram&message=${encodeURIComponent(msg)}`);
+      return;
+    }
+    if (!code || !state) {
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=instagram`);
+      return;
+    }
     const transaction = await consumeOAuthTransaction(state, 'INSTAGRAM');
     await connectInstagramWithUnifiedLogin(code, transaction.userId, transaction.workspaceId, metaCallbackUri(req, 'instagram'));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=instagram`);
