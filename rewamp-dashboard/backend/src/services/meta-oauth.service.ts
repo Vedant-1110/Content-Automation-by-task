@@ -4,7 +4,7 @@ import { encryptSecret } from '../utils/crypto.js';
 import { syncFacebookAccount } from './facebook.service.js';
 import { syncInstagramAccount } from './instagram.service.js';
 
-export const META_GRAPH_VERSION = 'v27.0';
+export const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION?.trim() || 'v21.0';
 const META_GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 const META_LOGIN_BASE = `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`;
 
@@ -27,12 +27,8 @@ export function getMetaAuthorizationUrl(kind: 'facebook' | 'instagram', state: s
     config_id: configId,
     redirect_uri: redirectUri,
     response_type: 'code',
+    override_default_response_type: 'true',
     state,
-    display: 'popup',
-    prompt: 'login',
-    // Prevent Meta from silently reusing the previously authorized person.
-    // The user can then authenticate again and choose the creator account.
-    auth_type: 'reauthorize',
   });
   return `${META_LOGIN_BASE}?${params.toString()}`;
 }
@@ -58,10 +54,11 @@ async function fetchAll<T>(path: string, accessToken: string): Promise<T[]> {
 }
 
 async function exchangeCode(code: string, kind: 'facebook' | 'instagram') {
-  const { appId, appSecret } = config(kind);
+  const { appId, appSecret, redirectUri } = config(kind);
   const tokenUrl = new URL(`${META_GRAPH_BASE}/oauth/access_token`);
   tokenUrl.searchParams.set('client_id', appId);
   tokenUrl.searchParams.set('client_secret', appSecret);
+  tokenUrl.searchParams.set('redirect_uri', redirectUri);
   tokenUrl.searchParams.set('code', code);
   const response = await fetch(tokenUrl);
   const data = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number; error?: { message?: string } };
