@@ -52,9 +52,8 @@ export async function signInWithGoogle(code: string, state: string) {
   if (!user.isActive) throw new Error('Account is deactivated. Contact an administrator.');
   let workspace = user.workspaces[0];
   if (!workspace) workspace = await prisma.workspace.create({ data: { name: `${user.name}'s Workspace`, ownerId: user.id } });
-  const [preferences, topics] = await prisma.$transaction([
-    prisma.onboardingPreference.count({ where: { userId: user.id, workspaceId: workspace.id } }),
-    prisma.onboardingTopic.count({ where: { userId: user.id, workspaceId: workspace.id } }),
-  ]);
-  return { user, workspace, needsOnboarding: isNewUser || preferences === 0 || topics === 0 };
+  // Show the two setup forms only after the account is created for the first
+  // time. Existing users may have incomplete or legacy preferences, but they
+  // should still be able to sign in directly to the dashboard.
+  return { user, workspace, needsOnboarding: isNewUser };
 }

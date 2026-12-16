@@ -1,4 +1,4 @@
-import { Router, Response } from 'express';
+import { Router, Request as ExpressRequest, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -39,6 +39,14 @@ const COOKIE_OPTIONS = {
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
+function metaCallbackUri(req: ExpressRequest, platform: 'facebook' | 'instagram'): string {
+  const configured = (platform === 'facebook' ? process.env.FB_REDIRECT_URI : process.env.IG_REDIRECT_URI)?.trim();
+  if (configured) return configured;
+  const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  const protocol = forwardedProto || req.protocol;
+  return `${protocol}://${req.get('host')}/auth/${platform}/callback`;
+}
+
 router.get('/google/url', async (_req, res: Response): Promise<void> => {
   try {
     res.json({ url: await getGoogleSignInUrl() });
@@ -69,7 +77,7 @@ router.get('/google/callback', async (req, res: Response): Promise<void> => {
 router.get('/facebook', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const state = await createOAuthTransaction({ provider: 'FACEBOOK', userId: req.user!.id, workspaceId: req.user!.workspaceId });
-    res.redirect(getMetaAuthorizationUrl('facebook', state));
+    res.redirect(getMetaAuthorizationUrl('facebook', state, metaCallbackUri(req, 'facebook')));
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
@@ -81,7 +89,7 @@ router.get('/facebook/callback', async (req, res: Response): Promise<void> => {
     const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
     if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=facebook`); return; }
     const transaction = await consumeOAuthTransaction(state, 'FACEBOOK');
-    await connectFacebookWithCode(code, transaction.userId, transaction.workspaceId);
+    await connectFacebookWithCode(code, transaction.userId, transaction.workspaceId, metaCallbackUri(req, 'facebook'));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
   } catch (err) {
     const message = redactOAuthError(err).slice(0, 240);
@@ -93,7 +101,7 @@ router.get('/facebook/callback', async (req, res: Response): Promise<void> => {
 router.get('/instagram', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const state = await createOAuthTransaction({ provider: 'INSTAGRAM', userId: req.user!.id, workspaceId: req.user!.workspaceId });
-    res.redirect(getMetaAuthorizationUrl('instagram', state));
+    res.redirect(getMetaAuthorizationUrl('instagram', state, metaCallbackUri(req, 'instagram')));
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
@@ -105,7 +113,7 @@ router.get('/instagram/callback', async (req, res: Response): Promise<void> => {
     const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
     if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=instagram`); return; }
     const transaction = await consumeOAuthTransaction(state, 'INSTAGRAM');
-    await connectInstagramWithUnifiedLogin(code, transaction.userId, transaction.workspaceId);
+    await connectInstagramWithUnifiedLogin(code, transaction.userId, transaction.workspaceId, metaCallbackUri(req, 'instagram'));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=instagram`);
   } catch (err) {
     const message = redactOAuthError(err).slice(0, 240);

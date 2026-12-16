@@ -11,17 +11,17 @@ const META_LOGIN_BASE = `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/o
 type MetaPage = { id: string; name: string; access_token?: string };
 type MetaInstagramAccount = { id: string; username?: string };
 
-function config(kind: 'facebook' | 'instagram') {
+function config(kind: 'facebook' | 'instagram', redirectUriOverride?: string) {
   const appId = process.env.META_APP_ID?.trim();
   const appSecret = process.env.META_APP_SECRET?.trim();
   const configId = (kind === 'facebook' ? process.env.META_CONFIG_ID : process.env.META_IG_CONFIG_ID)?.trim();
   const redirectUri = (kind === 'facebook' ? process.env.FB_REDIRECT_URI : process.env.IG_REDIRECT_URI)?.trim();
   if (!appId || !appSecret || !configId || !redirectUri) throw new Error(`Meta ${kind} OAuth is not configured.`);
-  return { appId, appSecret, configId, redirectUri };
+  return { appId, appSecret, configId, redirectUri: redirectUriOverride?.trim() || redirectUri };
 }
 
-export function getMetaAuthorizationUrl(kind: 'facebook' | 'instagram', state: string): string {
-  const { appId, configId, redirectUri } = config(kind);
+export function getMetaAuthorizationUrl(kind: 'facebook' | 'instagram', state: string, redirectUriOverride?: string): string {
+  const { appId, configId, redirectUri } = config(kind, redirectUriOverride);
   const params = new URLSearchParams({
     client_id: appId,
     config_id: configId,
@@ -57,12 +57,13 @@ async function fetchAll<T>(path: string, accessToken: string): Promise<T[]> {
   return result;
 }
 
-async function exchangeCode(code: string, kind: 'facebook' | 'instagram') {
-  const { appId, appSecret } = config(kind);
+async function exchangeCode(code: string, kind: 'facebook' | 'instagram', redirectUriOverride?: string) {
+  const { appId, appSecret, redirectUri } = config(kind, redirectUriOverride);
   const tokenUrl = new URL(`${META_GRAPH_BASE}/oauth/access_token`);
   tokenUrl.searchParams.set('client_id', appId);
   tokenUrl.searchParams.set('client_secret', appSecret);
   tokenUrl.searchParams.set('code', code);
+  tokenUrl.searchParams.set('redirect_uri', redirectUri);
   const response = await fetch(tokenUrl);
   const data = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number; error?: { message?: string } };
   if (!response.ok || !data.access_token) throw new Error(data.error?.message || 'Meta authorization code exchange failed.');
@@ -82,8 +83,8 @@ async function exchangeLongLivedUserToken(shortLivedToken: string) {
   return data;
 }
 
-export async function connectFacebookWithCode(code: string, userId: string, workspaceId: string) {
-  const shortToken = await exchangeCode(code, 'facebook');
+export async function connectFacebookWithCode(code: string, userId: string, workspaceId: string, redirectUriOverride?: string) {
+  const shortToken = await exchangeCode(code, 'facebook', redirectUriOverride);
   const longToken = await exchangeLongLivedUserToken(shortToken.access_token!);
   const pages = await fetchAll<MetaPage>('/me/accounts?fields=id,name,access_token', longToken.access_token!);
   if (!pages.length) throw new Error('No Facebook Pages were shared with this app.');
@@ -103,10 +104,25 @@ export async function connectFacebookWithCode(code: string, userId: string, work
   return accounts;
 }
 
-export async function connectInstagramWithUnifiedLogin(code: string, userId: string, workspaceId: string) {
-  const token = await exchangeCode(code, 'instagram');
-  const business = await metaGet<{ client_business_id?: string }>('/me?fields=client_business_id', token.access_token!);
-  const instagramAccounts = await fetchAll<MetaInstagramAccount>('/me/assigned_instagram_accounts?fields=id,username', token.access_token!);
+export async function connectInstagramWithUnifiedLogin(code: string, userId: string, workspaceId: string, redirectUriOverride?: string) {
+  const token = await exchangeCode(code, 'instagram', redirectUriOverride);
+  let clientBusinessId: string | null = null;
+  const business: { client_business_id?: string } = {};
+  try {
+    const businessData = await metaGet<{ client_business_id?: string }>('/me?fields=client_business_id', token.access_token!);
+    business.client_business_id = businessData.client_business_id;
+    clientBusinessId = businessData.client_business_id || null;
+  } catch {
+    // Optional metadata; assigned account discovery remains authoritative.
+  }
+  const assignedAccounts = await fetchAll<{ id: string }>('/me/assigned_instagram_accounts', token.access_token!);
+  const instagramAccounts = await Promise.all(assignedAccounts.filter((item) => item.id).map(async (item) => {
+    try {
+      return await metaGet<MetaInstagramAccount>(`/${item.id}?fields=id,username`, token.access_token!);
+    } catch {
+      return { id: item.id };
+    }
+  }));
   if (!instagramAccounts.length) throw new Error('No Instagram professional account was shared with this app.');
 
   const accounts = [];

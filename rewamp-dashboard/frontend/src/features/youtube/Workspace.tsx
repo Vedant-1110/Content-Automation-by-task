@@ -73,7 +73,7 @@ type Entry = {
   title: string;
   updatedAt: string;
   status: string;
-  result?: { url: string; thumbnailStatus: string };
+  result?: { url: string; thumbnailStatus: string; channelId?: string };
 };
 const steps = [
   'Discover Trends',
@@ -844,20 +844,22 @@ export function YoutubeWorkspace() {
             <section>
               <h2>Content History</h2>
               {!entries.length && <p>Saved projects will appear here.</p>}
-              {entries.map((v) => (
+              {entries.map((v) => {
+                return (
                 <div className="row" key={v.id}>
                   <h3>{v.title}</h3>
                   <small>
                     {new Date(v.updatedAt).toLocaleString()} · {v.status}
                   </small>
-                  {v.result && (
+                  {v.result?.url && (
                     <a href={v.result.url} target="_blank" rel="noreferrer">
                       YouTube
                     </a>
                   )}
                   <button onClick={() => open(v)}>Open draft</button>
                 </div>
-              ))}
+                );
+              })}
             </section>
           )}
           <div className="row">

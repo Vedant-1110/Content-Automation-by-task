@@ -25,7 +25,7 @@ import {
   type Layer,
   type Brand,
 } from './canvas';
-export type Channel = { id: string; name: string; avatarUrl?: string };
+export type Channel = { id: string; externalId?: string; name: string; avatarUrl?: string };
 export function Preview({
   art,
   onReport,

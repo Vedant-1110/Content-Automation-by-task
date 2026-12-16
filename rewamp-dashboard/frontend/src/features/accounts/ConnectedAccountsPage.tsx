@@ -73,7 +73,9 @@ export function ConnectedAccountsPage() {
           ? 'LinkedIn'
           : platform === 'facebook'
             ? 'Facebook'
-            : 'YouTube';
+            : platform === 'instagram'
+              ? 'Instagram'
+              : 'YouTube';
       setToast(`${label} account connected successfully via OAuth!`);
       window.history.replaceState({}, '', window.location.pathname);
     } else if (oauth === 'error') {
@@ -82,7 +84,9 @@ export function ConnectedAccountsPage() {
           ? 'LinkedIn'
           : platform === 'facebook'
             ? 'Facebook'
-            : 'YouTube';
+            : platform === 'instagram'
+              ? 'Instagram'
+              : 'YouTube';
       setError(
         oauthMessage || `${label} OAuth connection failed. Check your Meta configuration and try again.`
       );

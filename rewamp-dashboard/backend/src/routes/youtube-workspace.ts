@@ -48,14 +48,13 @@ router.get('/workspace', async (req: AuthRequest, res) => {
         connectionType: 'OAUTH_AUTHORIZED',
         status: 'ACTIVE',
       },
-      select: { name: true, id: true, avatarUrl: true },
+      select: { name: true, id: true, externalId: true, avatarUrl: true },
     }),
   ]);
   res.json({ ...settings, channels });
 });
 router.get('/drafts', async (req: AuthRequest, res) => {
-  res.json(
-    await db.findMany({
+  const drafts = await db.findMany({
       where: owner(req),
       orderBy: { updatedAt: 'desc' },
       select: {
@@ -65,8 +64,22 @@ router.get('/drafts', async (req: AuthRequest, res) => {
         result: true,
         updatedAt: true,
       },
-    }),
-  );
+    });
+  // Older upload receipts contain a video ID but no publishing channel ID.
+  const videoIds = drafts.flatMap(({ result }) => {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return [];
+    return !result.channelId && typeof result.videoId === 'string' ? [result.videoId] : [];
+  });
+  const videos = videoIds.length ? await prisma.socialVideo.findMany({
+    where: { externalId: { in: videoIds }, socialAccount: { workspaceId: owner(req).workspaceId, platform: 'YOUTUBE' } },
+    select: { externalId: true, socialAccount: { select: { externalId: true } } },
+  }) : [];
+  const channels = new Map(videos.map(video => [video.externalId, video.socialAccount.externalId]));
+  res.json(drafts.map(draft => {
+    const result = draft.result;
+    if (!result || typeof result !== 'object' || Array.isArray(result) || result.channelId || typeof result.videoId !== 'string') return draft;
+    return { ...draft, result: { ...result, channelId: channels.get(result.videoId) } };
+  }));
 });
 router.get('/drafts/:id', async (req: AuthRequest, res) => {
   const d = await db.findFirst({
@@ -230,7 +243,7 @@ router.post(
       const status = d.publishAt ? 'Scheduled' : d.privacy;
       await db.update({
         where,
-        data: { result: { ...result, publishAt: d.publishAt || null }, status },
+        data: { result: { ...result, channelId: account.externalId, publishAt: d.publishAt || null }, status },
         select: { id: true },
       });
       res.json({ result, status });
