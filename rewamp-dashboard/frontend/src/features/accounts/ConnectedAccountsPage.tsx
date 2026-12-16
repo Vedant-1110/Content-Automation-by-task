@@ -66,6 +66,7 @@ export function ConnectedAccountsPage() {
     const params = new URLSearchParams(window.location.search);
     const oauth = params.get('oauth');
     const platform = params.get('platform');
+    const oauthMessage = params.get('message');
     if (oauth === 'success') {
       const label =
         platform === 'linkedin'
@@ -83,7 +84,7 @@ export function ConnectedAccountsPage() {
             ? 'Facebook'
             : 'YouTube';
       setError(
-        `${label} OAuth connection failed. Check your backend .env credentials and try again.`
+        oauthMessage || `${label} OAuth connection failed. Check your Meta configuration and try again.`
       );
       window.history.replaceState({}, '', window.location.pathname);
     }
@@ -241,6 +242,18 @@ export function ConnectedAccountsPage() {
           Add Account
         </button>
       </div>
+
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={() => { setError(null); window.location.href = '/api/auth/facebook'; }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">
+          <Globe className="h-4 w-4" /> Connect Facebook
+        </button>
+        <button type="button" onClick={() => { setError(null); window.location.href = '/api/auth/instagram'; }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white transition-colors">
+          <Camera className="h-4 w-4" /> Connect Instagram
+        </button>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
+        Connecting another Facebook or Instagram account will ask Meta to re-authenticate. If Meta still shows the current account, choose <span className="font-medium">Log into another account</span> or use a private browser window.
+      </p>
 
       {toast && (
         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
@@ -560,8 +573,7 @@ export function ConnectedAccountsPage() {
                       onClick={async () => {
                         setError(null);
                         try {
-                          const res = await apiFetch<{ url: string }>('/accounts/oauth/facebook/url');
-                          window.location.href = res.url;
+                          window.location.href = '/api/auth/facebook';
                         } catch (err) {
                           setError((err as Error).message);
                         }
@@ -584,11 +596,11 @@ export function ConnectedAccountsPage() {
               <div className="space-y-4">
                 <div className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-2">
                   <div className="text-sm font-medium text-slate-900 dark:text-white">Instagram Login</div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">You will sign in on Instagram and grant access to an eligible professional account. Personal accounts do not support these management APIs.</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">You will sign in with Instagram or Facebook through Meta Unified Login and select a business portfolio. Only Business or Creator accounts work; a business portfolio is required and no Facebook Page is needed.</p>
                 </div>
                 <div className="flex items-center justify-end gap-2">
                   <button type="button" onClick={() => setSelectedPlatform(null)} className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">Back</button>
-                  <button type="button" onClick={async () => { setError(null); try { const res = await apiFetch<{ url: string }>('/accounts/oauth/instagram/url'); window.location.href = res.url; } catch (err) { setError((err as Error).message); } }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white"><Camera className="h-4 w-4" />Connect Instagram</button>
+                  <button type="button" onClick={() => { setError(null); window.location.href = '/api/auth/instagram'; }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white"><Camera className="h-4 w-4" />Connect Instagram</button>
                 </div>
               </div>
             ) : (

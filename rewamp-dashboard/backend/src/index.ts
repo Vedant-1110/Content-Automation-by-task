@@ -52,6 +52,9 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+// Meta callback URLs may be configured without the /api prefix (for example
+// https://<ngrok-host>/auth/facebook/callback).
+app.use('/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/accounts', accountsRoutes);
 app.use('/api/inbox', inboxRoutes);

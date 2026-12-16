@@ -1,4 +1,5 @@
 import { prisma } from '../utils/prisma.js';
+import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret } from '../utils/crypto.js';
 import { syncBufferLinkedInAccount } from './buffer.service.js';
 
@@ -260,6 +261,17 @@ export async function syncLinkedInAccount(socialAccountId: string): Promise<{
                 text: c.message.text,
               },
             });
+            if (c.actor !== `urn:li:person:${profile.externalId}`) {
+              await processAutomaticReply({
+                conversationId: conv.id,
+                workspaceId: account.workspaceId,
+                socialAccountId: account.id,
+                platform: 'LINKEDIN',
+                authorName: c.actor || 'LinkedIn Member',
+                text: c.message.text,
+                videoTitle: post.commentary,
+              });
+            }
             commentsSynced++;
           }
         } catch {

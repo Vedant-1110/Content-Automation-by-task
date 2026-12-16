@@ -5,6 +5,8 @@ import { prisma } from '../utils/prisma.js';
 import { sendEmail } from '../utils/mailer.js';
 import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
 import { getGoogleSignInUrl, signInWithGoogle } from '../services/google-auth.service.js';
+import { consumeOAuthTransaction, createOAuthTransaction, redactOAuthError } from '../services/oauth-transaction.service.js';
+import { connectFacebookWithCode, connectInstagramWithUnifiedLogin, getMetaAuthorizationUrl } from '../services/meta-oauth.service.js';
 
 const router = Router();
 
@@ -61,6 +63,54 @@ router.get('/google/callback', async (req, res: Response): Promise<void> => {
   } catch (err) {
     console.error('Google app login error:', (err as Error).message);
     res.redirect(`${frontendUrl}/login?oauth=error`);
+  }
+});
+
+router.get('/facebook', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const state = await createOAuthTransaction({ provider: 'FACEBOOK', userId: req.user!.id, workspaceId: req.user!.workspaceId });
+    res.redirect(getMetaAuthorizationUrl('facebook', state));
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+router.get('/facebook/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
+    if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=facebook`); return; }
+    const transaction = await consumeOAuthTransaction(state, 'FACEBOOK');
+    await connectFacebookWithCode(code, transaction.userId, transaction.workspaceId);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
+  } catch (err) {
+    const message = redactOAuthError(err).slice(0, 240);
+    console.error('Meta Facebook OAuth error:', message);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook&message=${encodeURIComponent(message)}`);
+  }
+});
+
+router.get('/instagram', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const state = await createOAuthTransaction({ provider: 'INSTAGRAM', userId: req.user!.id, workspaceId: req.user!.workspaceId });
+    res.redirect(getMetaAuthorizationUrl('instagram', state));
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+router.get('/instagram/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
+    if (error || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=cancelled&platform=instagram`); return; }
+    const transaction = await consumeOAuthTransaction(state, 'INSTAGRAM');
+    await connectInstagramWithUnifiedLogin(code, transaction.userId, transaction.workspaceId);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=instagram`);
+  } catch (err) {
+    const message = redactOAuthError(err).slice(0, 240);
+    console.error('Meta Instagram Unified Login error:', message);
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=instagram&message=${encodeURIComponent(message)}`);
   }
 });
 
