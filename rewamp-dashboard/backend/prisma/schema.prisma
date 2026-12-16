@@ -29,6 +29,10 @@ enum ConnectionType {
 
 enum AccountStatus {
   ACTIVE
+  CONNECTED
+  EXPIRED
+  REAUTH_REQUIRED
+  REVOKED
   DISCONNECTED
   ERROR
 }
@@ -64,6 +68,7 @@ enum DraftStatus {
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
+  googleSubject String?  @unique
   passwordHash String
   name         String
   role         Role     @default(USER)
@@ -78,6 +83,7 @@ model User {
   contentDrafts     ContentDraft[]
   activityLogs      ActivityLog[]
   notifications     Notification[]
+  oauthTransactions OAuthTransaction[]
 
   @@index([email])
   @@index([role])
@@ -96,6 +102,7 @@ model Workspace {
   socialAccounts  SocialAccount[]
   automationRules AutomationRule[]
   contentDrafts   ContentDraft[]
+  oauthTransactions OAuthTransaction[]
 
   @@index([ownerId])
 }
@@ -147,6 +154,10 @@ model SocialAccount {
   accessTokenEncrypted  String?
   refreshTokenEncrypted String?
   tokenExpiresAt        DateTime?
+  refreshTokenExpiresAt DateTime?
+  accountType           String?
+  scopes                String[]       @default([])
+  capabilities          Json?
   metadata              Json?
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
@@ -166,10 +177,39 @@ model SocialAccount {
   @@index([platform])
 }
 
+model OAuthTransaction {
+  id            String    @id @default(cuid())
+  stateHash     String    @unique
+  provider      Platform
+  userId        String
+  workspaceId   String
+  redirectPath  String?
+  codeVerifier   String?
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, provider])
+  @@index([expiresAt])
+}
+
+model OAuthLoginTransaction {
+  id         String    @id @default(cuid())
+  stateHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
 model YouTubeChannel {
   id                String   @id @default(cuid())
   socialAccountId   String   @unique
-  channelId         String   @unique
+  channelId         String
   title             String
   description       String?
   customUrl         String?
@@ -182,6 +222,8 @@ model YouTubeChannel {
   updatedAt         DateTime @updatedAt
 
   socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, channelId])
 }
 
 model SocialVideo {
@@ -515,4 +557,16 @@ model ContentPackage {
 
   @@index([workspaceId, status])
   @@index([userId])
+}
+
+model YoutubeDraft {
+ id String @id
+ userId String
+ workspaceId String
+ title String
+ state Json
+ result Json?
+ status String @default("Draft")
+ updatedAt DateTime @updatedAt
+ @@index([workspaceId,userId])
 }

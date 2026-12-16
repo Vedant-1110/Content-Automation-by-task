@@ -5,6 +5,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { AdminDashboard } from '../features/admin/AdminDashboard';
 import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPage';
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
+import { YoutubeWorkspace } from '../features/youtube/Workspace';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
@@ -14,6 +15,7 @@ import { InstagramReelUploadPage } from '../features/videos/InstagramReelUploadP
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
+import { AccountSettingsPage } from '../features/settings/AccountSettingsPage';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 
 function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
@@ -141,6 +143,7 @@ export function AppRoutes() {
                 <Route path="accounts" element={<ConnectedAccountsPage />} />
                 <Route path="inbox" element={<SmartInboxPage />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
+                <Route path="youtube" element={<YoutubeWorkspace />} />
                 <Route path="onboarding" element={<OnboardingPage />} />
                 <Route path="niche-brief" element={<NicheBriefPage />} />
                 <Route path="studio" element={<ContentStudioPage />} />
@@ -158,12 +161,7 @@ export function AppRoutes() {
                 <Route path="analytics" element={<AnalyticsPage />} />
                 <Route
                   path="settings"
-                  element={
-                    <PlannedModule
-                      title="Profile & Settings"
-                      description="Manage your workspace preferences and connected integrations."
-                    />
-                  }
+                  element={<AccountSettingsPage />}
                 />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>

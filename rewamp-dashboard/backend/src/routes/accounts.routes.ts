@@ -2,8 +2,9 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { signToken } from '../middleware/auth.js';
 import { resolveYouTubeChannel, syncYouTubeAccount } from '../services/youtube.service.js';
-import { getGoogleAuthUrl, handleGoogleOAuthCallback } from '../services/google-oauth.service.js';
+import { getGoogleAuthUrl, handleGoogleOAuthCallback, refreshGoogleAccountToken } from '../services/google-oauth.service.js';
 import { syncLinkedInAccount } from '../services/linkedin.service.js';
 import {
   getLinkedInAuthUrl,
@@ -25,8 +26,12 @@ import {
 } from '../services/facebook.service.js';
 import {
   connectInstagramFromToken,
+  getInstagramAuthUrl,
+  handleInstagramOAuthCallback,
   syncInstagramAccount,
 } from '../services/instagram.service.js';
+import { consumeOAuthTransaction, createOAuthTransaction, redactOAuthError } from '../services/oauth-transaction.service.js';
+import { signInWithGoogle } from '../services/google-auth.service.js';
 
 const router = Router();
 
@@ -39,14 +44,20 @@ router.get('/oauth/google/callback', async (req, res: Response): Promise<void> =
       res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=youtube`);
       return;
     }
-    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
-      userId: string;
-      workspaceId: string;
-    };
-    await handleGoogleOAuthCallback(code, decoded.userId, decoded.workspaceId);
-    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=youtube`);
+    try {
+      const transaction = await consumeOAuthTransaction(state, 'YOUTUBE');
+      await handleGoogleOAuthCallback(code, transaction.userId, transaction.workspaceId);
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=youtube`);
+    } catch (youtubeFlowError) {
+      // The same registered callback also accepts app-login states.
+      const { user, workspace, needsOnboarding } = await signInWithGoogle(code, state);
+      const token = signToken({ userId: user.id, role: user.role });
+      res.cookie('auth_token', token, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000, secure: process.env.NODE_ENV === 'production' });
+      res.redirect(`${frontendUrl}${needsOnboarding ? '/onboarding' : '/dashboard'}?oauth=google-success&workspace=${encodeURIComponent(workspace.id)}`);
+      void youtubeFlowError;
+    }
   } catch (err) {
-    console.error('Google OAuth callback error:', err);
+    console.error('Google OAuth callback error:', redactOAuthError(err));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=youtube`);
   }
 });
@@ -63,14 +74,11 @@ router.get('/oauth/linkedin/callback', async (req, res: Response): Promise<void>
       res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=linkedin`);
       return;
     }
-    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
-      userId: string;
-      workspaceId: string;
-    };
-    const account = await handleLinkedInOAuthCallback(code, decoded.userId, decoded.workspaceId);
+    const transaction = await consumeOAuthTransaction(state, 'LINKEDIN');
+    const account = await handleLinkedInOAuthCallback(code, transaction.userId, transaction.workspaceId);
     await prisma.activityLog.create({
       data: {
-        userId: decoded.userId,
+        userId: transaction.userId,
         action: 'LINKEDIN_ACCOUNT_CONNECTED',
         entityType: 'SocialAccount',
         entityId: account.id,
@@ -79,7 +87,7 @@ router.get('/oauth/linkedin/callback', async (req, res: Response): Promise<void>
     });
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=linkedin`);
   } catch (err) {
-    console.error('LinkedIn OAuth callback error:', err);
+    console.error('LinkedIn OAuth callback error:', redactOAuthError(err));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=linkedin`);
   }
 });
@@ -96,30 +104,57 @@ router.get('/oauth/facebook/callback', async (req, res: Response): Promise<void>
       res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook`);
       return;
     }
-    const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as {
-      userId: string;
-      workspaceId: string;
-    };
-    const accounts = await handleFacebookOAuthCallback(code, decoded.userId, decoded.workspaceId);
-    for (const acc of accounts) {
-      await prisma.activityLog.create({
-        data: {
-          userId: decoded.userId,
-          action: 'FACEBOOK_ACCOUNT_CONNECTED',
-          entityType: 'SocialAccount',
-          entityId: acc.id,
-          details: { externalId: acc.externalId, name: acc.name, via: 'oauth' },
-        },
-      });
+    try {
+      const transaction = await consumeOAuthTransaction(state, 'FACEBOOK');
+      const accounts = await handleFacebookOAuthCallback(code, transaction.userId, transaction.workspaceId);
+      for (const acc of accounts) {
+        await prisma.activityLog.create({ data: { userId: transaction.userId, action: 'FACEBOOK_ACCOUNT_CONNECTED', entityType: 'SocialAccount', entityId: acc.id, details: { externalId: acc.externalId, name: acc.name, via: 'oauth' } } });
+      }
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
+    } catch (facebookFlowError) {
+      const transaction = await consumeOAuthTransaction(state, 'INSTAGRAM');
+      const account = await handleInstagramOAuthCallback(code, transaction.userId, transaction.workspaceId);
+      if (account) await prisma.activityLog.create({ data: { userId: transaction.userId, action: 'INSTAGRAM_ACCOUNT_CONNECTED', entityType: 'SocialAccount', entityId: account.id, details: { externalId: account.externalId, name: account.name, via: 'facebook-login' } } });
+      res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=instagram`);
+      void facebookFlowError;
     }
-    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=facebook`);
   } catch (err) {
-    console.error('Facebook OAuth callback error:', err);
+    console.error('Facebook OAuth callback error:', redactOAuthError(err));
     res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=facebook`);
   }
 });
 
+router.get('/oauth/instagram/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error: oauthError } = req.query as { code?: string; state?: string; error?: string };
+    if (oauthError || !code || !state) { res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=instagram`); return; }
+    const transaction = await consumeOAuthTransaction(state, 'INSTAGRAM');
+    const account = await handleInstagramOAuthCallback(code, transaction.userId, transaction.workspaceId);
+    if (account) await prisma.activityLog.create({ data: { userId: transaction.userId, action: 'INSTAGRAM_ACCOUNT_CONNECTED', entityType: 'SocialAccount', entityId: account.id, details: { externalId: account.externalId, name: account.name, via: 'oauth' } } });
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=success&platform=instagram`);
+  } catch (err) {
+    console.error('Instagram OAuth callback error:', redactOAuthError(err));
+    res.redirect(`${frontendUrl}/dashboard/accounts?oauth=error&platform=instagram`);
+  }
+});
+
 router.use(requireAuth);
+
+const publicAccount = (account: Record<string, unknown>) => {
+  const { accessTokenEncrypted: _access, refreshTokenEncrypted: _refresh, ...safe } = account;
+  return safe;
+};
+
+router.get('/providers', (_req: AuthRequest, res: Response): void => {
+  const providers = [
+    { provider: 'INSTAGRAM', configured: Boolean(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET), capabilities: ['profile', 'media', 'comments', 'publishing'] },
+    { provider: 'FACEBOOK', configured: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET), capabilities: ['pages', 'publishing', 'comments', 'messaging'] },
+    { provider: 'LINKEDIN', configured: Boolean(process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET), capabilities: ['profile', 'publishing'] },
+    { provider: 'YOUTUBE', configured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), capabilities: ['channel', 'videos', 'analytics', 'comments', 'upload'] },
+  ];
+  res.json({ providers });
+});
 
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -131,10 +166,39 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
       },
       orderBy: { createdAt: 'desc' },
     });
-    res.json({ accounts });
+    res.json({ accounts: accounts.map((account) => publicAccount(account as unknown as Record<string, unknown>)) });
   } catch (err) {
     console.error('List accounts error:', err);
     res.status(500).json({ error: 'Failed to load connected accounts' });
+  }
+});
+
+router.get('/:id/details', async (req: AuthRequest, res: Response): Promise<void> => {
+  const account = await prisma.socialAccount.findFirst({ where: { id: String(req.params.id), workspaceId: req.user!.workspaceId } });
+  if (!account) { res.status(404).json({ error: 'Account not found' }); return; }
+  res.json({ account: publicAccount(account as unknown as Record<string, unknown>) });
+});
+
+router.post('/:id/reconnect', async (req: AuthRequest, res: Response): Promise<void> => {
+  const account = await prisma.socialAccount.findFirst({ where: { id: String(req.params.id), workspaceId: req.user!.workspaceId } });
+  if (!account) { res.status(404).json({ error: 'Account not found' }); return; }
+  const provider = account.platform === 'YOUTUBE' ? 'google' : account.platform.toLowerCase();
+  const endpoint = provider === 'google' ? '/accounts/oauth/google/url' : `/accounts/oauth/${provider}/url`;
+  res.json({ reconnect: true, provider, authorizationEndpoint: endpoint });
+});
+
+router.post('/:id/refresh', async (req: AuthRequest, res: Response): Promise<void> => {
+  const account = await prisma.socialAccount.findFirst({ where: { id: String(req.params.id), workspaceId: req.user!.workspaceId } });
+  if (!account) { res.status(404).json({ error: 'Account not found' }); return; }
+  if (account.platform !== 'YOUTUBE' || !account.refreshTokenEncrypted) {
+    res.status(409).json({ error: 'This provider does not support automatic token refresh; reconnect the account.' }); return;
+  }
+  try {
+    const refreshed = await refreshGoogleAccountToken(account.id);
+    res.json({ account: publicAccount(refreshed as unknown as Record<string, unknown>) });
+  } catch (err) {
+    await prisma.socialAccount.update({ where: { id: account.id }, data: { status: 'REAUTH_REQUIRED' } });
+    res.status(409).json({ error: 'The provider rejected the refresh. Reconnect this account.' });
   }
 });
 
@@ -303,15 +367,15 @@ router.get('/oauth/google/status', (_req: AuthRequest, res: Response): void => {
 });
 
 router.get('/oauth/google/url', (req: AuthRequest, res: Response): void => {
-  try {
-    const state = Buffer.from(
-      JSON.stringify({ userId: req.user!.id, workspaceId: req.user!.workspaceId })
-    ).toString('base64url');
+  void (async () => {
+   try {
+    const state = await createOAuthTransaction({ provider: 'YOUTUBE', userId: req.user!.id, workspaceId: req.user!.workspaceId });
     const url = getGoogleAuthUrl(state);
     res.json({ url });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
+  })();
 });
 
 router.get('/oauth/linkedin/status', (_req: AuthRequest, res: Response): void => {
@@ -332,15 +396,15 @@ router.get('/oauth/linkedin/status', (_req: AuthRequest, res: Response): void =>
 });
 
 router.get('/oauth/linkedin/url', (req: AuthRequest, res: Response): void => {
-  try {
-    const state = Buffer.from(
-      JSON.stringify({ userId: req.user!.id, workspaceId: req.user!.workspaceId })
-    ).toString('base64url');
+  void (async () => {
+   try {
+    const state = await createOAuthTransaction({ provider: 'LINKEDIN', userId: req.user!.id, workspaceId: req.user!.workspaceId });
     const url = getLinkedInAuthUrl(state);
     res.json({ url });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
+  })();
 });
 
 const connectLinkedInTokenSchema = z.object({
@@ -516,16 +580,25 @@ router.get('/oauth/facebook/status', (_req: AuthRequest, res: Response): void =>
   });
 });
 
+router.get('/oauth/instagram/url', (req: AuthRequest, res: Response): void => {
+  void (async () => {
+    try {
+      const state = await createOAuthTransaction({ provider: 'INSTAGRAM', userId: req.user!.id, workspaceId: req.user!.workspaceId });
+      res.json({ url: getInstagramAuthUrl(state) });
+    } catch (err) { res.status(400).json({ error: (err as Error).message }); }
+  })();
+});
+
 router.get('/oauth/facebook/url', (req: AuthRequest, res: Response): void => {
-  try {
-    const state = Buffer.from(
-      JSON.stringify({ userId: req.user!.id, workspaceId: req.user!.workspaceId })
-    ).toString('base64url');
+  void (async () => {
+   try {
+    const state = await createOAuthTransaction({ provider: 'FACEBOOK', userId: req.user!.id, workspaceId: req.user!.workspaceId });
     const url = getFacebookAuthUrl(state);
     res.json({ url });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
+  })();
 });
 
 const connectFacebookTokenSchema = z.object({

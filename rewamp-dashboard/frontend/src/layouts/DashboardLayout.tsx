@@ -35,6 +35,7 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/accounts', label: 'Connected Accounts', icon: Link2 },
   { to: '/dashboard/inbox', label: 'Smart Inbox', icon: MessageSquare },
   { to: '/dashboard/trends', label: 'Trend Discovery', icon: TrendingUp },
+  { to: '/dashboard/youtube', label: 'YouTube Automation', icon: Video },
   { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/videos', label: 'Video Creation', icon: Video },

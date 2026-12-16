@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { TrendingReelsPanel } from './TrendingReelsPanel';
 
 interface GoogleTrendTopic {
   query: string;
@@ -20,12 +22,20 @@ interface TrendVideo {
   viewCount: number;
   likeCount: number;
   commentCount: number;
+  duration: string | null;
+  engagementRate: number;
+  viewsPerDay: number;
+  trendScore: number;
   url: string;
 }
 
-export function TrendDiscoveryPage() {
+export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutomation?: boolean }) {
   const [query, setQuery] = useState('');
   const [regionCode, setRegionCode] = useState('US');
+  const [period, setPeriod] = useState('7d');
+  const [format, setFormat] = useState('all');
+  const [velocityNote, setVelocityNote] = useState('');
+  const navigate = useNavigate();
   const [items, setItems] = useState<TrendVideo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,10 +93,15 @@ export function TrendDiscoveryPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ regionCode: region });
+      const params = new URLSearchParams({ regionCode: region, period, format });
       if (q.trim()) params.set('q', q.trim());
-      const data = await apiFetch<{ items: TrendVideo[] }>(`/workspace/trends/youtube?${params.toString()}`);
+      const data = await apiFetch<{ items: TrendVideo[]; velocityNote?: string }>(`/workspace/trends/youtube?${params.toString()}`);
+      if (!Array.isArray(data.items)) throw new Error('The YouTube API returned an unexpected response. Please retry.');
       setItems(data.items);
+      if (data.items.some(v => !Number.isFinite(v.engagementRate) || !Number.isFinite(v.trendScore))) {
+        setError('Ranking is unavailable. Check that the updated Rewamp backend is running on port 4000.');
+      }
+      setVelocityNote(data.velocityNote || '');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -96,8 +111,8 @@ export function TrendDiscoveryPage() {
 
   useEffect(() => {
     void loadTrends('', 'US');
-    void loadGoogleTrends('US', 'all');
-  }, []);
+    if (!youtubeAutomation) void loadGoogleTrends('US', 'all');
+  }, [youtubeAutomation]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,13 +121,14 @@ export function TrendDiscoveryPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <TrendingReelsPanel />
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
           <TrendingUp className="h-6 w-6 text-indigo-600" />
-          Trend Discovery
+          {youtubeAutomation ? 'YouTube Content Automation' : 'Trend Discovery'}
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Real-time YouTube popular videos and keyword search powered by YouTube Data API v3.
+          {youtubeAutomation ? 'Find top-performing reference videos, generate original content, then continue to Script Studio for thumbnails and approved publishing.' : 'Real-time YouTube popular videos and keyword search powered by YouTube Data API v3.'}
         </p>
       </div>
 
@@ -141,6 +157,12 @@ export function TrendDiscoveryPage() {
           <option value="CA">Canada (CA)</option>
           <option value="AU">Australia (AU)</option>
         </select>
+        <select value={period} onChange={(e) => setPeriod(e.target.value)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+          <option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
+        </select>
+        <select value={format} onChange={(e) => setFormat(e.target.value)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+          <option value="all">All videos</option><option value="shorts">Shorts candidates</option><option value="long">Long-form videos</option>
+        </select>
         <button
           type="submit"
           className="px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
@@ -148,6 +170,8 @@ export function TrendDiscoveryPage() {
           Search Trends
         </button>
       </form>
+      {velocityNote && <p className="text-xs text-slate-500">{velocityNote}</p>}
+      {!loading && !error && items.length === 0 && <p role="status">No videos found. Try a broader topic or a longer date range.</p>}
 
       {error && (
         <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
@@ -163,7 +187,7 @@ export function TrendDiscoveryPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((v) => (
+          {items.map((v, index) => (
             <div
               key={v.id}
               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
@@ -173,9 +197,9 @@ export function TrendDiscoveryPage() {
               )}
               <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white line-clamp-2">
+                  <div className="flex items-start gap-2"><span className="text-xs font-bold text-indigo-600">#{index + 1}</span><h3 className="text-sm font-semibold text-slate-900 dark:text-white line-clamp-2">
                     {v.title}
-                  </h3>
+                  </h3></div>
                   <p className="text-xs text-slate-500 mt-1">{v.channelTitle}</p>
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -199,6 +223,12 @@ export function TrendDiscoveryPage() {
                     Watch <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
+                <div className="flex flex-wrap gap-2 items-center justify-between text-xs">
+                  {Number.isFinite(v.trendScore) && Number.isFinite(v.engagementRate) && (
+                    <span className="text-emerald-600 font-medium">Trend {v.trendScore}/100 · {v.engagementRate.toFixed(2)}% engagement</span>
+                  )}
+                  <button onClick={() => navigate(`/dashboard/studio?topic=${encodeURIComponent(v.title || '')}&reference=${encodeURIComponent(v.url)}`)} className="text-indigo-600 hover:underline font-medium">Create similar content</button>
+                </div>
               </div>
             </div>
           ))}
@@ -206,6 +236,7 @@ export function TrendDiscoveryPage() {
       )}
 
       {/* Google Trends (SerpApi) Section */}
+      {!youtubeAutomation && <>
       <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
@@ -402,6 +433,7 @@ export function TrendDiscoveryPage() {
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 }

@@ -10,13 +10,18 @@ router.use(requireAuth);
 // Trend Discovery (YouTube Data API v3)
 router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { q, regionCode, categoryId } = req.query as Record<string, string | undefined>;
+    const { q, regionCode, categoryId, period, format } = req.query as Record<string, string | undefined>;
+    const days = period === '24h' ? 1 : period === '30d' ? 30 : period === '90d' ? 90 : period === '7d' ? 7 : undefined;
     const items = await searchYouTubeTrends({
       query: q,
       regionCode: regionCode || 'US',
       videoCategoryId: categoryId,
+      publishedBefore: req.query.end ? new Date(String(req.query.end)+'T23:59:59Z').toISOString():undefined,
+      publishedAfter: req.query.start ? new Date(String(req.query.start)).toISOString():days ? new Date(Date.now() - days * 86_400_000).toISOString() : undefined,
+      format: format === 'shorts' || format === 'long' ? format : 'all',
+      maxResults: 50,
     });
-    res.json({ items });
+    res.json({ items: req.query.pool === 'creators' ? items : items.slice(0, 18), velocityNote: 'Views per day is an estimate based on total views and video age, not historical growth.' });
   } catch (err) {
     console.error('Trends error:', err);
     res.status(500).json({ error: (err as Error).message || 'Failed to fetch YouTube trends' });

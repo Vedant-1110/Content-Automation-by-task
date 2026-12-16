@@ -90,6 +90,53 @@ function getInstagramConfig() {
   return { accountId, accessToken };
 }
 
+export function getInstagramAuthUrl(state: string): string {
+  const appId = process.env.INSTAGRAM_APP_ID?.trim();
+  const instagramSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  if (appId && instagramSecret) {
+    const redirectUri = process.env.INSTAGRAM_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/instagram/callback';
+    const scope = process.env.INSTAGRAM_SCOPES || 'instagram_business_basic,instagram_business_content_publishing,instagram_business_manage_comments';
+    const params = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: 'code', state, scope });
+    return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
+  }
+
+  const facebookAppId = process.env.FACEBOOK_APP_ID?.trim();
+  const facebookRedirectUri = process.env.FACEBOOK_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/facebook/callback';
+  if (!facebookAppId || !process.env.FACEBOOK_APP_SECRET?.trim()) throw new Error('Configure Meta App credentials before connecting Instagram.');
+  const scope = process.env.INSTAGRAM_FACEBOOK_SCOPES || 'public_profile,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish,instagram_manage_comments';
+  const params = new URLSearchParams({ client_id: facebookAppId, redirect_uri: facebookRedirectUri, response_type: 'code', state, scope });
+  return `https://www.facebook.com/${IG_GRAPH_VERSION}/dialog/oauth?${params.toString()}`;
+}
+
+export async function handleInstagramOAuthCallback(code: string, userId: string, workspaceId: string) {
+  const appId = process.env.INSTAGRAM_APP_ID?.trim();
+  const appSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  if (!appId || !appSecret) {
+    const facebookAppId = process.env.FACEBOOK_APP_ID?.trim();
+    const facebookAppSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+    const facebookRedirectUri = process.env.FACEBOOK_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/facebook/callback';
+    if (!facebookAppId || !facebookAppSecret) throw new Error('Meta OAuth is not configured.');
+    const tokenUrl = new URL(`${IG_GRAPH_BASE}/oauth/access_token`);
+    tokenUrl.searchParams.set('client_id', facebookAppId); tokenUrl.searchParams.set('client_secret', facebookAppSecret); tokenUrl.searchParams.set('redirect_uri', facebookRedirectUri); tokenUrl.searchParams.set('code', code);
+    const tokenResponse = await fetch(tokenUrl.toString());
+    const token = await tokenResponse.json() as { access_token?: string; error?: { message?: string } };
+    if (!tokenResponse.ok || !token.access_token) throw new Error(token.error?.message || 'Meta OAuth token exchange failed.');
+    const pages = await instagramFetch<{ data?: Array<{ access_token?: string; instagram_business_account?: { id?: string } }> }>('/me/accounts?fields=access_token,instagram_business_account', token.access_token);
+    const instagramPage = pages.data?.find((page) => page.instagram_business_account?.id);
+    if (!instagramPage?.instagram_business_account?.id) throw new Error('No eligible Instagram professional account is linked to a Facebook Page.');
+    return connectInstagramFromToken(instagramPage.access_token || token.access_token, userId, workspaceId, instagramPage.instagram_business_account.id);
+  }
+  const redirectUri = process.env.INSTAGRAM_REDIRECT_URI?.trim() || 'http://localhost:4000/api/accounts/oauth/instagram/callback';
+  const tokenRes = await fetch('https://api.instagram.com/oauth/access_token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: appId, client_secret: appSecret, grant_type: 'authorization_code', redirect_uri: redirectUri, code }),
+  });
+  const token = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; user_id?: string; error_message?: string };
+  if (!tokenRes.ok || !token.access_token || !token.user_id) throw new Error(token.error_message || 'Instagram OAuth token exchange failed.');
+  return connectInstagramFromToken(token.access_token, userId, workspaceId, token.user_id);
+}
+
 export async function uploadVideoToCloudinary(
   videoDataUri: string
 ): Promise<string> {

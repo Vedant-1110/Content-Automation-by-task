@@ -15,6 +15,7 @@ import analyticsRoutes from './routes/analytics.routes.js';
 import studioRoutes from './routes/studio.routes.js';
 import trendsRoutes from './routes/trends.routes.js';
 import instagramRoutes from './routes/instagram.routes.js';
+import youtubeRoutes from './routes/youtube.routes.js';
 import { startInstagramReelScheduler } from './services/instagram.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
@@ -61,6 +62,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/studio', studioRoutes);
 app.use('/api/trends', trendsRoutes);
 app.use('/api/instagram', instagramRoutes);
+app.use('/api/youtube', youtubeRoutes);
 app.use('/api/media', express.static(getMediaRootDir()));
 
 async function seedDefaults() {

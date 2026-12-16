@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { sendEmail } from '../utils/mailer.js';
 import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
+import { getGoogleSignInUrl, signInWithGoogle } from '../services/google-auth.service.js';
 
 const router = Router();
 
@@ -35,6 +36,33 @@ const COOKIE_OPTIONS = {
     !(process.env.FRONTEND_URL || 'http://localhost:3000').startsWith('http://'),
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
+
+router.get('/google/url', async (_req, res: Response): Promise<void> => {
+  try {
+    res.json({ url: await getGoogleSignInUrl() });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+router.get('/google/callback', async (req, res: Response): Promise<void> => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  try {
+    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
+    if (error || !code || !state) {
+      res.redirect(`${frontendUrl}/login?oauth=cancelled`);
+      return;
+    }
+    const { user, workspace, needsOnboarding } = await signInWithGoogle(code, state);
+    const token = signToken({ userId: user.id, role: user.role });
+    res.cookie('auth_token', token, COOKIE_OPTIONS);
+    const destination = needsOnboarding ? '/onboarding' : '/dashboard';
+    res.redirect(`${frontendUrl}${destination}?oauth=google-success&workspace=${encodeURIComponent(workspace.id)}`);
+  } catch (err) {
+    console.error('Google app login error:', (err as Error).message);
+    res.redirect(`${frontendUrl}/login?oauth=error`);
+  }
+});
 
 router.post('/register', async (req, res: Response): Promise<void> => {
   try {
@@ -156,6 +184,22 @@ router.post('/login', async (req, res: Response): Promise<void> => {
 router.post('/logout', (_req, res: Response): void => {
   res.clearCookie('auth_token', { path: '/' });
   res.json({ ok: true });
+});
+
+router.delete('/account', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (req.body?.confirmation !== 'DELETE MY ACCOUNT') {
+      res.status(400).json({ error: 'Type DELETE MY ACCOUNT to confirm account deletion.' });
+      return;
+    }
+    const userId = req.user!.id;
+    await prisma.user.delete({ where: { id: userId } });
+    res.clearCookie('auth_token', { path: '/' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Account deletion error:', (err as Error).message);
+    res.status(500).json({ error: 'Unable to delete your account. Please contact support.' });
+  }
 });
 
 router.get('/me', requireAuth, (req: AuthRequest, res: Response): void => {

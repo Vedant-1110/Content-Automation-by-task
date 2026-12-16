@@ -17,6 +17,18 @@ export function LoginPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const handleGoogleLogin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const response = await apiFetch<{ url: string }>('/auth/google/url');
+      window.location.assign(response.url);
+    } catch (err) {
+      setError((err as Error).message || 'Google login is unavailable');
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -241,6 +253,15 @@ export function LoginPage() {
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
+
+        {mode === 'login' && (
+          <>
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />OR<span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>
+            <button type="button" onClick={() => void handleGoogleLogin()} disabled={loading} className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
+              <span className="font-bold text-base">G</span> Continue with Google
+            </button>
+          </>
+        )}
 
         <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3 text-center text-sm text-slate-500 dark:text-slate-400">
           <div>
