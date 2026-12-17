@@ -46,8 +46,6 @@ export function ConnectedAccountsPage() {
   const [channelInput, setChannelInput] = useState('');
   const [linkedinToken, setLinkedinToken] = useState('');
   const [facebookToken, setFacebookToken] = useState('');
-  const [instagramAccountId, setInstagramAccountId] = useState('');
-  const [instagramToken, setInstagramToken] = useState('');
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -68,28 +66,24 @@ export function ConnectedAccountsPage() {
     const params = new URLSearchParams(window.location.search);
     const oauth = params.get('oauth');
     const platform = params.get('platform');
+    const oauthMessage = params.get('message');
+    const label =
+      platform === 'linkedin'
+        ? 'LinkedIn'
+        : platform === 'facebook'
+          ? 'Facebook'
+          : platform === 'instagram'
+            ? 'Instagram'
+            : 'YouTube';
     if (oauth === 'success') {
-      const label =
-        platform === 'linkedin'
-          ? 'LinkedIn'
-          : platform === 'facebook'
-            ? 'Facebook'
-            : platform === 'instagram'
-              ? 'Instagram'
-              : 'YouTube';
       setToast(`${label} account connected successfully via OAuth!`);
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (oauth === 'cancelled') {
+      setError(`${label} OAuth login was cancelled.`);
+      window.history.replaceState({}, '', window.location.pathname);
     } else if (oauth === 'error') {
-      const label =
-        platform === 'linkedin'
-          ? 'LinkedIn'
-          : platform === 'facebook'
-            ? 'Facebook'
-            : platform === 'instagram'
-              ? 'Instagram'
-              : 'YouTube';
       setError(
-        `${label} OAuth connection failed. Check your backend .env credentials and try again.`
+        oauthMessage || `${label} OAuth connection failed. Check your Meta configuration and try again.`
       );
       window.history.replaceState({}, '', window.location.pathname);
     }
@@ -186,31 +180,6 @@ export function ConnectedAccountsPage() {
       setModalOpen(false);
       setSelectedPlatform(null);
       setFacebookToken('');
-      await loadAccounts();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  const handleConnectInstagramToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdding(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{ account: SocialAccount }>('/accounts/instagram/token', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(instagramAccountId.trim() ? { accountId: instagramAccountId.trim() } : {}),
-          ...(instagramToken.trim() ? { accessToken: instagramToken.trim() } : {}),
-        }),
-      });
-      setToast(`Connected Instagram account: ${res.account.name}!`);
-      setModalOpen(false);
-      setSelectedPlatform(null);
-      setInstagramAccountId('');
-      setInstagramToken('');
       await loadAccounts();
     } catch (err) {
       setError((err as Error).message);
@@ -582,20 +551,16 @@ export function ConnectedAccountsPage() {
                     Option 2: Facebook OAuth 2.0
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Uses <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FACEBOOK_APP_ID</code> and{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FACEBOOK_APP_SECRET</code> from backend <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.env</code>.
+                    Uses <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">META_APP_ID</code>,{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">META_CONFIG_ID</code>, and{' '}
+                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FB_REDIRECT_URI</code> from backend <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.env</code>.
                   </p>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={async () => {
+                      onClick={() => {
                         setError(null);
-                        try {
-                          const res = await apiFetch<{ url: string }>('/accounts/oauth/facebook/url');
-                          window.location.href = res.url;
-                        } catch (err) {
-                          setError((err as Error).message);
-                        }
+                        window.location.href = '/api/auth/facebook';
                       }}
                       className="flex-1 px-3.5 py-2 text-xs font-medium rounded-lg border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
                     >
@@ -612,51 +577,32 @@ export function ConnectedAccountsPage() {
                 </div>
               </div>
             ) : selectedPlatform === 'INSTAGRAM' ? (
-              <div className="space-y-5">
-                <form onSubmit={handleConnectInstagramToken} className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-3">
-                  <div className="text-sm font-medium text-slate-900 dark:text-white">
-                    Option 1: Connect via Access Token / .env (Recommended)
-                  </div>
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-2">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">Instagram Login</div>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Leave blank to use <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">INSTAGRAM_ACCOUNT_ID</code> &amp;{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">INSTAGRAM_ACCESS_TOKEN</code> from backend{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">.env</code>, or paste your own below.
+                    You will sign in with Instagram or Facebook through Meta Unified Login and select a business portfolio. Only Business or Creator accounts work; a business portfolio is required and no Facebook Page is needed.
                   </p>
-                  <input
-                    type="text"
-                    value={instagramAccountId}
-                    onChange={(e) => setInstagramAccountId(e.target.value)}
-                    placeholder="Optional Instagram Account ID (leave blank for .env)"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  />
-                  <input
-                    type="password"
-                    value={instagramToken}
-                    onChange={(e) => setInstagramToken(e.target.value)}
-                    placeholder="Optional Instagram Access Token (leave blank for .env)"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  />
+                </div>
+                <div className="flex items-center justify-end gap-2">
                   <button
-                    type="submit"
-                    disabled={adding}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white transition-colors disabled:opacity-50"
+                    type="button"
+                    onClick={() => setSelectedPlatform(null)}
+                    className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      window.location.href = '/api/auth/instagram';
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white"
                   >
                     <Camera className="h-4 w-4" />
-                    {adding ? 'Connecting Instagram...' : 'Connect Instagram Account'}
+                    Connect Instagram
                   </button>
-                </form>
-
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                    Option 2: Instagram OAuth Login
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Requires an Instagram Professional account and a valid Instagram App ID configured under Meta App → Instagram API with Instagram Login.
-                  </p>
-                  <div className="flex items-center justify-end gap-2">
-                    <button type="button" onClick={() => setSelectedPlatform(null)} className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">Back</button>
-                    <button type="button" onClick={async () => { setError(null); try { const res = await apiFetch<{ url: string }>('/accounts/oauth/instagram/url'); window.location.href = res.url; } catch (err) { setError((err as Error).message); } }} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-pink-200 dark:border-pink-800 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40"><Camera className="h-4 w-4" />Connect with Instagram OAuth</button>
-                  </div>
                 </div>
               </div>
             ) : (
