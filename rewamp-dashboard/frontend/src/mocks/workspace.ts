@@ -10,7 +10,7 @@ export const workspaces = [
   ] },
 ]
 
-export type Destination = 'trends' | 'studio' | 'videos' | 'calendar' | 'analytics' | 'inbox' | 'settings'
+export type Destination = 'trends' | 'studio' | 'calendar' | 'analytics' | 'inbox' | 'settings'
 type Platform = 'Instagram' | 'YouTube' | 'LinkedIn'
 type Upcoming = { title: string; platform: Platform; date: string; time: string; status: 'Scheduled' | 'In review' }
 type Attention = { title: string; detail: string; route: Destination; tone: 'review' | 'message' | 'failure' }
