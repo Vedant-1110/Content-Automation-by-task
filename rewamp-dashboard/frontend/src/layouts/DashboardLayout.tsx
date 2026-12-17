@@ -19,6 +19,7 @@ import {
   X,
   Shield,
   Layers,
+  Globe,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
 import { apiFetch } from '../lib/api';
@@ -39,6 +40,7 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/instagram', label: 'Instagram Automation', icon: Video },
+  { to: '/dashboard/facebook', label: 'Facebook Automation', icon: Globe },
   { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },
   { to: '/dashboard/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },

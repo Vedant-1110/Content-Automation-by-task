@@ -7,6 +7,7 @@ import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPag
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
 import { YoutubeWorkspace } from '../features/youtube/Workspace';
 import { InstagramWorkspace } from '../features/instagram/Workspace';
+import { FacebookWorkspace } from '../features/facebook/Workspace';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
@@ -148,6 +149,7 @@ export function AppRoutes() {
                 <Route path="niche-brief" element={<NicheBriefPage />} />
                 <Route path="studio" element={<ContentStudioPage />} />
                 <Route path="instagram" element={<InstagramWorkspace />} />
+                <Route path="facebook" element={<FacebookWorkspace />} />
                 <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
                 <Route
                   path="calendar"
