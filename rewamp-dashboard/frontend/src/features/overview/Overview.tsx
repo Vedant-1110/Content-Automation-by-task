@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, Users, Video, MessageSquare, Link2, ArrowRight, ThumbsUp, PlaySquare } from 'lucide-react';
+import { Eye, Users, Video, MessageSquare, Link2, ArrowRight, ThumbsUp, PlaySquare, ImageOff } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useDashboard } from '../../providers/dashboard';
 
@@ -126,9 +126,7 @@ export default function Overview() {
                 {data.recentVideos.slice(0, 8).map((v) => (
                   <div key={v.id} className="p-4 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      {v.thumbnailUrl && (
-                        <img src={v.thumbnailUrl} alt={v.title} className="h-12 w-20 rounded-lg object-cover shrink-0" />
-                      )}
+                      <VideoThumbnail src={v.thumbnailUrl} alt={v.title} />
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-slate-900 dark:text-white truncate">{v.title}</div>
                         <div className="text-xs text-slate-500">
@@ -152,6 +150,26 @@ export default function Overview() {
             )}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function VideoThumbnail({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(!src);
+
+  return (
+    <div className="h-12 w-20 rounded-lg overflow-hidden shrink-0 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+      {!failed && src ? (
+        <img
+          src={src}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <ImageOff className="h-5 w-5 text-slate-400 dark:text-slate-500" aria-label="Thumbnail unavailable" />
       )}
     </div>
   );

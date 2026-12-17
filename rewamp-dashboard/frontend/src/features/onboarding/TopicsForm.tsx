@@ -158,7 +158,7 @@ export function TopicsForm({
           id="topics-plans"
           step={3}
           title="Content you want to create"
-          hint="Queue up to 10 specific topic ideas for Content Studio and Video Creation."
+          hint="Queue up to 10 specific topic ideas for Content Studio."
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-zinc-500">

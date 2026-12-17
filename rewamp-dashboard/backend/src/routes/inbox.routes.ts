@@ -7,6 +7,7 @@ import { replyToYouTubeComment } from '../services/google-oauth.service.js';
 import { replyToLinkedInComment } from '../services/linkedin-oauth.service.js';
 import { replyToFacebookComment } from '../services/facebook.service.js';
 import { replyToInstagramComment } from '../services/instagram.service.js';
+import { generateSmartReplySuggestions } from '../services/automatic-reply.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -220,10 +221,12 @@ router.get('/rules', async (req: AuthRequest, res: Response): Promise<void> => {
 
 router.post('/rules', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { name, keyword, replyText } = req.body as {
+    const { name, keyword, replyText, platform = 'YOUTUBE', matchType = 'contains' } = req.body as {
       name?: string;
       keyword?: string;
       replyText?: string;
+      platform?: 'YOUTUBE' | 'FACEBOOK' | 'INSTAGRAM' | 'LINKEDIN';
+      matchType?: 'contains' | 'all';
     };
     if (!name?.trim() || !keyword?.trim() || !replyText?.trim()) {
       res.status(400).json({ error: 'name, keyword, and replyText are required' });
@@ -233,9 +236,12 @@ router.post('/rules', async (req: AuthRequest, res: Response): Promise<void> => 
       data: {
         workspaceId: req.user!.workspaceId,
         name: name.trim(),
-        platform: 'YOUTUBE',
+        platform: platform || 'YOUTUBE',
         triggerType: 'KEYWORD_MATCH',
-        conditions: { keyword: keyword.trim().toLowerCase() },
+        conditions: {
+          keywords: keyword.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean),
+          matchType: matchType === 'all' ? 'all' : 'contains',
+        },
         actionType: 'SEND_PREDEFINED_REPLY',
         actionConfig: { replyText: replyText.trim() },
         isActive: true,
@@ -276,32 +282,15 @@ router.post('/conversations/:id/smart-replies', async (req: AuthRequest, res: Re
 
     const author = conv.authorName.replace(/^@/, '');
     const videoTitle = conv.video?.title || 'our video';
-    const suggestionsByTone: Record<string, string[]> = {
-      friendly: [
-        `Thanks so much, ${author}! Really glad you enjoyed "${videoTitle}"! 🙌`,
-        `Appreciate the support, ${author}! More videos like this coming soon!`,
-        `Thank you for watching, ${author}! Let us know what you'd like to see next.`,
-      ],
-      professional: [
-        `Thank you for your feedback, ${author}. We appreciate you watching "${videoTitle}".`,
-        `We appreciate your comment, ${author}. Please feel free to share any questions.`,
-        `Thank you for engaging with "${videoTitle}", ${author}.`,
-      ],
-      formal: [
-        `Dear ${author}, thank you for taking the time to comment on "${videoTitle}".`,
-        `We sincerely appreciate your response regarding "${videoTitle}", ${author}.`,
-        `Thank you for your thoughtful feedback, ${author}.`,
-      ],
-      conversational: [
-        `Hey ${author}! Thanks for checking out "${videoTitle}" — glad you liked it!`,
-        `Awesome to hear, ${author}! What was your favorite part?`,
-        `Thanks ${author}! Stay tuned for the next one!`,
-      ],
-    };
-
-    const suggestions = suggestionsByTone[tone] || suggestionsByTone.friendly;
+    const suggestions = await generateSmartReplySuggestions({
+      comment: conv.lastMessageText,
+      authorName: author,
+      platform: conv.platform as 'YOUTUBE' | 'FACEBOOK' | 'INSTAGRAM' | 'LINKEDIN',
+      videoTitle,
+      tone: tone as 'friendly' | 'professional' | 'formal' | 'conversational',
+    });
     res.json({
-      simulated: true,
+      simulated: !process.env.GEMINI_API_KEY,
       tone,
       suggestions: suggestions.map((text, idx) => ({ id: `sug-${idx}`, text })),
     });

@@ -1,5 +1,6 @@
 import { google, youtube_v3 } from 'googleapis';
 import { prisma } from '../utils/prisma.js';
+import { processAutomaticReply } from './automatic-reply.service.js';
 
 function getYouTubeClient(): youtube_v3.Youtube {
   const apiKey = process.env.YOUTUBE_API_KEY;
@@ -36,8 +37,11 @@ export interface ResolvedChannel {
   uploadsPlaylistId: string | null;
 }
 
-export async function resolveYouTubeChannel(rawInput: string): Promise<ResolvedChannel> {
-  const yt = getYouTubeClient();
+export async function resolveYouTubeChannel(
+  rawInput: string,
+  authorizedClient?: youtube_v3.Youtube
+): Promise<ResolvedChannel> {
+  const yt = authorizedClient ?? getYouTubeClient();
   const input = rawInput.trim();
 
   let channelId: string | undefined;
@@ -145,8 +149,13 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
   });
 
   try {
-    const yt = getYouTubeClient();
-    const channelData = await resolveYouTubeChannel(account.externalId);
+    // OAuth-connected channels must be read with their authorized Google
+    // client. The public API-key client can omit private/unlisted uploads and
+    // can make a newly uploaded Short appear to be missing.
+    const yt = account.connectionType === 'OAUTH_AUTHORIZED'
+      ? await (await import('./google-oauth.service.js')).getAuthorizedYouTubeClient(account.id)
+      : getYouTubeClient();
+    const channelData = await resolveYouTubeChannel(account.externalId, yt);
 
     // Update SocialAccount & YouTubeChannel
     await prisma.socialAccount.update({
@@ -200,31 +209,40 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
     if (channelData.uploadsPlaylistId) {
       let videoIds: string[] = [];
       try {
-        const playlistRes = await withRetry(() =>
-          yt.playlistItems.list({
-            part: ['contentDetails'],
-            playlistId: channelData.uploadsPlaylistId!,
-            maxResults: 25,
-          })
-        );
+        let pageToken: string | undefined;
+        do {
+          const playlistRes = await withRetry(() =>
+            yt.playlistItems.list({
+              part: ['contentDetails'],
+              playlistId: channelData.uploadsPlaylistId!,
+              maxResults: 50,
+              pageToken,
+            })
+          );
 
-        videoIds = (playlistRes.data.items || [])
-          .map((i) => i.contentDetails?.videoId)
-          .filter((id): id is string => Boolean(id));
+          videoIds.push(
+            ...(playlistRes.data.items || [])
+              .map((i) => i.contentDetails?.videoId)
+              .filter((id): id is string => Boolean(id))
+          );
+          pageToken = playlistRes.data.nextPageToken || undefined;
+        } while (pageToken);
       } catch (playlistErr) {
         // Channels with 0 public videos do not have an active uploads playlist yet
         console.warn(`Uploads playlist skipped for ${channelData.channelId}:`, (playlistErr as Error).message);
       }
 
       if (videoIds.length > 0) {
-        const videosRes = await withRetry(() =>
-          yt.videos.list({
-            part: ['snippet', 'statistics', 'contentDetails'],
-            id: videoIds,
-          })
-        );
+        // videos.list accepts at most 50 IDs per request.
+        for (let start = 0; start < videoIds.length; start += 50) {
+          const videosRes = await withRetry(() =>
+            yt.videos.list({
+              part: ['snippet', 'statistics', 'contentDetails'],
+              id: videoIds.slice(start, start + 50),
+            })
+          );
 
-        for (const v of videosRes.data.items || []) {
+          for (const v of videosRes.data.items || []) {
           if (!v.id) continue;
           const upsertedVideo = await prisma.socialVideo.upsert({
             where: {
@@ -336,6 +354,17 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
                     text: cs.textOriginal || cs.textDisplay || '',
                   },
                 });
+                if (cs.authorChannelId?.value !== channelData.channelId) {
+                  await processAutomaticReply({
+                    conversationId: conv.id,
+                    workspaceId: account.workspaceId,
+                    socialAccountId: account.id,
+                    platform: 'YOUTUBE',
+                    authorName: cs.authorDisplayName || 'YouTube User',
+                    text: cs.textOriginal || cs.textDisplay || '',
+                    videoTitle: v.snippet?.title,
+                  });
+                }
                 commentsSynced++;
 
                 // Upsert replies if any
@@ -370,6 +399,7 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
               // Comments may be disabled on a specific video; continue syncing others
               console.warn(`Comments skipped for video ${v.id}:`, (commentErr as Error).message);
             }
+          }
           }
         }
       }

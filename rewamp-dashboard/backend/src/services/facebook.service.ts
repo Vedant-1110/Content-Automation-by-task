@@ -1,4 +1,5 @@
 import { prisma } from '../utils/prisma.js';
+import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
 const FB_GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v21.0';
@@ -462,6 +463,17 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
               likeCount: Number(c.like_count || 0),
             },
           });
+          if (c.from?.id !== account.externalId) {
+            await processAutomaticReply({
+              conversationId: conv.id,
+              workspaceId: account.workspaceId,
+              socialAccountId: account.id,
+              platform: 'FACEBOOK',
+              authorName,
+              text: c.message,
+              videoTitle: post.message || post.story,
+            });
+          }
           commentsSynced++;
         }
       }

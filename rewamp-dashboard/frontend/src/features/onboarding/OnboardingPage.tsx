@@ -84,7 +84,7 @@ export function OnboardingPage() {
                 Personalise your content automation
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm text-zinc-600">
-                Configure your brand voice, publishing schedule, and topic interests so Trend Discovery, Content Studio, Video Creation, and Smart Inbox work the way you do.
+                Configure your brand voice, publishing schedule, and topic interests so Trend Discovery, Content Studio, and Smart Inbox work the way you do.
               </p>
             </div>
 

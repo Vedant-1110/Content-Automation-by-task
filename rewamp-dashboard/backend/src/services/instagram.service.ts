@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../utils/prisma.js';
+import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { publishFacebookVideo } from './facebook.service.js';
 
@@ -672,6 +673,15 @@ export async function syncInstagramAccount(
                 text: comment.text,
                 likeCount: Number(comment.like_count || 0),
               },
+            });
+            await processAutomaticReply({
+              conversationId: conversation.id,
+              workspaceId: account.workspaceId,
+              socialAccountId: account.id,
+              platform: 'INSTAGRAM',
+              authorName,
+              text: comment.text,
+              videoTitle: media.caption,
             });
 
             commentsSynced++;

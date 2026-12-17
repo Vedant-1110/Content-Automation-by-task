@@ -176,7 +176,7 @@ export function PreferencesForm({
           id="pref-brand"
           step={2}
           title="Brand and audience"
-          hint="Helps Content Studio and Video Creation tailor hooks, framing, and CTAs."
+          hint="Helps Content Studio tailor hooks, framing, and CTAs."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField<PreferencesFormValues>

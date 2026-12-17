@@ -24,8 +24,9 @@ import {
   type Art,
   type Layer,
   type Brand,
+  type TextStyleRange,
 } from './canvas';
-export type Channel = { id: string; name: string; avatarUrl?: string };
+export type Channel = { id: string; externalId?: string; name: string; avatarUrl?: string };
 export function Preview({
   art,
   onReport,
@@ -78,9 +79,34 @@ export function Editor({
     [drag, setDrag] = useState(false),
     [mode, view] = useState('Desktop home');
   const [report, reportTo] = useState<Awaited<ReturnType<typeof render>>>();
+  const [textSelection, setTextSelection] = useState({ start: 0, end: 0 });
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const past = useRef<Art[]>([]),
     future = useRef<Art[]>([]);
   const l = a?.layers[sel];
+  function selectedStyle(key: keyof Omit<TextStyleRange, 'start' | 'end'>) {
+    if (!l || textSelection.start === textSelection.end) return false;
+    return l.styles?.some((range) => range.start < textSelection.end && range.end > textSelection.start && range[key] === true) || false;
+  }
+  function formatSelection(patch: Omit<TextStyleRange, 'start' | 'end'>) {
+    if (!l || textSelection.start === textSelection.end) {
+      toast.info('Select some headline text first.');
+      return;
+    }
+    const { start, end } = textSelection;
+    const ranges = (l.styles || []).flatMap((range) => {
+      if (range.end <= start || range.start >= end) return [range];
+      return [
+        ...(range.start < start ? [{ ...range, end: start }] : []),
+        ...(range.end > end ? [{ ...range, start: end }] : []),
+      ];
+    });
+    edit({ styles: [...ranges, { start, end, ...patch }] });
+    requestAnimationFrame(() => textRef.current?.setSelectionRange(start, end));
+  }
+  function colorControl(label: string, key: 'color' | 'background') {
+    return <label className="text-style-color">{label}<input type="color" defaultValue={key === 'background' ? '#ffff00' : '#00ff66'} onChange={(e) => formatSelection({ [key]: e.target.value })} /></label>;
+  }
   function replace(next: Art, record = true) {
     if (record) {
       past.current = [...past.current.slice(-29), a];
@@ -480,11 +506,25 @@ export function Editor({
                   {!l.image && !l.shape && (
                     <>
                       <textarea
+                        ref={textRef}
                         aria-label="Headline"
                         maxLength={150}
                         value={l.text}
-                        onChange={(e) => edit({ text: e.target.value })}
+                        onSelect={(e) => setTextSelection({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd })}
+                        onKeyUp={(e) => setTextSelection({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd })}
+                        onChange={(e) => {
+                          const delta = e.target.value.length - l.text.length;
+                          edit({ text: e.target.value, styles: (l.styles || []).map((range) => ({ ...range, end: range.end + (range.end >= e.target.selectionStart ? delta : 0), start: range.start >= e.target.selectionStart ? range.start + delta : range.start })).filter((range) => range.end > range.start) });
+                        }}
                       />
+                      <div className="text-style-toolbar" aria-label="Selected text formatting">
+                        <button type="button" title="Bold" className={selectedStyle('bold') ? 'active' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => formatSelection({ bold: !selectedStyle('bold') })}><b>B</b></button>
+                        <button type="button" title="Italic" className={selectedStyle('italic') ? 'active' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => formatSelection({ italic: !selectedStyle('italic') })}><i>I</i></button>
+                        <button type="button" title="Underline" className={selectedStyle('underline') ? 'active' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => formatSelection({ underline: !selectedStyle('underline') })}><u>U</u></button>
+                        {colorControl('Text', 'color')}
+                        {colorControl('Highlight', 'background')}
+                        <button type="button" title="Clear selected formatting" onMouseDown={(e) => e.preventDefault()} onClick={() => formatSelection({ color: undefined, background: undefined, bold: undefined, italic: undefined, underline: undefined })}>Clear</button>
+                      </div>
                       <select
                         aria-label="Font family"
                         value={l.font}
@@ -498,6 +538,16 @@ export function Editor({
                             'Georgia',
                             'Arial',
                             'Courier New',
+                            'Verdana',
+                            'Tahoma',
+                            'Trebuchet MS',
+                            'Times New Roman',
+                            'Palatino Linotype',
+                            'Garamond',
+                            'Comic Sans MS',
+                            'Lucida Console',
+                            'sans-serif',
+                            'serif',
                           ]),
                         ].map((f) => (
                           <option key={f} value={f}>

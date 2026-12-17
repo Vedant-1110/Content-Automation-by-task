@@ -594,6 +594,30 @@ model ContentPackage {
   @@index([userId])
 }
 
+model ThumbnailAsset {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  userId           String
+  contentPackageId String?
+  title            String
+  headline         String
+  prompt           String
+  provider         String
+  model            String
+  style            String   @default("Automatic")
+  width            Int      @default(1280)
+  height           Int      @default(720)
+  aspectRatio      String   @default("16:9")
+  imageUrl         String
+  editConfigJson   Json?
+  status           String   @default("READY")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([workspaceId, userId])
+  @@index([contentPackageId])
+}
+
 model Notification {
   id        String   @id @default(cuid())
   userId    String
@@ -617,6 +641,7 @@ model YoutubeDraft {
  state Json
  result Json?
  status String @default("Draft")
+ createdAt DateTime @default(now())
  updatedAt DateTime @updatedAt
  @@index([workspaceId,userId])
 }

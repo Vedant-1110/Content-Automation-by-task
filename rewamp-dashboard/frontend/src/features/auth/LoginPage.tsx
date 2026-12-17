@@ -254,11 +254,11 @@ export function LoginPage() {
           </button>
         </form>
 
-        {mode === 'login' && (
+        {(mode === 'login' || mode === 'register') && (
           <>
             <div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />OR<span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>
             <button type="button" onClick={() => void handleGoogleLogin()} disabled={loading} className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
-              <span className="font-bold text-base">G</span> Continue with Google
+              <span className="font-bold text-base">G</span> {mode === 'register' ? 'Create account with Google' : 'Continue with Google'}
             </button>
           </>
         )}

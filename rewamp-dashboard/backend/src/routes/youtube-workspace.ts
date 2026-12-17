@@ -37,6 +37,49 @@ async function preferences(req: AuthRequest) {
   };
 }
 const db = prisma.youtubeDraft;
+const toHistoryItem = (draft: { id: string; title: string; status: string; result: unknown; state: unknown; createdAt: Date; updatedAt: Date }) => {
+  const state = draft.state && typeof draft.state === 'object' && !Array.isArray(draft.state) ? draft.state as Record<string, unknown> : {};
+  const arts = Array.isArray(state.arts) ? state.arts as Array<Record<string, unknown>> : [];
+  const finalIndex = typeof state.final === 'number' ? state.final : -1;
+  const art = finalIndex >= 0 ? arts[finalIndex] : arts[0];
+  const result = draft.result && typeof draft.result === 'object' && !Array.isArray(draft.result) ? draft.result as Record<string, unknown> : {};
+  return {
+    id: draft.id,
+    title: draft.title || String(state.title || state.topic || 'Untitled video'),
+    thumbnail: typeof art?.image === 'string' ? art.image : '',
+    platform: 'YouTube',
+    status: draft.status,
+    contentType: state.short ? 'Short' : 'Video',
+    createdAt: draft.createdAt,
+    updatedAt: draft.updatedAt,
+    scheduledAt: typeof result.publishAt === 'string' ? result.publishAt : typeof state.schedule === 'string' && state.schedule ? state.schedule : null,
+    publishedAt: typeof result.publishedAt === 'string' ? result.publishedAt : null,
+    result: draft.result,
+  };
+};
+const listQuery = z.object({
+  q: z.string().trim().optional(),
+  status: z.string().trim().optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+async function listHistory(req: AuthRequest, onlyDrafts: boolean) {
+  const parsed = listQuery.parse(req.query);
+  const statuses = onlyDrafts ? ['Draft', 'draft'] : parsed.status && parsed.status !== 'all' ? [parsed.status] : undefined;
+  const where = {
+    ...owner(req),
+    ...(statuses ? { status: { in: statuses } } : {}),
+    ...(parsed.q ? { title: { contains: parsed.q, mode: 'insensitive' as const } } : {}),
+    ...(parsed.from || parsed.to ? { updatedAt: { ...(parsed.from ? { gte: new Date(parsed.from) } : {}), ...(parsed.to ? { lte: new Date(parsed.to) } : {}) } } : {}),
+  };
+  const [items, total] = await Promise.all([
+    db.findMany({ where, orderBy: { updatedAt: 'desc' }, skip: (parsed.page - 1) * parsed.pageSize, take: parsed.pageSize }),
+    db.count({ where }),
+  ]);
+  return { items: items.map(toHistoryItem), page: parsed.page, pageSize: parsed.pageSize, total, totalPages: Math.ceil(total / parsed.pageSize) };
+}
 router.get('/workspace', async (req: AuthRequest, res) => {
   const { workspaceId } = owner(req);
   const [settings, channels] = await Promise.all([
@@ -48,35 +91,33 @@ router.get('/workspace', async (req: AuthRequest, res) => {
         connectionType: 'OAUTH_AUTHORIZED',
         status: 'ACTIVE',
       },
-      select: { name: true, id: true, avatarUrl: true },
+      select: { name: true, id: true, externalId: true, avatarUrl: true },
     }),
   ]);
   res.json({ ...settings, channels });
 });
 router.get('/drafts', async (req: AuthRequest, res) => {
-  res.json(
-    await db.findMany({
-      where: owner(req),
-      orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        result: true,
-        updatedAt: true,
-      },
-    }),
-  );
+  const result = await listHistory(req, true);
+  res.json(result);
 });
+router.get('/history', async (req: AuthRequest, res) => {
+  res.json(await listHistory(req, false));
+});
+router.get('/history/:id', async (req: AuthRequest, res) => {
+  const draft = await db.findFirst({ where: { ...owner(req), id: String(req.params.id) } });
+  if (!draft) { res.status(404).json({ error: 'Content item unavailable' }); return; }
+  res.json({ item: toHistoryItem(draft), state: draft.state });
+});
+/* Keep the detail endpoint for existing callers, but return the same state shape. */
 router.get('/drafts/:id', async (req: AuthRequest, res) => {
-  const d = await db.findFirst({
-    where: { ...owner(req), id: String(req.params.id) },
-  });
-  if (!d) {
-    res.status(404).json({ error: 'Draft unavailable' });
-    return;
-  }
+  const d = await db.findFirst({ where: { ...owner(req), id: String(req.params.id) } });
+  if (!d) { res.status(404).json({ error: 'Draft unavailable' }); return; }
   res.json(d);
+});
+router.delete('/drafts/:id', async (req: AuthRequest, res) => {
+  const result = await db.deleteMany({ where: { ...owner(req), id: String(req.params.id), status: { in: ['Draft', 'draft'] } } });
+  if (!result.count) { res.status(404).json({ error: 'Draft unavailable or no longer a draft' }); return; }
+  res.json({ deleted: true });
 });
 router.put('/drafts/:id', async (req: AuthRequest, res) => {
   const id = String(req.params.id),
@@ -230,7 +271,7 @@ router.post(
       const status = d.publishAt ? 'Scheduled' : d.privacy;
       await db.update({
         where,
-        data: { result: { ...result, publishAt: d.publishAt || null }, status },
+        data: { result: { ...result, channelId: account.externalId, publishAt: d.publishAt || null }, status },
         select: { id: true },
       });
       res.json({ result, status });
