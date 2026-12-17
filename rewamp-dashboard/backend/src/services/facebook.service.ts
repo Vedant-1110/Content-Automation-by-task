@@ -544,6 +544,73 @@ export async function publishFacebookPost(
   return { id: res.id || `fb-post-${Date.now()}` };
 }
 
+export async function publishFacebookVideo(params: {
+  socialAccountId: string;
+  videoUrl: string;
+  title?: string;
+  description?: string;
+  scheduledPublishTime?: number;
+}): Promise<{ id: string; url: string; scheduled: boolean }> {
+  const { accessToken, externalId } = await getFacebookAccessToken(params.socialAccountId);
+  const payload: Record<string, unknown> = {
+    file_url: params.videoUrl,
+  };
+  if (params.description?.trim()) {
+    payload.description = params.description.trim();
+  }
+  if (params.title?.trim()) {
+    payload.title = params.title.trim();
+  }
+  if (params.scheduledPublishTime) {
+    payload.published = false;
+    payload.scheduled_publish_time = params.scheduledPublishTime;
+  }
+
+  const res = await fbFetch<{ id?: string }>(`/${externalId}/videos`, accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const id = res.id || `fb-video-${Date.now()}`;
+  return {
+    id,
+    url: `https://www.facebook.com/${externalId}/videos/${id}`,
+    scheduled: Boolean(params.scheduledPublishTime),
+  };
+}
+
+export async function listFacebookMediaComments(
+  socialAccountId: string,
+  objectId: string
+): Promise<Array<{ id: string; author: string; text: string; createdAt: string; likeCount: number }>> {
+  const { accessToken } = await getFacebookAccessToken(socialAccountId);
+  const res = await fbFetch<{ data?: FacebookCommentItem[] }>(
+    `/${objectId}/comments?fields=id,from,message,created_time,like_count&limit=50`,
+    accessToken
+  );
+  return (res.data || []).map((c) => ({
+    id: c.id,
+    author: c.from?.name || 'Facebook User',
+    text: c.message || '',
+    createdAt: c.created_time || new Date().toISOString(),
+    likeCount: Number(c.like_count || 0),
+  }));
+}
+
+export async function postFacebookComment(
+  socialAccountId: string,
+  objectId: string,
+  message: string
+): Promise<{ id: string }> {
+  const { accessToken } = await getFacebookAccessToken(socialAccountId);
+  const res = await fbFetch<{ id?: string }>(`/${objectId}/comments`, accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+  return { id: res.id || `fb-comment-${Date.now()}` };
+}
+
 export async function replyToFacebookComment(
   socialAccountId: string,
   commentId: string,

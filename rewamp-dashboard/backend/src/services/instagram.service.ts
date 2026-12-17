@@ -4,6 +4,7 @@ import path from 'path';
 import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+import { publishFacebookVideo } from './facebook.service.js';
 
 const IG_GRAPH_VERSION = 'v21.0';
 const IG_GRAPH_BASE = `https://graph.facebook.com/${IG_GRAPH_VERSION}`;
@@ -91,6 +92,35 @@ function getInstagramConfig() {
   return { accountId, accessToken };
 }
 
+export async function resolveInstagramCredentials(socialAccountId?: string): Promise<{
+  accountId: string;
+  accessToken: string;
+  socialAccountId?: string;
+}> {
+  if (socialAccountId && socialAccountId !== 'env') {
+    const account = await prisma.socialAccount.findUnique({
+      where: { id: socialAccountId },
+    });
+    if (!account || account.platform !== 'INSTAGRAM') {
+      throw new Error('Instagram account not found.');
+    }
+    const accessToken = account.accessTokenEncrypted
+      ? decryptSecret(account.accessTokenEncrypted)
+      : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+    if (!accessToken) {
+      throw new Error(
+        'No Instagram access token is available for this account. Reconnect Instagram or configure INSTAGRAM_ACCESS_TOKEN.'
+      );
+    }
+    return {
+      accountId: account.externalId,
+      accessToken,
+      socialAccountId: account.id,
+    };
+  }
+  return getInstagramConfig();
+}
+
 export function getInstagramAuthUrl(state: string): string {
   const appId = process.env.INSTAGRAM_APP_ID?.trim();
   const instagramSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
@@ -136,6 +166,48 @@ export async function handleInstagramOAuthCallback(code: string, userId: string,
   const token = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; user_id?: string; error_message?: string };
   if (!tokenRes.ok || !token.access_token || !token.user_id) throw new Error(token.error_message || 'Instagram OAuth token exchange failed.');
   return connectInstagramFromToken(token.access_token, userId, workspaceId, token.user_id);
+}
+
+export async function uploadImageToCloudinary(
+  imageDataUri: string
+): Promise<string> {
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'rewamp-covers';
+
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto
+    .createHash('sha1')
+    .update(paramsToSign)
+    .digest('hex');
+
+  const formData = new FormData();
+  formData.append('file', imageDataUri);
+  formData.append('api_key', apiKey);
+  formData.append('timestamp', String(timestamp));
+  formData.append('folder', folder);
+  formData.append('signature', signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+
+  const data = (await res.json()) as {
+    secure_url?: string;
+    error?: { message?: string };
+  };
+
+  if (!res.ok || !data.secure_url) {
+    throw new Error(
+      data.error?.message || `Cloudinary image upload failed (${res.status})`
+    );
+  }
+
+  return data.secure_url;
 }
 
 export async function uploadVideoToCloudinary(
@@ -221,8 +293,20 @@ export async function publishInstagramReel(params: {
   videoUrl?: string;
   videoDataUri?: string;
   caption?: string;
-}): Promise<{ cloudinaryUrl: string; creationId: string; mediaId: string }> {
-  const { accountId, accessToken } = getInstagramConfig();
+  socialAccountId?: string;
+  coverUrl?: string;
+  coverDataUri?: string;
+  shareToFeed?: boolean;
+}): Promise<{
+  cloudinaryUrl: string;
+  coverUrl?: string;
+  creationId: string;
+  mediaId: string;
+  permalink: string;
+}> {
+  const { accountId, accessToken } = await resolveInstagramCredentials(
+    params.socialAccountId
+  );
 
   let publicVideoUrl = params.videoUrl?.trim();
 
@@ -232,6 +316,11 @@ export async function publishInstagramReel(params: {
     }
 
     publicVideoUrl = await uploadVideoToCloudinary(params.videoDataUri);
+  }
+
+  let publicCoverUrl = params.coverUrl?.trim();
+  if (!publicCoverUrl && params.coverDataUri) {
+    publicCoverUrl = await uploadImageToCloudinary(params.coverDataUri);
   }
 
   // Step 1: Create IG Reel media container
@@ -244,6 +333,12 @@ export async function publishInstagramReel(params: {
 
   if (params.caption) {
     createUrl.searchParams.set('caption', params.caption);
+  }
+  if (publicCoverUrl) {
+    createUrl.searchParams.set('cover_url', publicCoverUrl);
+  }
+  if (params.shareToFeed !== undefined) {
+    createUrl.searchParams.set('share_to_feed', String(params.shareToFeed));
   }
 
   createUrl.searchParams.set('access_token', accessToken);
@@ -286,10 +381,23 @@ export async function publishInstagramReel(params: {
     );
   }
 
+  let permalink = `https://www.instagram.com/reel/${publishJson.id}/`;
+  try {
+    const mediaInfo = await instagramFetch<{ permalink?: string }>(
+      `/${publishJson.id}?fields=permalink`,
+      accessToken
+    );
+    if (mediaInfo.permalink) permalink = mediaInfo.permalink;
+  } catch {
+    // best-effort permalink lookup
+  }
+
   return {
     cloudinaryUrl: publicVideoUrl,
+    ...(publicCoverUrl ? { coverUrl: publicCoverUrl } : {}),
     creationId: createJson.id,
     mediaId: publishJson.id,
+    permalink,
   };
 }
 
@@ -625,11 +733,22 @@ export async function syncInstagramAccount(
 export interface ScheduledInstagramReel {
   id: string;
   cloudinaryUrl: string;
+  coverUrl?: string;
   caption?: string;
   scheduledAt: string;
   status: 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  socialAccountId?: string;
+  shareToFeed?: boolean;
+  draftId?: string;
+  crossPostFacebookAccountId?: string;
+  facebookCaption?: string;
+  facebookTitle?: string;
   creationId?: string;
   mediaId?: string;
+  permalink?: string;
+  facebookPostId?: string;
+  facebookUrl?: string;
+  facebookError?: string;
   error?: string;
   createdAt: string;
   publishedAt?: string;
@@ -680,6 +799,14 @@ export async function scheduleInstagramReel(params: {
   videoDataUri?: string;
   caption?: string;
   scheduledAt: string;
+  socialAccountId?: string;
+  coverUrl?: string;
+  coverDataUri?: string;
+  shareToFeed?: boolean;
+  draftId?: string;
+  crossPostFacebookAccountId?: string;
+  facebookCaption?: string;
+  facebookTitle?: string;
 }): Promise<ScheduledInstagramReel> {
   const scheduledDate = new Date(params.scheduledAt);
   if (Number.isNaN(scheduledDate.getTime())) {
@@ -694,12 +821,24 @@ export async function scheduleInstagramReel(params: {
     publicVideoUrl = await uploadVideoToCloudinary(params.videoDataUri);
   }
 
+  let publicCoverUrl = params.coverUrl?.trim();
+  if (!publicCoverUrl && params.coverDataUri) {
+    publicCoverUrl = await uploadImageToCloudinary(params.coverDataUri);
+  }
+
   const job: ScheduledInstagramReel = {
     id: crypto.randomUUID(),
     cloudinaryUrl: publicVideoUrl,
+    ...(publicCoverUrl ? { coverUrl: publicCoverUrl } : {}),
     caption: params.caption?.trim() || undefined,
     scheduledAt: scheduledDate.toISOString(),
     status: 'SCHEDULED',
+    socialAccountId: params.socialAccountId,
+    shareToFeed: params.shareToFeed,
+    draftId: params.draftId,
+    crossPostFacebookAccountId: params.crossPostFacebookAccountId,
+    facebookCaption: params.facebookCaption?.trim() || undefined,
+    facebookTitle: params.facebookTitle?.trim() || undefined,
     createdAt: new Date().toISOString(),
   };
 
@@ -737,16 +876,63 @@ export async function processDueScheduledReels(): Promise<void> {
       try {
         const res = await publishInstagramReel({
           videoUrl: current[idx].cloudinaryUrl,
+          coverUrl: current[idx].coverUrl,
           caption: current[idx].caption,
+          socialAccountId: current[idx].socialAccountId,
+          shareToFeed: current[idx].shareToFeed,
         });
+
+        let facebookPostId: string | undefined;
+        let facebookUrl: string | undefined;
+        let facebookError: string | undefined;
+        if (current[idx].crossPostFacebookAccountId) {
+          try {
+            const fb = await publishFacebookVideo({
+              socialAccountId: current[idx].crossPostFacebookAccountId!,
+              videoUrl: current[idx].cloudinaryUrl,
+              title: current[idx].facebookTitle,
+              description:
+                current[idx].facebookCaption || current[idx].caption,
+            });
+            facebookPostId = fb.id;
+            facebookUrl = fb.url;
+          } catch (fbErr) {
+            facebookError = (fbErr as Error).message;
+          }
+        }
+
         const updated = readScheduledReels();
         const uIdx = updated.findIndex((item) => item.id === id);
         if (uIdx !== -1) {
           updated[uIdx].status = 'PUBLISHED';
           updated[uIdx].creationId = res.creationId;
           updated[uIdx].mediaId = res.mediaId;
+          updated[uIdx].permalink = res.permalink;
+          updated[uIdx].facebookPostId = facebookPostId;
+          updated[uIdx].facebookUrl = facebookUrl;
+          updated[uIdx].facebookError = facebookError;
           updated[uIdx].publishedAt = new Date().toISOString();
           writeScheduledReels(updated);
+        }
+
+        if (current[idx].draftId) {
+          await prisma.instagramDraft
+            .updateMany({
+              where: { id: current[idx].draftId },
+              data: {
+                status: 'Published',
+                result: {
+                  url: res.permalink,
+                  mediaId: res.mediaId,
+                  cloudinaryUrl: res.cloudinaryUrl,
+                  coverStatus: res.coverUrl ? 'Applied' : 'Skipped',
+                  facebookUrl: facebookUrl || null,
+                  facebookPostId: facebookPostId || null,
+                  facebookError: facebookError || null,
+                },
+              },
+            })
+            .catch(() => {});
         }
       } catch (err) {
         const updated = readScheduledReels();
@@ -755,6 +941,14 @@ export async function processDueScheduledReels(): Promise<void> {
           updated[uIdx].status = 'FAILED';
           updated[uIdx].error = (err as Error).message;
           writeScheduledReels(updated);
+        }
+        if (current[idx].draftId) {
+          await prisma.instagramDraft
+            .updateMany({
+              where: { id: current[idx].draftId },
+              data: { status: 'Failed' },
+            })
+            .catch(() => {});
         }
       }
     }
@@ -807,4 +1001,203 @@ export async function replyToInstagramComment(
   );
 
   return { id: res.id || `ig-comment-${Date.now()}` };
+}
+
+export interface InstagramLiveMediaItem {
+  id: string;
+  caption: string;
+  mediaType: string;
+  mediaProductType?: string;
+  mediaUrl?: string;
+  thumbnailUrl?: string;
+  permalink: string;
+  timestamp: string;
+  likeCount: number;
+  commentsCount: number;
+  viewCount: number;
+  reach?: number;
+  saved?: number;
+  shares?: number;
+}
+
+export async function listInstagramMediaWithStats(
+  socialAccountId?: string
+): Promise<InstagramLiveMediaItem[]> {
+  const { accountId, accessToken } = await resolveInstagramCredentials(
+    socialAccountId
+  );
+  const mediaRes = await instagramFetch<{
+    data?: Array<InstagramMedia & { media_product_type?: string }>;
+  }>(
+    `/${accountId}/media?fields=id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=20`,
+    accessToken
+  );
+
+  const items = mediaRes.data || [];
+  return Promise.all(
+    items.map(async (m) => {
+      let viewCount = 0;
+      let reach: number | undefined;
+      let saved: number | undefined;
+      let shares: number | undefined;
+
+      if (m.media_type === 'VIDEO' || m.media_product_type === 'REELS') {
+        try {
+          const insights = await instagramFetch<{
+            data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+          }>(
+            `/${m.id}/insights?metric=plays,reach,saved,shares`,
+            accessToken
+          );
+          for (const metric of insights.data || []) {
+            const val = Number(metric.values?.[0]?.value ?? 0);
+            if (metric.name === 'plays') viewCount = val;
+            if (metric.name === 'reach') reach = val;
+            if (metric.name === 'saved') saved = val;
+            if (metric.name === 'shares') shares = val;
+          }
+        } catch {
+          // insights permission may not be enabled on token; fallback gracefully
+        }
+      }
+
+      return {
+        id: m.id,
+        caption: m.caption || '',
+        mediaType: m.media_type || 'VIDEO',
+        mediaProductType: m.media_product_type,
+        mediaUrl: m.media_url,
+        thumbnailUrl: m.thumbnail_url || m.media_url,
+        permalink: m.permalink || `https://www.instagram.com/p/${m.id}/`,
+        timestamp: m.timestamp || new Date().toISOString(),
+        likeCount: Number(m.like_count || 0),
+        commentsCount: Number(m.comments_count || 0),
+        viewCount,
+        reach,
+        saved,
+        shares,
+      };
+    })
+  );
+}
+
+export async function listInstagramMediaComments(
+  mediaId: string,
+  socialAccountId?: string
+): Promise<
+  Array<{
+    id: string;
+    text: string;
+    timestamp: string;
+    username: string;
+    likeCount: number;
+    replies: Array<{
+      id: string;
+      text: string;
+      timestamp: string;
+      username: string;
+      likeCount: number;
+    }>;
+  }>
+> {
+  const { accessToken } = await resolveInstagramCredentials(socialAccountId);
+  const res = await instagramFetch<{
+    data?: Array<
+      InstagramComment & {
+        replies?: { data?: InstagramComment[] };
+      }
+    >;
+  }>(
+    `/${mediaId}/comments?fields=id,text,timestamp,username,like_count,replies{id,text,timestamp,username,like_count}&limit=50`,
+    accessToken
+  );
+
+  return (res.data || []).map((c) => ({
+    id: c.id,
+    text: c.text || '',
+    timestamp: c.timestamp || new Date().toISOString(),
+    username: c.username || 'instagram_user',
+    likeCount: Number(c.like_count || 0),
+    replies: (c.replies?.data || []).map((r) => ({
+      id: r.id,
+      text: r.text || '',
+      timestamp: r.timestamp || new Date().toISOString(),
+      username: r.username || 'instagram_user',
+      likeCount: Number(r.like_count || 0),
+    })),
+  }));
+}
+
+export async function postInstagramComment(
+  mediaId: string,
+  message: string,
+  socialAccountId?: string
+): Promise<{ id: string }> {
+  const { accessToken } = await resolveInstagramCredentials(socialAccountId);
+  const res = await instagramFetch<{ id?: string }>(
+    `/${mediaId}/comments`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }
+  );
+  return { id: res.id || `ig-comment-${Date.now()}` };
+}
+
+export async function replyToInstagramCommentByAccount(
+  commentId: string,
+  message: string,
+  socialAccountId?: string
+): Promise<{ id: string }> {
+  const { accessToken } = await resolveInstagramCredentials(socialAccountId);
+  const res = await instagramFetch<{ id?: string }>(
+    `/${commentId}/replies`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }
+  );
+  return { id: res.id || `ig-reply-${Date.now()}` };
+}
+
+export async function searchInstagramHashtagReels(
+  hashtag: string,
+  mode: 'top' | 'recent',
+  socialAccountId?: string
+) {
+  const { accountId, accessToken } = await resolveInstagramCredentials(
+    socialAccountId
+  );
+  const cleanTag = hashtag.replace(/^#/, '').trim();
+  const searchRes = await instagramFetch<{ data?: Array<{ id: string }> }>(
+    `/ig_hashtag_search?user_id=${encodeURIComponent(accountId)}&q=${encodeURIComponent(cleanTag)}`,
+    accessToken
+  );
+  const hashtagId = searchRes.data?.[0]?.id;
+  if (!hashtagId) return [];
+
+  const endpoint = mode === 'recent' ? 'recent_media' : 'top_media';
+  const mediaRes = await instagramFetch<{
+    data?: Array<InstagramMedia & { media_product_type?: string }>;
+  }>(
+    `/${hashtagId}/${endpoint}?user_id=${encodeURIComponent(accountId)}&fields=id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=25`,
+    accessToken
+  );
+
+  return (mediaRes.data || []).map((item) => ({
+    id: item.id,
+    media_type: item.media_type || 'VIDEO',
+    permalink: item.permalink || `https://www.instagram.com/p/${item.id}/`,
+    caption: item.caption || '',
+    like_count: Number(item.like_count || 0),
+    comments_count: Number(item.comments_count || 0),
+    view_count: 0,
+    thumbnail_url: item.thumbnail_url || item.media_url || '',
+    owner_username: '',
+    timestamp: item.timestamp || new Date().toISOString(),
+  }));
 }

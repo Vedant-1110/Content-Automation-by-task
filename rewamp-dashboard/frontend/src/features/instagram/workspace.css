@@ -1,0 +1,345 @@
+.ig {
+  --bg: white;
+  --ink: #17233a;
+  --line: #dfe5ef;
+  --muted: #536580;
+  --tint: #f4f6fb;
+  --accent: #db2777;
+  --light: #fdf2f8;
+  --link: #be185d;
+  color: var(--ink);
+  margin: auto;
+  max-width: 1520px;
+  padding: clamp(12px, 2vw, 32px);
+  font:
+    14px/1.5 'Inter Variable',
+    Inter,
+    sans-serif;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.dark .ig {
+  --bg: #131d30;
+  --ink: #f1f5fc;
+  --line: #334259;
+  --muted: #afbed6;
+  --tint: #0c1628;
+  --light: #4a1936;
+  --link: #f9a8d4;
+  color-scheme: dark;
+}
+.ig :is(section, .stack, form, .tools),
+.ig [hidden='false'] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.ig :is(section, nav) {
+  background: var(--bg);
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 10px #14244806;
+}
+.ig .row {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ig > div:first-child {
+  margin-bottom: 22px;
+}
+.ig h1,
+.ig h2,
+.ig h3 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin-right: auto;
+}
+.ig h1 {
+  font-size: clamp(20px, 2vw, 28px);
+}
+.ig h2 {
+  font-size: 19px;
+}
+.ig h3 {
+  font-size: 16px;
+}
+.ig .transfer {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 12px;
+  background: var(--bg);
+}
+.ig .mark {
+  background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af);
+  border-radius: 11px;
+  padding: 9px 13px;
+  color: white;
+}
+.ig svg {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+}
+.ig :is(small, p) {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ig :is(input:not([type='checkbox']), textarea, select, button, .tool) {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+}
+.ig label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ig label :is(input:not([type='checkbox']), select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.ig input[type='color'] {
+  height: 40px;
+}
+.ig :is(button, .tool) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: 0.18s;
+  min-height: 38px;
+}
+.ig :is(button, .tool):hover:not(:disabled),
+.ig .active {
+  border-color: #ec4899;
+  background: var(--light);
+  color: var(--link);
+}
+.ig button.primary {
+  background: var(--accent);
+  color: white;
+  border-color: transparent;
+}
+.ig button.primary:hover:not(:disabled) {
+  background: #be185d;
+  color: white;
+}
+.ig button.fb-btn {
+  background: #1877f2;
+  color: white;
+  border-color: transparent;
+}
+.ig button.fb-btn:hover:not(:disabled) {
+  background: #166fe5;
+  color: white;
+}
+.ig button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ig :focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 2px;
+}
+.ig a {
+  color: var(--link);
+  font-weight: 600;
+}
+.ig nav {
+  display: flex;
+  overflow: auto;
+  padding: 5px;
+  gap: 4px;
+}
+.ig nav button {
+  border: 0;
+  flex: 1;
+  flex-shrink: 0;
+  min-width: max-content;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 11px 8px;
+}
+.ig nav span {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.ig nav [aria-current] {
+  background: var(--light);
+  color: var(--link);
+}
+.ig .split,
+.ig .variants,
+.ig .editor {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.ig .variants {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ig .variants button:has(canvas) {
+  flex-direction: column;
+}
+.ig .editor {
+  grid-template-columns: 152px minmax(0, 1fr) 224px;
+}
+.ig .tools {
+  padding: 12px;
+  gap: 9px;
+}
+.ig .tools .tool,
+.ig .tools button {
+  font-size: 12px;
+  padding: 6px;
+}
+.ig .stage {
+  overflow: auto;
+  background: var(--tint);
+  padding: 16px 8px;
+  border-radius: 10px;
+}
+.ig .box {
+  position: absolute;
+  cursor: move;
+  touch-action: none;
+}
+.ig .chosen {
+  outline: 2px solid #ec4899;
+}
+.ig .box i {
+  position: absolute;
+  bottom: -7px;
+  right: -7px;
+  width: 16px;
+  height: 16px;
+  background: white;
+  border: 2px solid #db2777;
+  cursor: nwse-resize;
+  border-radius: 5px;
+}
+.ig .guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(transparent 49.8%, cyan 50%, transparent 50.2%),
+    linear-gradient(90deg, transparent 49.8%, cyan 50%, transparent 50.2%);
+}
+.ig .drop {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  border: 2px dashed var(--line);
+  padding: 38px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  background: var(--tint);
+}
+.ig .script {
+  min-height: 440px;
+  line-height: 1.8;
+  resize: vertical;
+}
+.ig input.search:not([type='checkbox']) {
+  flex: 1;
+  font-size: 16px;
+  border: none;
+  background: var(--tint);
+  padding: 14px;
+}
+.ig .badge {
+  position: absolute;
+  background: #000c;
+  color: white;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.ig [role='alert'] {
+  color: #e43d55;
+}
+.ig .skeleton {
+  background: var(--line);
+  padding: 12px;
+  border-radius: 16px;
+  animation: pulse 1.5s infinite;
+  height: 245px;
+}
+.ig .video {
+  padding: 12px;
+  transition: 0.2s;
+}
+.ig .video:hover {
+  box-shadow: 0 8px 20px #1b234111;
+  transform: translateY(-2px);
+}
+.ig .video.picked {
+  border-color: #db2777;
+  box-shadow: 0 0 0 2px #db277733;
+}
+.ig .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--light);
+  color: var(--link);
+  border: 1px solid #f472b655;
+}
+.ig fieldset > div:not([hidden]):has(form) {
+  display: grid;
+  gap: 17px;
+}
+@container (max-width:950px) {
+  .ig .editor {
+    grid-template-columns: minmax(0, 1fr) 194px;
+  }
+  .ig .editor > section:first-child {
+    grid-column: 1/-1;
+    flex-direction: row;
+    align-items: center;
+    overflow: auto;
+  }
+  .ig .editor > section:first-child > * {
+    flex: none;
+    max-width: 110px;
+  }
+  .ig .variants {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:680px) {
+  .ig .split,
+  .ig .variants,
+  .ig .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ig section {
+    padding: 12px;
+  }
+  .ig input.search:not([type='checkbox']) {
+    flex-basis: 80%;
+  }
+  .ig .script {
+    min-height: 280px;
+  }
+}

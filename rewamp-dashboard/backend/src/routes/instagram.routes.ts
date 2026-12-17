@@ -5,6 +5,7 @@ import {
   publishInstagramReel,
   scheduleInstagramReel,
 } from '../services/instagram.service.js';
+import workspace from './instagram-workspace.js';
 
 const router = Router();
 
@@ -99,5 +100,7 @@ router.get('/trending-reels', async (req, res) => {
     res.status(502).json({ ok: false, error: (err as Error).message || 'Trending reels provider failed' });
   }
 });
+
+router.use(workspace);
 
 export default router;
