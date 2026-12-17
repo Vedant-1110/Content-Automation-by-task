@@ -22,6 +22,14 @@ const publishSchema = z.object({
 const draftSchema = z.object({
   id: z.string().optional(),
   title: z.string().trim().min(1).max(200).default('Untitled video'),
+  topic: z.string().default(''),
+  script: z.string().default(''),
+  audience: z.string().default(''),
+  tone: z.string().default(''),
+  language: z.string().default('English'),
+  duration: z.string().default('60 seconds'),
+  customCoverPrompt: z.string().default(''),
+  canvasFormat: z.enum(['9:16', '16:9']).default('16:9'),
   description: z.string().default(''),
   caption: z.string().default(''),
   tags: z.array(z.string()).default([]),
@@ -57,21 +65,48 @@ router.get('/workspace', async (req: AuthRequest, res: Response) => {
 });
 
 router.get('/history', async (req: AuthRequest, res: Response) => {
-  const records = await prisma.contentDraft.findMany({ where: { workspaceId: req.user!.workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 });
-  const history = records.flatMap((record) => {
-    try { const parsed = JSON.parse(record.body) as { automationCenter?: boolean; targets?: unknown; results?: unknown; videoUrl?: string; thumbnail?: string }; return parsed.automationCenter ? [{ id: record.id, title: record.title, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt, targets: parsed.targets, results: parsed.results, videoUrl: parsed.videoUrl, thumbnail: parsed.thumbnail }] : []; } catch { return []; }
+  const workspaceId = req.user!.workspaceId;
+  const [contentRecords, youtubeRecords, instagramRecords] = await Promise.all([
+    prisma.contentDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+    prisma.youtubeDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+    prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+  ]);
+  const contentHistory = contentRecords.flatMap((record) => {
+    try {
+      const parsed = JSON.parse(record.body) as { automationCenter?: boolean; targets?: unknown; results?: unknown; result?: unknown; videoUrl?: string; thumbnail?: string; topic?: string; script?: string; caption?: string; description?: string; tags?: string[]; hashtags?: string[] };
+      return [{ id: record.id, title: record.title, status: record.status, platform: record.platform, source: parsed.automationCenter ? 'automation' : 'legacy', createdAt: record.createdAt, updatedAt: record.updatedAt, targets: parsed.targets, results: parsed.results || parsed.result || {}, videoUrl: parsed.videoUrl, thumbnail: parsed.thumbnail, topic: parsed.topic, script: parsed.script, caption: parsed.caption, description: parsed.description, tags: parsed.tags, hashtags: parsed.hashtags }];
+    } catch { return []; }
   });
+  const legacyYoutube = youtubeRecords.map((record) => {
+    const state = record.state && typeof record.state === 'object' && !Array.isArray(record.state) ? record.state as Record<string, unknown> : {};
+    const arts = Array.isArray(state.arts) ? state.arts as Array<Record<string, unknown>> : [];
+    const finalIndex = typeof state.final === 'number' ? state.final : -1;
+    const art = finalIndex >= 0 ? arts[finalIndex] : arts[0];
+    return { id: `youtube-${record.id}`, title: record.title || String(state.title || state.topic || 'Untitled video'), status: String(record.status).toUpperCase() === 'DRAFT' ? 'DRAFT' : String(record.status).toUpperCase(), platform: 'YOUTUBE', source: 'legacy', createdAt: record.createdAt, updatedAt: record.updatedAt, targets: { youtube: true }, results: record.result || {}, thumbnail: typeof art?.image === 'string' ? art.image : '' };
+  });
+  const legacyInstagram = instagramRecords.map((record) => {
+    const state = record.state && typeof record.state === 'object' && !Array.isArray(record.state) ? record.state as Record<string, unknown> : {};
+    const arts = Array.isArray(state.arts) ? state.arts as Array<Record<string, unknown>> : [];
+    const finalIndex = typeof state.final === 'number' ? state.final : -1;
+    const art = finalIndex >= 0 ? arts[finalIndex] : arts[0];
+    return { id: `instagram-${record.id}`, title: record.title || String(state.title || state.topic || 'Untitled Reel'), status: String(record.status).toUpperCase() === 'DRAFT' ? 'DRAFT' : String(record.status).toUpperCase(), platform: 'INSTAGRAM', source: 'legacy', createdAt: record.updatedAt, updatedAt: record.updatedAt, targets: { instagram: true }, results: record.result || {}, thumbnail: typeof art?.image === 'string' ? art.image : '' };
+  });
+  const history = [...contentHistory, ...legacyYoutube, ...legacyInstagram].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 200);
   res.json({ items: history });
 });
 
 router.get('/drafts', async (req: AuthRequest, res: Response) => {
-  const records = await prisma.contentDraft.findMany({ where: { workspaceId: req.user!.workspaceId, status: 'DRAFT' }, orderBy: { updatedAt: 'desc' }, take: 100 });
-  const items = records.flatMap((record) => {
-    try {
-      const parsed = JSON.parse(record.body) as { automationCenter?: boolean; targets?: unknown; results?: unknown; videoUrl?: string; thumbnail?: string };
-      return parsed.automationCenter ? [{ id: record.id, title: record.title, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt, targets: parsed.targets, results: parsed.results, videoUrl: parsed.videoUrl, thumbnail: parsed.thumbnail }] : [];
-    } catch { return []; }
-  });
+  const workspaceId = req.user!.workspaceId;
+  const [contentRecords, youtubeRecords, instagramRecords] = await Promise.all([
+    prisma.contentDraft.findMany({ where: { workspaceId, status: 'DRAFT' }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+    prisma.youtubeDraft.findMany({ where: { workspaceId, status: { in: ['Draft', 'draft', 'DRAFT'] } }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+    prisma.instagramDraft.findMany({ where: { workspaceId, status: { in: ['Draft', 'draft', 'DRAFT'] } }, orderBy: { updatedAt: 'desc' }, take: 100 }),
+  ]);
+  const items = [
+    ...contentRecords.map((record) => ({ id: record.id, title: record.title, status: 'DRAFT', platform: record.platform, source: 'automation', createdAt: record.createdAt, updatedAt: record.updatedAt, results: {} })),
+    ...youtubeRecords.map((record) => ({ id: `youtube-${record.id}`, title: record.title, status: 'DRAFT', platform: 'YOUTUBE', source: 'legacy', createdAt: record.createdAt, updatedAt: record.updatedAt, results: record.result || {} })),
+    ...instagramRecords.map((record) => ({ id: `instagram-${record.id}`, title: record.title, status: 'DRAFT', platform: 'INSTAGRAM', source: 'legacy', createdAt: record.updatedAt, updatedAt: record.updatedAt, results: record.result || {} })),
+  ].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   res.json({ items });
 });
 
