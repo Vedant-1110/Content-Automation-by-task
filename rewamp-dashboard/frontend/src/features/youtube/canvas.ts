@@ -5,6 +5,15 @@ export type Brand = {
   brandName: string;
   voice: string;
 };
+export type TextStyleRange = {
+  start: number;
+  end: number;
+  color?: string;
+  background?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+};
 export type Idea = {
   i: number;
   headline: string;
@@ -30,6 +39,7 @@ export const layer = (text = '', x = 64, y = 144, w = 620, h = 410) => ({
   stroke: 0,
   shadow: 8,
   opacity: 100,
+  styles: [] as TextStyleRange[],
   brightness: 100,
   contrast: 100,
 });
@@ -181,6 +191,9 @@ function fit(ctx: CanvasRenderingContext2D, l: Layer) {
   }
   return { lines: [], size: 0 };
 }
+function styleAt(l: Layer, index: number): Omit<TextStyleRange, 'start' | 'end'> {
+  return l.styles?.filter((r) => index >= r.start && index < r.end).at(-1) || {};
+}
 export async function render(a: Art) {
   const c = document.createElement('canvas');
   c.width = 1280;
@@ -322,9 +335,57 @@ export async function render(a: Art) {
           g.restore();
         }
         if (score() < 3) checks.contrast = false;
-        g.fillStyle = ink;
-        if (l.stroke) g.strokeText(s, xx, yy);
-        g.fillText(s, xx, yy);
+        const lineStart = l.text.indexOf(s, j ? l.text.indexOf(lines[j - 1]) + lines[j - 1].length : 0);
+        const parts: Array<{ text: string; style: ReturnType<typeof styleAt> }> = [];
+        let part = '';
+        let previous = '';
+        for (let char = 0; char < s.length; char++) {
+          const style = styleAt(l, Math.max(0, lineStart) + char);
+          const key = JSON.stringify(style);
+          if (part && key !== previous) {
+            parts.push({ text: part, style: styleAt(l, Math.max(0, lineStart) + char - 1) });
+            part = '';
+          }
+          part += s[char];
+          previous = key;
+        }
+        if (part) parts.push({ text: part, style: styleAt(l, Math.max(0, lineStart) + s.length - 1) });
+        const richWidth = parts.reduce((total, part) => {
+          const style = part.style;
+          g.font = `${style.italic ? 'italic ' : ''}${style.bold ? 700 : l.weight} ${size}px ${l.font}`;
+          return total + g.measureText(part.text).width;
+        }, 0);
+        let cursor = (a.i === 1 ? w / 2 : x + l.stroke) - (a.i === 1 ? richWidth / 2 : 0);
+        g.textAlign = 'left';
+        for (const part of parts) {
+          const style = part.style;
+          g.font = `${style.italic ? 'italic ' : ''}${style.bold ? 700 : l.weight} ${size}px ${l.font}`;
+          const partWidth = g.measureText(part.text).width;
+          if (style.background) {
+            g.save();
+            g.shadowBlur = 0;
+            g.fillStyle = style.background;
+            g.globalAlpha = l.opacity / 100;
+            g.fillRect(cursor - 3, yy - size * 0.5, partWidth + 6, size);
+            g.restore();
+          }
+          g.fillStyle = style.color || ink;
+          if (l.stroke) g.strokeText(part.text, cursor, yy);
+          g.fillText(part.text, cursor, yy);
+          if (style.underline) {
+            g.save();
+            g.shadowBlur = 0;
+            g.strokeStyle = style.color || ink;
+            g.lineWidth = Math.max(2, size / 18);
+            g.beginPath();
+            g.moveTo(cursor, yy + size * 0.38);
+            g.lineTo(cursor + partWidth, yy + size * 0.38);
+            g.stroke();
+            g.restore();
+          }
+          cursor += partWidth;
+        }
+        g.textAlign = a.i === 1 ? 'center' : 'left';
       });
     }
     g.restore();

@@ -1,11 +1,11 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   CloudUpload,
   Save,
-  History,
   Clapperboard,
   Image,
   Search,
@@ -17,6 +17,7 @@ import { toast, Toaster } from 'sonner';
 import { apiFetch, getStoredToken } from '../../lib/api';
 import { Discover, type Video } from './Discover';
 import { Editor, Preview, type Channel } from './Editor';
+import { ThumbnailGeneratorPanel } from '../studio/ThumbnailGeneratorPanel';
 import {
   compose,
   render,
@@ -86,7 +87,13 @@ type Draft = ReturnType<typeof initial>;
 type Entry = {
   id: string;
   title: string;
+  thumbnail?: string;
+  platform?: string;
+  contentType?: string;
   updatedAt: string;
+  createdAt?: string;
+  scheduledAt?: string | null;
+  publishedAt?: string | null;
   status: string;
   result?: { url: string; thumbnailStatus: string; channelId?: string };
 };
@@ -96,9 +103,8 @@ const steps = [
   'Thumbnail Studio',
   'Video Details',
   'Upload & Publish',
-  'Content History',
 ];
-const icons = [Search, Clapperboard, Image, FileText, CloudUpload, History];
+const icons = [Search, Clapperboard, Image, FileText, CloudUpload];
 const api = <T,>(path: string, data?: unknown, method = 'POST') =>
   apiFetch<T>(
     '/youtube/' + path,
@@ -138,8 +144,13 @@ function upload(
   });
 }
 export function YoutubeWorkspace() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const historyRoute = location.pathname.includes('/youtube/history');
+  const draftsRoute = location.pathname.endsWith('/youtube/drafts');
+  const contentId = location.pathname.match(/\/youtube\/history\/([^/]+)/)?.[1];
   const [s, settings] = useState<Settings>({ channels: [] }),
-    [d, set] = useState(() => initial()),
+    [d, set] = useState(() => ({ ...initial(), step: historyRoute || draftsRoute ? 5 : 0 })),
     [entries, list] = useState<Entry[]>([]),
     [busy, work] = useState(''),
     [status, label] = useState('New draft'),
@@ -148,7 +159,12 @@ export function YoutubeWorkspace() {
     [url, preview] = useState(''),
     [progress, track] = useState(-1),
     [receipt, result] = useState<Entry>(),
-    [retry, retryable] = useState('');
+    [retry, retryable] = useState(''),
+    [historySearch, setHistorySearch] = useState(''),
+    [historyStatus, setHistoryStatus] = useState('all'),
+    [historyType, setHistoryType] = useState('all'),
+    [historyFrom, setHistoryFrom] = useState(''),
+    [historyTo, setHistoryTo] = useState('');
   const request = useRef<XMLHttpRequest | null>(null),
     queue = useRef(Promise.resolve()),
     dirty = useRef(false),
@@ -174,6 +190,15 @@ export function YoutubeWorkspace() {
     } finally {
       work('');
     }
+  }
+  async function loadHistory() {
+    const params = new URLSearchParams();
+    if (historySearch.trim()) params.set('q', historySearch.trim());
+    if (!draftsRoute && historyStatus !== 'all') params.set('status', historyStatus);
+    if (historyFrom) params.set('from', new Date(historyFrom).toISOString());
+    if (historyTo) params.set('to', new Date(historyTo + 'T23:59:59').toISOString());
+    const response = await api<{ items: Entry[] }>(draftsRoute ? 'drafts?' + params : 'history?' + params);
+    list(response.items);
   }
   const save = useCallback((snapshot: Draft) => {
     const rev = revision.current;
@@ -205,6 +230,20 @@ export function YoutubeWorkspace() {
       })
       .catch(errorMessage);
   }, []);
+  useEffect(() => {
+    if (!historyRoute && !draftsRoute) return;
+    if (contentId) {
+      void run('Opening content', async () => {
+        const response = await api<{ state: Draft }>('history/' + contentId);
+        revision.current++;
+        dirty.current = false;
+        set({ ...response.state, step: response.state.step === 5 ? 1 : response.state.step });
+        label('Saved');
+      });
+    } else {
+      void run(draftsRoute ? 'Loading drafts' : 'Loading history', loadHistory);
+    }
+  }, [location.pathname]);
   useEffect(() => {
     if (!dirty.current) return;
     const timer = setTimeout(() => {
@@ -249,16 +288,23 @@ export function YoutubeWorkspace() {
   }, [step]);
   const channel = s.channels.find((c) => c.id === d.channel);
   const title = d.title || d.topic;
+  const visibleEntries = entries.filter((entry) => historyType === 'all' || (entry.contentType || 'Video') === historyType);
   function go(step: number) {
     if (step === 5) {
       void run('Loading history', async () => {
         if (dirty.current) await save(d);
-        list(await api<Entry[]>('drafts'));
+        await loadHistory();
         set({ ...d, step });
       });
     } else if (!d.topic && !d.script && !arts.length && !dirty.current)
       set({ ...d, step });
     else patch({ step });
+  }
+  async function removeDraft(id: string) {
+    if (!confirm('Delete this draft permanently?')) return;
+    await api('drafts/' + id, undefined, 'DELETE');
+    await loadHistory();
+    toast.success('Draft deleted');
   }
   function open(entry?: Entry) {
     if (
@@ -516,6 +562,10 @@ export function YoutubeWorkspace() {
             <Plus />
             New video
           </button>
+          <div className="row yt-view-links">
+            <Link className={historyRoute && !draftsRoute ? 'active' : ''} to="/dashboard/youtube/history">Content History</Link>
+            <Link className={draftsRoute ? 'active' : ''} to="/dashboard/youtube/drafts">Drafts</Link>
+          </div>
         </div>
         {progress >= 0 && (
           <div className="row transfer">
@@ -685,19 +735,25 @@ export function YoutubeWorkspace() {
             </div>
           )}
           {step === 2 && (
-            <Editor
-              key={d.id + ':' + arts[selected]?.prompt}
-              arts={arts}
-              selected={selected}
-              final={final}
-              title={title}
-              channel={channel}
-              brand={s.brand}
-              change={(arts, selected, final) =>
-                patch({ arts, selected, final })
-              }
-              generate={(i) => creative('art', i)}
-            />
+            <div className="space-y-6">
+              <Editor
+                key={d.id + ':' + arts[selected]?.prompt}
+                arts={arts}
+                selected={selected}
+                final={final}
+                title={title}
+                channel={channel}
+                brand={s.brand}
+                change={(arts, selected, final) =>
+                  patch({ arts, selected, final })
+                }
+                generate={(i) => creative('art', i)}
+              />
+              <ThumbnailGeneratorPanel
+                title={title || d.topic || 'YouTube Video'}
+                scriptText={d.script}
+              />
+            </div>
           )}
           {(step === 3 || step === 4) && (
             <div className="split">
@@ -857,24 +913,35 @@ export function YoutubeWorkspace() {
           )}
           {step === 5 && (
             <section>
-              <h2>Content History</h2>
-              {!entries.length && <p>Saved projects will appear here.</p>}
-              {entries.map((v) => {
-                return (
-                <div className="row" key={v.id}>
-                  <h3>{v.title}</h3>
-                  <small>
-                    {new Date(v.updatedAt).toLocaleString()} · {v.status}
-                  </small>
-                  {v.result?.url && (
-                    <a href={v.result.url} target="_blank" rel="noreferrer">
-                      YouTube
-                    </a>
-                  )}
-                  <button onClick={() => open(v)}>Open draft</button>
+              <div className="row history-heading">
+                <div>
+                  <h2>{draftsRoute ? 'Drafts' : 'Content History'}</h2>
+                  <p>{draftsRoute ? 'Only unfinished YouTube content appears here.' : 'Every YouTube content item, organized by status and date.'}</p>
                 </div>
-                );
-              })}
+                {draftsRoute && <Link className="primary" to="/dashboard/youtube/history">View content history</Link>}
+              </div>
+              <form className="history-filters" onSubmit={(e) => { e.preventDefault(); void loadHistory(); }}>
+                <input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} placeholder="Search content" aria-label="Search content history" />
+                {!draftsRoute && <select value={historyStatus} onChange={(e) => setHistoryStatus(e.target.value)} aria-label="Filter by status"><option value="all">All statuses</option><option value="Draft">Draft</option><option value="Scheduled">Scheduled</option><option value="public">Published</option><option value="Failed">Failed</option><option value="Archived">Archived</option></select>}
+                <select value={historyType} onChange={(e) => setHistoryType(e.target.value)} aria-label="Filter by content type"><option value="all">All content types</option><option value="Video">Video</option><option value="Short">Short</option></select>
+                <input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} aria-label="From date" />
+                <input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} aria-label="To date" />
+                <button className="primary" type="submit">Apply filters</button>
+              </form>
+              {!visibleEntries.length && <div className="history-empty"><h3>{draftsRoute ? 'No drafts yet' : 'No content found'}</h3><p>{draftsRoute ? 'Start a new video to create your first draft.' : 'Saved projects will appear here.'}</p><Link className="primary" to="/dashboard/youtube">Create new video</Link></div>}
+              <div className="history-list">
+                {visibleEntries.map((v) => {
+                  const normalized = v.status.toLowerCase();
+                  const action = normalized === 'draft' ? 'Continue editing' : normalized === 'scheduled' ? 'View schedule' : normalized === 'failed' ? 'View error' : 'View details';
+                  return (
+                    <div className="history-card" key={v.id} role="link" tabIndex={0} onClick={() => navigate('/dashboard/youtube/history/' + v.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate('/dashboard/youtube/history/' + v.id); }}>
+                      {v.thumbnail ? <img src={v.thumbnail} alt="" /> : <div className="history-thumb">YT</div>}
+                      <div className="history-main"><h3>{v.title || 'Untitled video'}</h3><div className="history-meta"><span className={'status-badge ' + normalized}>{v.status}</span><span>{v.platform || 'YouTube'}</span><span>{v.contentType || 'Video'}</span></div><small>Created {new Date(v.createdAt || v.updatedAt).toLocaleString()} · Updated {new Date(v.updatedAt).toLocaleString()}</small>{v.scheduledAt && <small>Scheduled {new Date(v.scheduledAt).toLocaleString()}</small>}{v.publishedAt && <small>Published {new Date(v.publishedAt).toLocaleString()}</small>}</div>
+                      <div className="history-actions"><button onClick={(e) => { e.stopPropagation(); navigate('/dashboard/youtube/history/' + v.id); }}>{action}</button>{normalized === 'draft' && <button onClick={(e) => { e.stopPropagation(); void removeDraft(v.id).catch(errorMessage); }}>Delete</button>}{v.result?.url && <a href={v.result.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>YouTube</a>}</div>
+                    </div>
+                  );
+                })}
+              </div>
             </section>
           )}
           <div className="row">

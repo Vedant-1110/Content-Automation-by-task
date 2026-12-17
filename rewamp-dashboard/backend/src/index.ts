@@ -13,10 +13,13 @@ import onboardingRoutes from './routes/onboarding.routes.js';
 import nicheBriefRoutes from './routes/nicheBrief.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
 import studioRoutes from './routes/studio.routes.js';
+import thumbnailRoutes from './routes/thumbnail.routes.js';
 import trendsRoutes from './routes/trends.routes.js';
 import instagramRoutes from './routes/instagram.routes.js';
 import youtubeRoutes from './routes/youtube.routes.js';
 import facebookRoutes from './routes/facebook.routes.js';
+import strategyRoutes from './routes/strategy.routes.js';
+import automationRoutes from './routes/automation-workspace.js';
 import { startInstagramReelScheduler } from './services/instagram.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
@@ -64,10 +67,13 @@ app.use('/api/onboarding', onboardingRoutes);
 app.use('/api/niche-brief', nicheBriefRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/studio', studioRoutes);
+app.use('/api/thumbnails', thumbnailRoutes);
 app.use('/api/trends', trendsRoutes);
 app.use('/api/instagram', instagramRoutes);
 app.use('/api/youtube', youtubeRoutes);
 app.use('/api/facebook', facebookRoutes);
+app.use('/api/strategy', strategyRoutes);
+app.use('/api/automation', automationRoutes);
 app.use('/api/media', express.static(getMediaRootDir()));
 
 async function seedDefaults() {

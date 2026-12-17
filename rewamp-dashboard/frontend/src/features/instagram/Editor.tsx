@@ -766,6 +766,16 @@ export function Editor({
                             'Georgia',
                             'Arial',
                             'Courier New',
+                            'Verdana',
+                            'Tahoma',
+                            'Trebuchet MS',
+                            'Times New Roman',
+                            'Palatino Linotype',
+                            'Garamond',
+                            'Comic Sans MS',
+                            'Lucida Console',
+                            'sans-serif',
+                            'serif',
                           ]),
                         ].map((f) => (
                           <option key={f} value={f}>

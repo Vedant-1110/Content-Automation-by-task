@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ThumbnailGeneratorPanel } from './ThumbnailGeneratorPanel';
 import { useSearchParams } from 'react-router-dom';
 import { Sparkles, Download, Save, CheckCircle2, Palette, FileText, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
@@ -398,7 +399,13 @@ export function ContentStudioPage() {
                       >
                         <Download className="h-3.5 w-3.5" /> Download PNG (FFmpeg)
                       </a>
-                      {selected.thumbnailSvg && (
+                      <ThumbnailGeneratorPanel
+                contentPackageId={selected.id}
+                title={selected.title}
+                scriptText={selected.scriptText}
+              />
+
+              {selected.thumbnailSvg && (
                         <a
                           href={`/api/studio/packages/${selected.id}/thumbnail.svg`}
                           className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
