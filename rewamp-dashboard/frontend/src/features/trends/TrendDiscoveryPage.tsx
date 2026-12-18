@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { TrendingReelsPanel } from './TrendingReelsPanel';
+import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
 
 interface GoogleTrendTopic {
   query: string;
@@ -122,6 +123,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <TrendingReelsPanel />
+      <TrendingFacebookVideosPanel />
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
           <TrendingUp className="h-6 w-6 text-indigo-600" />

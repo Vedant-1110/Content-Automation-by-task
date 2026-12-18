@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   MessageSquare,
   RefreshCw,
+  Search,
   Send,
   Sparkles,
   Upload,
@@ -16,6 +17,7 @@ import {
 import { Link } from 'react-router-dom';
 import { toast, Toaster } from 'sonner';
 import { apiFetch } from '../../lib/api';
+import { Discover, type FacebookVideoRef } from './Discover';
 
 interface FacebookAccount {
   id: string;
@@ -46,14 +48,15 @@ interface FacebookComment {
   likeCount: number;
 }
 
-type ActiveTab = 'create' | 'publish' | 'comments';
+type ActiveTab = 'discover' | 'create' | 'publish' | 'comments';
 type PublishMode = 'post' | 'video';
 
 export function FacebookWorkspace() {
   const [accounts, setAccounts] = useState<FacebookAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('create');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
+  const [selectedRefs, setSelectedRefs] = useState<FacebookVideoRef[]>([]);
 
   // Creative brief & Gemini output
   const [topic, setTopic] = useState('');
@@ -171,6 +174,19 @@ export function FacebookWorkspace() {
           objective: objective.trim() || undefined,
           cta: cta.trim() || undefined,
           instructions: instructions.trim() || undefined,
+          refs: selectedRefs.length
+            ? selectedRefs.map((r) => ({
+                title: r.title,
+                caption: r.caption,
+                ownerUsername: r.ownerUsername,
+                permalink: r.permalink,
+                viewCount: r.viewCount,
+                likeCount: r.likeCount,
+                commentCount: r.commentCount,
+                shareCount: r.shareCount,
+                trendScore: r.trendScore,
+              }))
+            : undefined,
         }),
       });
       setHook(res.hook);
@@ -444,6 +460,18 @@ export function FacebookWorkspace() {
       <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
         <button
           type="button"
+          onClick={() => setActiveTab('discover')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+            activeTab === 'discover'
+              ? 'bg-blue-600 text-white'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          <Search className="h-4 w-4" />
+          1. Discover Top 10
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('create')}
           className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
             activeTab === 'create'
@@ -452,7 +480,7 @@ export function FacebookWorkspace() {
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          1. Script &amp; Thumbnail (Gemini + FLUX)
+          2. Script &amp; Thumbnail (Gemini + FLUX)
         </button>
         <button
           type="button"
@@ -464,7 +492,7 @@ export function FacebookWorkspace() {
           }`}
         >
           <Send className="h-4 w-4" />
-          2. Publish Post / Video
+          3. Publish Post / Video
         </button>
         <button
           type="button"
@@ -476,9 +504,22 @@ export function FacebookWorkspace() {
           }`}
         >
           <MessageSquare className="h-4 w-4" />
-          3. Posts &amp; Comment Replies
+          4. Posts &amp; Comment Replies
         </button>
       </div>
+
+      {activeTab === 'discover' && (
+        <Discover
+          selected={selectedRefs}
+          onSelectChange={setSelectedRefs}
+          onProceed={() => {
+            if (!topic.trim() && selectedRefs.length > 0) {
+              setTopic(selectedRefs[0].title);
+            }
+            setActiveTab('create');
+          }}
+        />
+      )}
 
       {activeTab === 'create' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -488,6 +529,40 @@ export function FacebookWorkspace() {
               <Wand2 className="h-4 w-4 text-blue-600" />
               Content Brief (Gemini API)
             </h2>
+            {selectedRefs.length > 0 && (
+              <div className="p-3 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/30 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-medium text-blue-700 dark:text-blue-300">
+                  <span>Using {selectedRefs.length} Top Facebook reference{selectedRefs.length > 1 ? 's' : ''}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('discover')}
+                    className="underline hover:no-underline"
+                  >
+                    Change
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedRefs.map((ref, idx) => (
+                    <span
+                      key={ref.id}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-blue-200 dark:border-blue-800"
+                    >
+                      <b>#{idx + 1}</b>
+                      <span className="max-w-[180px] truncate">{ref.title}</span>
+                      <button
+                        type="button"
+                        aria-label="Remove reference"
+                        onClick={() =>
+                          setSelectedRefs((prev) => prev.filter((item) => item.id !== ref.id))
+                        }
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             <form onSubmit={handleGenerateScript} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
