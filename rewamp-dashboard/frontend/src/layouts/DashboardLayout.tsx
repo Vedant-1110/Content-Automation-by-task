@@ -8,8 +8,6 @@ import {
   TrendingUp,
   Sparkles,
   Video,
-  Calendar,
-  BarChart3,
   MessageSquare,
   Settings,
   LogOut,
@@ -19,7 +17,7 @@ import {
   X,
   Shield,
   Layers,
-  Globe,
+  Target,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
 import { apiFetch } from '../lib/api';
@@ -36,13 +34,10 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/accounts', label: 'Connected Accounts', icon: Link2 },
   { to: '/dashboard/inbox', label: 'Smart Inbox', icon: MessageSquare },
   { to: '/dashboard/trends', label: 'Trend Discovery', icon: TrendingUp },
-  { to: '/dashboard/youtube', label: 'YouTube Automation', icon: Video },
+  { to: '/dashboard/automation', label: 'Automation Center', icon: Video },
   { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
+  { to: '/dashboard/strategy', label: 'Strategy Center', icon: Target },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
-  { to: '/dashboard/instagram', label: 'Instagram Automation', icon: Video },
-  { to: '/dashboard/facebook', label: 'Facebook Automation', icon: Globe },
-  { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },
-  { to: '/dashboard/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 

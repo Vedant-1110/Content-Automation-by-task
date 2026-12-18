@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { TrendingReelsPanel } from './TrendingReelsPanel';
+import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
+import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 
 interface GoogleTrendTopic {
   query: string;
@@ -37,10 +39,12 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   const [velocityNote, setVelocityNote] = useState('');
   const navigate = useNavigate();
   const [items, setItems] = useState<TrendVideo[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [hasLoadedYouTube, setHasLoadedYouTube] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleTrends, setGoogleTrends] = useState<GoogleTrendTopic[]>([]);
-  const [googleLoading, setGoogleLoading] = useState(true);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [hasLoadedGoogle, setHasLoadedGoogle] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleGeo, setGoogleGeo] = useState('US');
   const [googleCategory, setGoogleCategory] = useState('all');
@@ -59,8 +63,10 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       if (category && category !== 'all') params.set('category', category);
       const data = await apiFetch<{ trends: GoogleTrendTopic[] }>(`/trends/trending?${params.toString()}`);
       setGoogleTrends(data.trends || []);
+      setHasLoadedGoogle(true);
     } catch (err) {
       setGoogleError((err as Error).message);
+      setHasLoadedGoogle(true);
     } finally {
       setGoogleLoading(false);
     }
@@ -82,6 +88,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         interestOverTime: Array<{ date: string; value: number }>;
       }>(`/trends/search?${params.toString()}`);
       setKeywordResults(data);
+      setHasLoadedGoogle(true);
     } catch (err) {
       setGoogleError((err as Error).message);
     } finally {
@@ -102,17 +109,14 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         setError('Ranking is unavailable. Check that the updated Rewamp backend is running on port 4000.');
       }
       setVelocityNote(data.velocityNote || '');
+      setHasLoadedYouTube(true);
     } catch (err) {
       setError((err as Error).message);
+      setHasLoadedYouTube(true);
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    void loadTrends('', 'US');
-    if (!youtubeAutomation) void loadGoogleTrends('US', 'all');
-  }, [youtubeAutomation]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,6 +126,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <TrendingReelsPanel />
+      <TrendingFacebookVideosPanel />
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
           <TrendingUp className="h-6 w-6 text-indigo-600" />
@@ -147,7 +152,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           value={regionCode}
           onChange={(e) => {
             setRegionCode(e.target.value);
-            void loadTrends(query, e.target.value);
+            if (hasLoadedYouTube) void loadTrends(query, e.target.value);
           }}
           className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
         >
@@ -165,13 +170,18 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         </select>
         <button
           type="submit"
-          className="px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+          disabled={loading}
+          className="px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
         >
-          Search Trends
+          {loading ? 'Scouting...' : 'Search Trends'}
         </button>
       </form>
       {velocityNote && <p className="text-xs text-slate-500">{velocityNote}</p>}
-      {!loading && !error && items.length === 0 && <p role="status">No videos found. Try a broader topic or a longer date range.</p>}
+      {!loading && hasLoadedYouTube && !error && items.length === 0 && (
+        <p role="status" className="text-sm text-slate-500">
+          No videos found. Try a broader topic or a longer date range.
+        </p>
+      )}
 
       {error && (
         <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
@@ -180,10 +190,31 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="h-64 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
-          ))}
+        <div className="space-y-4">
+          <ScoutingLoader
+            active={loading}
+            accent="indigo"
+            title={query.trim() ? `Scouting YouTube trends for "${query.trim()}"` : `Scouting trending YouTube videos in ${regionCode}`}
+            stages={[
+              'Querying YouTube Data API v3...',
+              'Calculating view velocity & engagement ratios...',
+              'Ranking top video opportunities...',
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="h-64 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+            ))}
+          </div>
+        </div>
+      ) : !hasLoadedYouTube ? (
+        <div className="p-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-center space-y-2">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            Ready to discover YouTube trends
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Enter a topic/keyword above (or leave blank for popular videos in {regionCode}) and click <strong>Search Trends</strong>.
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -248,6 +279,14 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
               Filter Google Trends by country, topic category, or search any niche keyword for rising queries.
             </p>
           </div>
+          <button
+            type="button"
+            disabled={googleLoading}
+            onClick={() => void loadGoogleTrends(googleGeo, googleCategory)}
+            className="px-4 py-2 text-sm font-medium rounded-lg border border-orange-300 dark:border-orange-700 text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/30 disabled:opacity-50 self-start md:self-auto"
+          >
+            {googleLoading ? 'Scouting...' : 'Load Google Trends'}
+          </button>
         </div>
 
         <form onSubmit={handleGoogleKeywordSearch} className="flex flex-wrap gap-3">
@@ -271,7 +310,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
               const nextGeo = e.target.value;
               setGoogleGeo(nextGeo);
               setKeywordResults(null);
-              void loadGoogleTrends(nextGeo, googleCategory);
+              if (hasLoadedGoogle) void loadGoogleTrends(nextGeo, googleCategory);
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
           >
@@ -290,7 +329,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
               const nextCat = e.target.value;
               setGoogleCategory(nextCat);
               setKeywordResults(null);
-              void loadGoogleTrends(googleGeo, nextCat);
+              if (hasLoadedGoogle) void loadGoogleTrends(googleGeo, nextCat);
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
           >
@@ -306,9 +345,10 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
 
           <button
             type="submit"
-            className="px-4 py-2 text-sm font-medium rounded-lg bg-orange-600 hover:bg-orange-700 text-white"
+            disabled={googleLoading}
+            className="px-4 py-2 text-sm font-medium rounded-lg bg-orange-600 hover:bg-orange-700 text-white disabled:opacity-50"
           >
-            Search Topic
+            {googleLoading ? 'Scouting...' : 'Search Topic'}
           </button>
         </form>
 
@@ -368,7 +408,32 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         )}
 
         {googleLoading ? (
-          <div className="text-sm text-slate-500">Loading Google Trends...</div>
+          <div className="space-y-3">
+            <ScoutingLoader
+              active={googleLoading}
+              accent="orange"
+              title={`Scouting Google Trends (${googleGeo})`}
+              stages={[
+                'Connecting to Google Trends feed...',
+                'Gathering rising search queries & breakout topics...',
+                'Formatting trend breakdown cards...',
+              ]}
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-36 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+              ))}
+            </div>
+          </div>
+        ) : !hasLoadedGoogle ? (
+          <div className="p-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-center space-y-2">
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+              Google Trends ready
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Click <strong>Load Google Trends</strong> or enter a topic above and click <strong>Search Topic</strong>.
+            </p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {googleTrends.slice(0, 12).map((t, idx) => (

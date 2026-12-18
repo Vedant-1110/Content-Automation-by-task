@@ -106,6 +106,7 @@ export function Editor({
   onToggleTrainedPrompts,
   onSaveTrainedPrompt,
   onDeleteTrainedPrompt,
+  hideCustomPromptPanel = false,
 }: {
   arts: Art[];
   selected: number;
@@ -125,6 +126,7 @@ export function Editor({
   onToggleTrainedPrompts: (val: boolean) => void;
   onSaveTrainedPrompt: (name: string, prompt: string, keywords: string[]) => Promise<void>;
   onDeleteTrainedPrompt: (id: string) => Promise<void>;
+  hideCustomPromptPanel?: boolean;
 }) {
   const a = arts[selected];
   const activeRatio: AspectRatio = a?.ratio || ratio || '9:16';
@@ -317,6 +319,7 @@ export function Editor({
       </div>
 
       {/* Paste Custom Prompt & Train Search Engine */}
+      {!hideCustomPromptPanel && (
       <section>
         <div className="row">
           <h3>Custom Thumbnail Prompt &amp; Search Engine Training</h3>
@@ -408,6 +411,7 @@ export function Editor({
           </div>
         )}
       </section>
+      )}
 
       {!a ? (
         <section>
@@ -766,6 +770,16 @@ export function Editor({
                             'Georgia',
                             'Arial',
                             'Courier New',
+                            'Verdana',
+                            'Tahoma',
+                            'Trebuchet MS',
+                            'Times New Roman',
+                            'Palatino Linotype',
+                            'Garamond',
+                            'Comic Sans MS',
+                            'Lucida Console',
+                            'sans-serif',
+                            'serif',
                           ]),
                         ].map((f) => (
                           <option key={f} value={f}>

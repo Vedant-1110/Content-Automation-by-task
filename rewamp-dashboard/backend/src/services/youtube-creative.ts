@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
+import { geminiJson as gemini } from '../utils/gemini.js';
 import { z } from 'zod';
 
 const styles = [
@@ -12,29 +13,6 @@ const styles = [
   'Cinematic film still, evocative environment, foreground depth, amber rim light against cool shadows, focus on a moment of discovery. Keep key detail at center horizontally and 40 percent from top with dark out of focus lower third',
   'Playful contemporary editorial photograph, unexpected visual metaphor, brand color props, directional sunlight, pale seamless background, crisp cast shadows. Center the entire hero in the middle 65 percent of the square frame',
 ];
-async function gemini(prompt: string) {
-  if (!process.env.GEMINI_API_KEY) throw Error('Gemini is not configured');
-  const r = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
-      },
-      signal: AbortSignal.timeout(60000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    },
-  );
-  if (!r.ok)
-    throw Error(
-      'Gemini unavailable (' + r.status + '). Check model access and quota.',
-    );
-  return JSON.parse((await r.json()).candidates[0].content.parts.at(-1).text);
-}
 export async function background(prompt: string) {
   const dir = await mkdtemp(join(tmpdir(), 'yt-'));
   try {
@@ -148,10 +126,10 @@ export async function creative(
             .slice(0, 6)
             .join(' ');
         const prompt =
-          styles[i] +
+          (concepts?.[k].prompt || `Clear, topic-accurate visual scene representing ${topic}`) +
           '. ' +
-          (concepts?.[k].prompt || topic) +
-          '. One unmistakable subject readable at small size. No text, letters, signage, logos, public figures, watermarks, borders or split screens.';
+          styles[i] +
+          '. One unmistakable subject directly related to the topic, readable at small size. Strictly no text, no words, no letters, no signage, no logos, no watermarks.';
         const image = await background(prompt).catch(() => '');
         return {
           i,

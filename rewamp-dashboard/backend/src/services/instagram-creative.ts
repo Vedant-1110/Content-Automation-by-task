@@ -6,36 +6,13 @@ import { join } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
 import { z } from 'zod';
+import { geminiJson as gemini } from '../utils/gemini.js';
 
 const styles = [
   'Bold punchy vertical social media cover photograph, extreme closeup, tactile detail, action frozen at peak tension, saturated complementary colors against deep ink shadows, crisply lit silhouette. Center the complete hero in the middle 60 percent of the frame',
   'Cinematic film still for Instagram Reel cover, evocative environment, foreground depth, amber rim light against cool shadows, focus on a moment of discovery. Keep key detail centered horizontally and 40 percent from top with dark out of focus lower third',
   'Playful contemporary editorial studio photograph, unexpected visual metaphor, brand color props, directional sunlight, pale seamless background, crisp cast shadows. Center the entire hero in the middle 60 percent of the frame',
 ];
-
-async function gemini(prompt: string) {
-  if (!process.env.GEMINI_API_KEY) throw Error('Gemini is not configured');
-  const r = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
-      },
-      signal: AbortSignal.timeout(60000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    },
-  );
-  if (!r.ok)
-    throw Error(
-      'Gemini unavailable (' + r.status + '). Check model access and quota.',
-    );
-  return JSON.parse((await r.json()).candidates[0].content.parts.at(-1).text);
-}
 
 export async function background(prompt: string) {
   const dir = await mkdtemp(join(tmpdir(), 'ig-'));

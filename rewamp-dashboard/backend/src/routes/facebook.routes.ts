@@ -17,6 +17,7 @@ import {
   syncFacebookAccount,
 } from '../services/facebook.service.js';
 import { uploadVideoToCloudinary } from '../services/instagram.service.js';
+import { fetchFacebookTrendsViaApify } from '../services/facebook-trends.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -63,6 +64,36 @@ router.get('/workspace', async (req: AuthRequest, res: Response): Promise<void> 
   }
 });
 
+router.get('/trends', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const query = String(req.query.q || req.query.niche || 'finance');
+    const mode = req.query.mode === 'recent' ? 'recent' : 'top';
+    const format = req.query.format === 'all' ? 'all' : 'videos';
+    const result = await fetchFacebookTrendsViaApify({ query, mode, format });
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: (err as Error).message || 'Facebook trending videos provider failed',
+    });
+  }
+});
+
+router.get('/trending-videos', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const niche = String(req.query.niche || req.query.q || 'finance');
+    const mode = req.query.mode === 'recent' ? 'recent' : 'top';
+    const format = req.query.format === 'all' ? 'all' : 'videos';
+    const result = await fetchFacebookTrendsViaApify({ query: niche, mode, format });
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: (err as Error).message || 'Facebook trending videos provider failed',
+    });
+  }
+});
+
 router.post('/generate-script', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const parsed = z
@@ -73,6 +104,22 @@ router.post('/generate-script', async (req: AuthRequest, res: Response): Promise
         objective: z.string().optional(),
         cta: z.string().optional(),
         instructions: z.string().optional(),
+        refs: z
+          .array(
+            z.object({
+              title: z.string(),
+              caption: z.string().optional(),
+              ownerUsername: z.string().optional(),
+              permalink: z.string().optional(),
+              viewCount: z.number().optional(),
+              likeCount: z.number().optional(),
+              commentCount: z.number().optional(),
+              shareCount: z.number().optional(),
+              trendScore: z.number().optional(),
+            }),
+          )
+          .max(3)
+          .optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {

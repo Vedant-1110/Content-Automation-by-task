@@ -290,6 +290,132 @@ router.get('/me', requireAuth, (req: AuthRequest, res: Response): void => {
   res.json({ user: req.user });
 });
 
+router.get('/profile', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const workspaceId = req.user!.workspaceId;
+
+    const [user, workspace, pref, topics, brandKit, nicheBrief, accounts] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          isActive: true,
+          googleSubject: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { id: true, name: true, createdAt: true, updatedAt: true },
+      }),
+      prisma.onboardingPreference.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } },
+      }),
+      prisma.onboardingTopic.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } },
+      }),
+      prisma.brandKit.findUnique({ where: { workspaceId } }),
+      prisma.nicheBrief.findFirst({
+        where: { workspaceId, isCurrent: true },
+        include: { pillars: true },
+        orderBy: { version: 'desc' },
+      }),
+      prisma.socialAccount.findMany({
+        where: { workspaceId },
+        select: {
+          id: true,
+          platform: true,
+          connectionType: true,
+          name: true,
+          handle: true,
+          avatarUrl: true,
+          status: true,
+          followerCount: true,
+          lastSyncedAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        isActive: user.isActive,
+        hasGoogleLogin: Boolean(user.googleSubject),
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+      workspace,
+      preferences: pref?.data ?? null,
+      topics: topics?.data ?? null,
+      brandKit,
+      nicheBrief,
+      accounts,
+    });
+  } catch (err) {
+    console.error('Get profile error:', err);
+    res.status(500).json({ error: 'Failed to load profile' });
+  }
+});
+
+router.patch('/profile', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = z.object({
+      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
+      workspaceName: z.string().trim().min(2, 'Workspace name must be at least 2 characters').max(100).optional(),
+    }).safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile update' });
+      return;
+    }
+
+    const userId = req.user!.id;
+    const workspaceId = req.user!.workspaceId;
+
+    const [user, workspace] = await Promise.all([
+      parsed.data.name
+        ? prisma.user.update({
+            where: { id: userId },
+            data: { name: parsed.data.name },
+            select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+          })
+        : prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+          }),
+      parsed.data.workspaceName
+        ? prisma.workspace.update({
+            where: { id: workspaceId },
+            data: { name: parsed.data.workspaceName },
+            select: { id: true, name: true, createdAt: true, updatedAt: true },
+          })
+        : prisma.workspace.findUnique({
+            where: { id: workspaceId },
+            select: { id: true, name: true, createdAt: true, updatedAt: true },
+          }),
+    ]);
+
+    res.json({ user, workspace });
+  } catch (err) {
+    console.error('Update profile error:', err);
+    res.status(500).json({ error: 'Failed to update profile' });
+  }
+});
+
 const resetOtpStore = new Map<string, { code: string; expiresAt: number }>();
 
 router.post('/forgot-password', async (req, res: Response): Promise<void> => {

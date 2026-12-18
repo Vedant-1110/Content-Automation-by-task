@@ -8,6 +8,11 @@ import { publishFacebookVideo } from './facebook.service.js';
 
 const IG_GRAPH_VERSION = 'v21.0';
 const IG_GRAPH_BASE = `https://graph.facebook.com/${IG_GRAPH_VERSION}`;
+const IG_DIRECT_GRAPH_BASE = `https://graph.instagram.com/${IG_GRAPH_VERSION}`;
+
+export function getInstagramGraphBase(accessToken?: string): string {
+  return accessToken?.trim().startsWith('IG') ? IG_DIRECT_GRAPH_BASE : IG_GRAPH_BASE;
+}
 
 interface InstagramProfile {
   id: string;
@@ -43,10 +48,11 @@ async function instagramFetch<T>(
   accessToken: string,
   init: RequestInit = {}
 ): Promise<T> {
+  const graphBase = getInstagramGraphBase(accessToken);
   const url = pathOrUrl.startsWith('http')
     ? new URL(pathOrUrl)
     : new URL(
-        `${IG_GRAPH_BASE}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`
+        `${graphBase}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`
       );
 
   url.searchParams.set('access_token', accessToken);
@@ -257,14 +263,16 @@ async function waitForContainerReady(
   accessToken: string
 ): Promise<void> {
   const maxAttempts = 20;
+  const graphBase = getInstagramGraphBase(accessToken);
 
   for (let i = 0; i < maxAttempts; i++) {
     const statusRes = await fetch(
-      `https://graph.facebook.com/v21.0/${creationId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`
+      `${graphBase}/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
     );
 
     const statusJson = (await statusRes.json()) as {
       status_code?: string;
+      status?: string;
       error?: { message?: string };
     };
 
@@ -279,8 +287,12 @@ async function waitForContainerReady(
       return;
     }
 
-    if (statusJson.status_code === 'ERROR') {
-      throw new Error('Instagram failed to process the video container');
+    if (statusJson.status_code === 'ERROR' || statusJson.status_code === 'EXPIRED') {
+      throw new Error(
+        statusJson.status
+          ? `Instagram failed to process the video container: ${statusJson.status}`
+          : 'Instagram failed to process the video container'
+      );
     }
 
     await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -323,9 +335,11 @@ export async function publishInstagramReel(params: {
     publicCoverUrl = await uploadImageToCloudinary(params.coverDataUri);
   }
 
+  const graphBase = getInstagramGraphBase(accessToken);
+
   // Step 1: Create IG Reel media container
   const createUrl = new URL(
-    `https://graph.facebook.com/v21.0/${accountId}/media`
+    `${graphBase}/${accountId}/media`
   );
 
   createUrl.searchParams.set('media_type', 'REELS');
@@ -362,7 +376,7 @@ export async function publishInstagramReel(params: {
 
   // Step 3: Publish Reel
   const publishUrl = new URL(
-    `https://graph.facebook.com/v21.0/${accountId}/media_publish`
+    `${graphBase}/${accountId}/media_publish`
   );
 
   publishUrl.searchParams.set('creation_id', createJson.id);

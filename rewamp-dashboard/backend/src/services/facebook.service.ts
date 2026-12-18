@@ -508,9 +508,13 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
   }
 }
 
-async function getFacebookAccessToken(socialAccountId: string): Promise<{
+async function getFacebookAccessToken(
+  socialAccountId: string,
+  options?: { requirePageForPublishing?: boolean }
+): Promise<{
   accessToken: string;
   externalId: string;
+  accountName: string;
 }> {
   const account = await prisma.socialAccount.findUnique({
     where: { id: socialAccountId },
@@ -518,6 +522,17 @@ async function getFacebookAccessToken(socialAccountId: string): Promise<{
 
   if (!account || account.platform !== 'FACEBOOK') {
     throw new Error('Facebook account not found.');
+  }
+
+  const meta = (account.metadata as { accountKind?: string; tokenKind?: string } | null) || null;
+  if (
+    options?.requirePageForPublishing &&
+    meta?.accountKind === 'user' &&
+    meta?.tokenKind !== 'page'
+  ) {
+    throw new Error(
+      `"${account.name}" is connected as a personal Facebook profile. Meta API only allows publishing posts and videos to a Facebook Page. Reconnect Facebook in Connected Accounts and select a Facebook Page.`
+    );
   }
 
   const accessToken = account.accessTokenEncrypted
@@ -528,14 +543,16 @@ async function getFacebookAccessToken(socialAccountId: string): Promise<{
     throw new Error('Facebook access token is missing. Please reconnect your Facebook account.');
   }
 
-  return { accessToken, externalId: account.externalId };
+  return { accessToken, externalId: account.externalId, accountName: account.name };
 }
 
 export async function publishFacebookPost(
   socialAccountId: string,
   message: string
 ): Promise<{ id: string }> {
-  const { accessToken, externalId } = await getFacebookAccessToken(socialAccountId);
+  const { accessToken, externalId } = await getFacebookAccessToken(socialAccountId, {
+    requirePageForPublishing: true,
+  });
   const res = await fbFetch<{ id?: string }>(`/${externalId}/feed`, accessToken, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -551,7 +568,9 @@ export async function publishFacebookVideo(params: {
   description?: string;
   scheduledPublishTime?: number;
 }): Promise<{ id: string; url: string; scheduled: boolean }> {
-  const { accessToken, externalId } = await getFacebookAccessToken(params.socialAccountId);
+  const { accessToken, externalId } = await getFacebookAccessToken(params.socialAccountId, {
+    requirePageForPublishing: true,
+  });
   const payload: Record<string, unknown> = {
     file_url: params.videoUrl,
   };
@@ -562,6 +581,13 @@ export async function publishFacebookVideo(params: {
     payload.title = params.title.trim();
   }
   if (params.scheduledPublishTime) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (params.scheduledPublishTime < nowSec + 600) {
+      throw new Error('Facebook scheduled videos must be set at least 10 minutes in the future.');
+    }
+    if (params.scheduledPublishTime > nowSec + 30 * 86400) {
+      throw new Error('Facebook scheduled videos must be within 30 days.');
+    }
     payload.published = false;
     payload.scheduled_publish_time = params.scheduledPublishTime;
   }

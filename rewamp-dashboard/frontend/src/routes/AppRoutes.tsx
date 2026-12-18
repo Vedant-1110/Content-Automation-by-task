@@ -7,17 +7,17 @@ import { ConnectedAccountsPage } from '../features/accounts/ConnectedAccountsPag
 import { SmartInboxPage } from '../features/inbox/SmartInboxPage';
 import { YoutubeWorkspace } from '../features/youtube/Workspace';
 import { InstagramWorkspace } from '../features/instagram/Workspace';
-import { FacebookWorkspace } from '../features/facebook/Workspace';
+import { AutomationCenter } from '../features/automation/AutomationCenter';
 import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
 import { ContentStudioPage } from '../features/studio/ContentStudioPage';
 import { InstagramReelUploadPage } from '../features/videos/InstagramReelUploadPage';
-import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { AccountSettingsPage } from '../features/settings/AccountSettingsPage';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import { StrategyCenterPage } from '../features/strategy/StrategyCenterPage';
 
 function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
   const { session } = useDashboard();
@@ -39,17 +39,6 @@ function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; al
   }
 
   return <>{children}</>;
-}
-
-function PlannedModule({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="p-6 max-w-4xl mx-auto">
-      <div className="p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-white mb-2">{title}</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
-      </div>
-    </div>
-  );
 }
 
 export function AppRoutes() {
@@ -144,23 +133,20 @@ export function AppRoutes() {
                 <Route path="accounts" element={<ConnectedAccountsPage />} />
                 <Route path="inbox" element={<SmartInboxPage />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
-                <Route path="youtube" element={<YoutubeWorkspace />} />
+                <Route path="automation" element={<AutomationCenter />} />
+                <Route path="youtube" element={<Navigate to="/dashboard/automation?platform=youtube" replace />} />
+                <Route path="youtube/history" element={<YoutubeWorkspace />} />
+                <Route path="youtube/history/:contentId" element={<YoutubeWorkspace />} />
+                <Route path="youtube/drafts" element={<YoutubeWorkspace />} />
                 <Route path="onboarding" element={<OnboardingPage />} />
                 <Route path="niche-brief" element={<NicheBriefPage />} />
+                <Route path="strategy" element={<StrategyCenterPage />} />
                 <Route path="studio" element={<ContentStudioPage />} />
                 <Route path="instagram" element={<InstagramWorkspace />} />
-                <Route path="facebook" element={<FacebookWorkspace />} />
+                <Route path="facebook" element={<Navigate to="/dashboard/automation?platform=facebook" replace />} />
                 <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
-                <Route
-                  path="calendar"
-                  element={
-                    <PlannedModule
-                      title="Publishing Calendar"
-                      description="Schedule and queue posts across connected social accounts (Stage 3)."
-                    />
-                  }
-                />
-                <Route path="analytics" element={<AnalyticsPage />} />
+                <Route path="calendar" element={<StrategyCenterPage defaultTab="calendar" />} />
+                <Route path="analytics" element={<StrategyCenterPage defaultTab="profile" />} />
                 <Route
                   path="settings"
                   element={<AccountSettingsPage />}
