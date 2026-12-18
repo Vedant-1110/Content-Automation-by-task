@@ -19,6 +19,7 @@ import instagramRoutes from './routes/instagram.routes.js';
 import youtubeRoutes from './routes/youtube.routes.js';
 import facebookRoutes from './routes/facebook.routes.js';
 import strategyRoutes from './routes/strategy.routes.js';
+import calendarRoutes from './routes/calendar.routes.js';
 import automationRoutes from './routes/automation-workspace.js';
 import { startInstagramReelScheduler } from './services/instagram.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
@@ -73,6 +74,7 @@ app.use('/api/instagram', instagramRoutes);
 app.use('/api/youtube', youtubeRoutes);
 app.use('/api/facebook', facebookRoutes);
 app.use('/api/strategy', strategyRoutes);
+app.use('/api/calendar', calendarRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/media', express.static(getMediaRootDir()));
 

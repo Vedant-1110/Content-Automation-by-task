@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, Check, Lightbulb, Plus, Search, Target, Users, WandSparkles } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { ProfileAnalysis } from './ProfileAnalysis';
+import { ProductionCalendar } from './ProductionCalendar';
 
 type Goal = { id: string; name: string; target: number; unit: string; deadline: string; current: number };
 type Collaborator = { id: string; name: string; handle: string; platform: string; status: string; notes: string };
@@ -13,7 +15,7 @@ const emptyCollab = (): Collaborator => ({ id: id(), name: '', handle: '', platf
 const emptyTask = (): Task => ({ id: id(), title: '', stage: 'shoot', dueAt: '', assignee: '', status: 'todo', backupPlan: '' });
 
 export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: 'research' | 'profile' | 'goals' | 'calendar' | 'collab' | 'enhance' }) {
-  const [tab, setTab] = useState<'research' | 'profile' | 'goals' | 'calendar' | 'collab' | 'enhance'>(defaultTab);
+  const [tab, setTab] = useState<string>(defaultTab);
   const [creators, setCreators] = useState<Creator[]>([]);
   const [strategy, setStrategy] = useState<{ goals?: Goal[]; collaborators?: Collaborator[]; productionTasks?: Task[] }>({});
   const [goal, setGoal] = useState(emptyGoal());
@@ -52,6 +54,11 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
     setStrategy(updated); setNotice(message);
   };
   const filtered = creators.filter((creator) => !query || `${creator.channelTitle} ${creator.title}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.trendScore - a.trendScore).slice(0, 15);
+
+  const isProfileTab = (value: string) => value === 'profile';
+  const isCalendarTab = (value: string) => value === 'calendar';
+  if (isProfileTab(tab)) return <div className="p-6 max-w-7xl mx-auto space-y-6"><header><h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2"><Lightbulb className="h-6 w-6 text-indigo-600" />Creator Strategy Center</h1><p className="text-sm text-slate-500 dark:text-slate-400">Measure real performance from your connected accounts.</p></header><ProfileAnalysis /></div>;
+  if (isCalendarTab(tab)) return <div className="p-6 max-w-7xl mx-auto space-y-6"><header><h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2"><Lightbulb className="h-6 w-6 text-indigo-600" />Creator Strategy Center</h1><p className="text-sm text-slate-500 dark:text-slate-400">Plan production and review scheduled publishing activity.</p></header><ProductionCalendar /></div>;
 
   return <div className="p-6 max-w-7xl mx-auto space-y-6">
     <header><h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2"><Lightbulb className="h-6 w-6 text-indigo-600" />Creator Strategy Center</h1><p className="text-sm text-slate-500 dark:text-slate-400">Research creators, define measurable goals, improve content, plan production, and manage collaborations.</p></header>

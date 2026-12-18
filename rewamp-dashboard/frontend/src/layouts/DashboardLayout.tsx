@@ -9,7 +9,6 @@ import {
   Sparkles,
   Video,
   Calendar,
-  BarChart3,
   MessageSquare,
   Settings,
   LogOut,
@@ -45,7 +44,6 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/facebook', label: 'Facebook Automation', icon: Globe },
   { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },
-  { to: '/dashboard/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 

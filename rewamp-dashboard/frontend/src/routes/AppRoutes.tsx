@@ -14,7 +14,6 @@ import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { NicheBriefPage } from '../features/niche-brief/NicheBriefPage';
 import { ContentStudioPage } from '../features/studio/ContentStudioPage';
 import { InstagramReelUploadPage } from '../features/videos/InstagramReelUploadPage';
-import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { AccountSettingsPage } from '../features/settings/AccountSettingsPage';
@@ -150,7 +149,7 @@ export function AppRoutes() {
                 <Route path="facebook" element={<FacebookWorkspace />} />
                 <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
                 <Route path="calendar" element={<StrategyCenterPage defaultTab="calendar" />} />
-                <Route path="analytics" element={<AnalyticsPage />} />
+                <Route path="analytics" element={<StrategyCenterPage defaultTab="profile" />} />
                 <Route
                   path="settings"
                   element={<AccountSettingsPage />}
