@@ -57,6 +57,18 @@ const scriptResponseSchema = z.object({
   thumbnailHeadline: z.string(),
 });
 
+export interface FacebookReferenceVideo {
+  title: string;
+  caption?: string;
+  ownerUsername?: string;
+  permalink?: string;
+  viewCount?: number;
+  likeCount?: number;
+  commentCount?: number;
+  shareCount?: number;
+  trendScore?: number;
+}
+
 export async function generateFacebookScript(input: {
   topic: string;
   audience?: string;
@@ -64,10 +76,12 @@ export async function generateFacebookScript(input: {
   objective?: string;
   cta?: string;
   instructions?: string;
+  refs?: FacebookReferenceVideo[];
 }) {
   const prompt = `You are an expert Facebook Page content strategist and short-video scriptwriter.
-Create a Facebook post & video script package for the following brief.
-Brief JSON: ${JSON.stringify(input).slice(0, 12000)}
+Create an original Facebook post & video script package for the following brief.
+If "refs" (1-3 top-performing Facebook reference videos) are provided, synthesize their winning hook style, pacing, and audience triggers without copying them verbatim or inventing false claims.
+Brief JSON: ${JSON.stringify(input).slice(0, 24000)}
 
 Return JSON with exactly these keys:
 - "hook": Attention-grabbing opening line (1-2 sentences)
