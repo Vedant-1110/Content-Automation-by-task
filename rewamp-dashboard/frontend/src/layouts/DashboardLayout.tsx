@@ -20,7 +20,6 @@ import {
   Layers,
   Globe,
   Target,
-  Bot,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
 import { apiFetch } from '../lib/api';
@@ -40,7 +39,6 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/automation', label: 'Automation Center', icon: Video },
   { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
   { to: '/dashboard/strategy', label: 'Strategy Center', icon: Target },
-  { to: '/dashboard/dm-automation', label: 'DM Automation', icon: Bot },
   { to: '/dashboard/studio', label: 'Content Studio', icon: Sparkles },
   { to: '/dashboard/facebook', label: 'Facebook Automation', icon: Globe },
   { to: '/dashboard/calendar', label: 'Publishing', icon: Calendar },

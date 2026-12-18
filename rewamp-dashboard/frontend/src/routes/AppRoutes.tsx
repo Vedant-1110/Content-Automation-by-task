@@ -19,7 +19,6 @@ import Overview from '../features/overview/Overview';
 import { AccountSettingsPage } from '../features/settings/AccountSettingsPage';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { StrategyCenterPage } from '../features/strategy/StrategyCenterPage';
-import { DmAutomationPage } from '../features/inbox/DmAutomationPage';
 
 function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
   const { session } = useDashboard();
@@ -134,7 +133,6 @@ export function AppRoutes() {
                 <Route index element={<Overview />} />
                 <Route path="accounts" element={<ConnectedAccountsPage />} />
                 <Route path="inbox" element={<SmartInboxPage />} />
-                <Route path="dm-automation" element={<DmAutomationPage />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
                 <Route path="automation" element={<AutomationCenter />} />
                 <Route path="youtube" element={<Navigate to="/dashboard/automation?platform=youtube" replace />} />
