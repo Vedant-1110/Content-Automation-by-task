@@ -22,6 +22,8 @@ export type ReelRef = {
   caption: string;
   ownerUsername?: string;
   thumbnailUrl: string;
+  videoUrl?: string;
+  topComments?: string[];
   permalink: string;
   mediaType: string;
   publishedAt: string;

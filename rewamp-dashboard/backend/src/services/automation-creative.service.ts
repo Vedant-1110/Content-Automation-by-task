@@ -8,6 +8,15 @@ import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { geminiJson } from '../utils/gemini.js';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
+import {
+  analyzeSelectedReferences,
+  buildReferenceGroundingInstruction,
+} from './reference-analyzer.service.js';
+import {
+  detectNicheFromText,
+  generateNicheThumbnailPlan,
+  THUMBNAIL_NICHE_BLUEPRINTS,
+} from './thumbnail-blueprints.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,20 +31,33 @@ const ASPECT_DIMENSIONS: Record<'16:9' | '9:16' | '1:1', { w: number; h: number 
   '1:1': { w: 1080, h: 1080 },
 };
 
+const FLUX_GENERATION_DIMENSIONS: Record<'16:9' | '9:16' | '1:1', { w: number; h: number }> = {
+  '16:9': { w: 1280, h: 720 },
+  '9:16': { w: 768, h: 1344 },
+  '1:1': { w: 1024, h: 1024 },
+};
+
+function trimWords(text: string, maxWords: number): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  return words.length <= maxWords ? words.join(' ') : words.slice(0, maxWords).join(' ');
+}
+
 async function loadCreatorContext(scope: Scope) {
   const [brand, pref, topics, nicheBrief] = await Promise.all([
-    prisma.brandKit.findUnique({ where: { workspaceId: scope.workspaceId } }),
-    prisma.onboardingPreference.findUnique({
-      where: { workspaceId_userId: scope },
-    }),
-    prisma.onboardingTopic.findUnique({
-      where: { workspaceId_userId: scope },
-    }),
-    prisma.nicheBrief.findFirst({
-      where: { workspaceId: scope.workspaceId, isCurrent: true },
-      include: { pillars: true },
-      orderBy: { version: 'desc' },
-    }),
+    prisma.brandKit.findUnique({ where: { workspaceId: scope.workspaceId } }).catch(() => null),
+    prisma.onboardingPreference
+      .findUnique({ where: { workspaceId_userId: scope } })
+      .catch(() => null),
+    prisma.onboardingTopic
+      .findUnique({ where: { workspaceId_userId: scope } })
+      .catch(() => null),
+    prisma.nicheBrief
+      .findFirst({
+        where: { workspaceId: scope.workspaceId, isCurrent: true },
+        include: { pillars: true },
+        orderBy: { version: 'desc' },
+      })
+      .catch(() => null),
   ]);
 
   return {
@@ -80,14 +102,26 @@ async function processBufferToDataUrl(
 
 async function generateFluxImage(
   prompt: string,
-  aspectRatio: '16:9' | '9:16' | '1:1'
+  aspectRatio: '16:9' | '9:16' | '1:1',
+  referenceImageBuffer?: Buffer,
+  extraReferenceBuffers?: Buffer[],
+  preferSchnell = false
 ): Promise<string> {
   const dim = ASPECT_DIMENSIONS[aspectRatio];
+  const fluxDim = FLUX_GENERATION_DIMENSIONS[aspectRatio];
   const dir = await mkdtemp(join(tmpdir(), 'auto-flux-'));
   try {
     const outPath = join(dir, 'source');
     const destPath = join(dir, 'frame.jpg');
-    await generateImageWithCloudflareFlux({ prompt, outPath });
+    await generateImageWithCloudflareFlux({
+      prompt,
+      outPath,
+      width: fluxDim.w,
+      height: fluxDim.h,
+      referenceImageBuffer,
+      extraReferenceBuffers,
+      preferSchnell,
+    });
     await execFileAsync(
       ffmpeg!,
       [
@@ -121,16 +155,40 @@ async function generateGeminiImageWithRef(params: {
   prompt: string;
   aspectRatio: '16:9' | '9:16' | '1:1';
   referenceImage?: { mimeType: string; data: string } | null;
+  creatorThumbs?: Array<{ mimeType: string; data: string }>;
+  thumbMode?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default';
 }): Promise<string | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey || /^(fixture|mock|test)/i.test(apiKey)) return null;
 
   const models = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image'];
-  const instruction = params.referenceImage
-    ? `Using the attached reference image as visual inspiration/subject guidance, create a high-contrast, scroll-stopping ${params.aspectRatio} social media thumbnail image matching this prompt: ${params.prompt}. Keep clean negative space for overlay headline text. Do not render random garbled text.`
-    : `Create a high-contrast, studio-lit ${params.aspectRatio} social media thumbnail background image for: ${params.prompt}. No text, letters, or watermarks inside the image.`;
+  const safeAreaRule =
+    params.aspectRatio === '9:16'
+      ? 'Keep the entire hero subject and focal details centered within the middle 55% vertical 4:5/1:1 grid safe box with at least 12% clean margin from left, right, top, and bottom borders so Instagram profile grid and YouTube Shorts overlays never clip any edge.'
+      : 'Keep the hero subject cleanly framed inside the frame with at least 10% safe padding from all borders.';
+
+  const hasCreatorThumbs = Boolean(params.creatorThumbs?.length);
+  let instruction: string;
+  if (hasCreatorThumbs && params.referenceImage) {
+    instruction =
+      params.thumbMode === 'merge_refs'
+        ? `Recreate a single clean ${params.aspectRatio} thumbnail blending the strongest visual hooks, color lighting, and framing from the attached creator reference thumbnail(s), replacing the person/face seamlessly with the person in the final attached user face photo, and adapting props/scene to: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks.`
+        : `Use the attached creator reference thumbnail's exact composition, camera framing, lighting mood, and color palette, keep that layout cohesive, swap/replace any featured person with the exact face & appearance from the user photo attached last, and update only the topic/props to match: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks.`;
+  } else if (hasCreatorThumbs) {
+    instruction =
+      params.thumbMode === 'merge_refs'
+        ? `Combine the strongest framing, lighting contrast, and visual hook from the attached ${params.creatorThumbs!.length} creator reference thumbnails into ONE clean ${params.aspectRatio} composition matching: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks.`
+        : `Recreate the attached creator reference thumbnail's composition, framing, dramatic lighting, and color mood in ${params.aspectRatio}, updating ONLY the topic props/subject details to match: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks.`;
+  } else if (params.referenceImage) {
+    instruction = `Using the attached user/reference photo, create a high-contrast, scroll-stopping ${params.aspectRatio} creator cover photograph matching: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks inside the image.`;
+  } else {
+    instruction = `Create a high-contrast, dramatic, studio-lit ${params.aspectRatio} creator cover photograph: ${params.prompt}. ${safeAreaRule} Strictly no text, letters, numbers, or watermarks inside the image.`;
+  }
 
   const parts: Array<Record<string, unknown>> = [];
+  for (const t of params.creatorThumbs || []) {
+    parts.push({ inlineData: { mimeType: t.mimeType, data: t.data } });
+  }
   if (params.referenceImage) {
     parts.push({
       inlineData: {
@@ -142,36 +200,45 @@ async function generateGeminiImageWithRef(params: {
   parts.push({ text: instruction });
 
   for (const model of models) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          signal: AbortSignal.timeout(45000),
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: { responseModalities: ['IMAGE'] },
-          }),
+    for (const withImageConfig of [true, false]) {
+      try {
+        const generationConfig: Record<string, unknown> = {
+          responseModalities: ['IMAGE'],
+          ...(withImageConfig ? { imageConfig: { aspectRatio: params.aspectRatio } } : {}),
+        };
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            signal: AbortSignal.timeout(45000),
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig,
+            }),
+          }
+        );
+        if (!res.ok) {
+          if (res.status === 400 && withImageConfig) continue;
+          break;
         }
-      );
-      if (!res.ok) continue;
-      const payload = (await res.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
-          };
-        }>;
-      };
-      const imagePart = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-      if (!imagePart?.data) continue;
-      const rawBuf = Buffer.from(imagePart.data, 'base64');
-      return await processBufferToDataUrl(rawBuf, params.aspectRatio);
-    } catch {
-      // try next Gemini image model
+        const payload = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+            };
+          }>;
+        };
+        const imagePart = payload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+        if (!imagePart?.data) break;
+        const rawBuf = Buffer.from(imagePart.data, 'base64');
+        return await processBufferToDataUrl(rawBuf, params.aspectRatio);
+      } catch {
+        break;
+      }
     }
   }
   return null;
@@ -235,13 +302,22 @@ export async function generateAutomationScripts(
   },
   loadContext = loadCreatorContext
 ) {
-  const ctx = await loadContext(scope);
+  const [ctx, referenceBreakdowns] = await Promise.all([
+    loadContext(scope),
+    analyzeSelectedReferences(input.brief).catch(() => []),
+  ]);
+  const refInstruction = buildReferenceGroundingInstruction(referenceBreakdowns);
+  const useNicheBrief = referenceBreakdowns.length === 0 || Boolean(input.brief.selectedPillar);
+  const cleanBrief = useNicheBrief
+    ? input.brief
+    : (({ nicheBrief: _omit, ...rest }) => rest)(input.brief);
   const mergedContext = JSON.stringify({
-    ...input.brief,
+    ...cleanBrief,
+    ...(referenceBreakdowns.length ? { referenceBreakdowns } : {}),
     creatorProfile: {
       brand: ctx.brand,
       preferences: ctx.preferences,
-      nicheBrief: input.brief.nicheBrief || ctx.nicheBrief,
+      ...(useNicheBrief ? { nicheBrief: input.brief.nicheBrief || ctx.nicheBrief } : {}),
     },
   }).slice(0, 55000);
 
@@ -252,7 +328,7 @@ export async function generateAutomationScripts(
       .object({ script: z.string().min(1) })
       .parse(
         await geminiJson(
-          `${input.action} ONE unified, high-retention spoken Final Script works seamlessly across YouTube, Instagram Reels, and Facebook Video. Ground it in the brief, active Niche Brief (category, positioningStatement, persona, painPoint, and selectedPillar), brand voice, language, duration, CTA, and any reference items without copying references verbatim. Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
+          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
             ' Context JSON: ' +
             mergedContext
         )
@@ -279,7 +355,7 @@ export async function generateAutomationScripts(
       .object({ script: z.string().min(1) })
       .parse(
         await geminiJson(
-          `${input.action} an original spoken final script specifically tailored for ${platformLabel}, grounded in the brief, active Niche Brief (category, positioning, audience persona, pain point, and selected pillar), and any reference items. Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
+          `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${refInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
             ' Context JSON: ' +
             mergedContext
         )
@@ -300,7 +376,7 @@ export async function generateAutomationScripts(
 
   const result = multiSchema.parse(
     await geminiJson(
-      `${input.action} an original content script package from ONE unified brief into THREE platform-tailored final scripts (plus a unified master script). Ground every script in the brief, Niche Brief (category, positioningStatement, persona, painPoint, and selectedPillar), brand voice, language, and any selected references without copying references verbatim.
+      `${input.action} an original content script package from ONE unified brief into THREE platform-tailored final scripts (plus a unified master script).${refInstruction}
 Return JSON with exactly these 4 string fields:
 - "script": Unified master spoken script with labeled timestamped sections ([00:00] Hook, Intro, Core Points, Visual Directions, CTA).
 - "youtubeScript": Final YouTube script optimized for YouTube retention, clear chapter flow, visual b-roll cues, and subscribe CTA.
@@ -361,60 +437,166 @@ Context JSON: ` + contextStr
 }
 
 const THUMB_STYLES = [
-  'Bold punchy high-contrast advertising photograph, extreme closeup, tactile detail, dramatic rim lighting, saturated complementary colors against deep dark shadows, clear negative space for headline text',
-  'Cinematic film still, evocative studio environment, foreground depth, warm amber rim light against cool deep shadows, dramatic focal subject',
-  'Contemporary editorial studio photograph, striking visual metaphor, crisp directional lighting, clean minimal background with generous negative space',
+  'Bold high-contrast closeup photo, dramatic studio rim lighting, vivid focal subject, dark upper negative space',
+  'Warm cinematic film still, expressive emotion, shallow depth of field, moody background gradient',
+  'Clean editorial studio photo, crisp directional lighting, minimalist uncluttered backdrop',
 ];
+
+async function fetchCreatorThumbnailImages(
+  urls?: string[]
+): Promise<Array<{ mimeType: string; data: string; buffer: Buffer }>> {
+  const clean = (urls || [])
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u))
+    .slice(0, 3);
+  if (!clean.length) return [];
+
+  const results = await Promise.all(
+    clean.map(async (u) => {
+      try {
+        const res = await fetch(u, { signal: AbortSignal.timeout(5000) });
+        if (!res.ok) return null;
+        const mimeType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+        if (!mimeType.startsWith('image/')) return null;
+        const buffer: Buffer = Buffer.from(await res.arrayBuffer());
+        if (buffer.length < 500 || buffer.length > 4_000_000) return null;
+        return { mimeType, data: buffer.toString('base64'), buffer };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter((x): x is { mimeType: string; data: string; buffer: Buffer } => Boolean(x));
+}
+
+async function analyzeCreatorThumbsAndSwapPrompt(params: {
+  creatorThumbs: Array<{ mimeType: string; data: string }>;
+  userFaceImage: { mimeType: string; data: string } | null;
+  userPrompt: string;
+  script: string;
+  topic: string;
+  thumbMode: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default';
+  aspectRatio: '16:9' | '9:16' | '1:1';
+}): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || /^(fixture|mock|test)/i.test(apiKey) || !params.creatorThumbs.length) {
+    return params.userPrompt;
+  }
+  const visionModels = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+  const faceNote = params.userFaceImage
+    ? 'A final photo of the USER/CREATOR FACE is also attached: integrate that exact person face/identity and expression naturally into the subject position in place of the original reference person.'
+    : '';
+  const mergeNote =
+    params.thumbMode === 'merge_refs' && params.creatorThumbs.length > 1
+      ? `Blend ONLY the single strongest visual hook/composition cues across the ${params.creatorThumbs.length} attached creator thumbnails into ONE clean uncluttered scene.`
+      : 'Preserve the exact framing, lighting mood, color contrast, camera angle, and visual style of the attached creator thumbnail while swapping only the topic details/props.';
+
+  const formatDescription =
+    params.aspectRatio === '16:9'
+      ? '16:9 horizontal widescreen'
+      : params.aspectRatio === '1:1'
+        ? '1:1 square'
+        : '9:16 vertical portrait';
+
+  const parts: Array<Record<string, unknown>> = [
+    ...params.creatorThumbs.map((t) => ({ inlineData: { mimeType: t.mimeType, data: t.data } })),
+    ...(params.userFaceImage ? [{ inlineData: { mimeType: params.userFaceImage.mimeType, data: params.userFaceImage.data } }] : []),
+    {
+      text: `You are a YouTube & Instagram thumbnail director.
+${mergeNote}
+${faceNote}
+Topic: "${params.topic}".
+Script excerpt: "${params.script.slice(0, 600)}".
+User custom direction: "${params.userPrompt || 'Recreate accurately for my script'}".
+Write ONE crisp photography prompt (strictly 30-55 words, in ${formatDescription} framing) keeping the reference layout/colors intact with clear space for text and NO text/letters inside the background.`,
+    },
+  ];
+
+  for (const model of visionModels) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify({ contents: [{ parts }] }),
+        }
+      );
+      if (!r.ok) continue;
+      const d = (await r.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+      const text = d.candidates?.[0]?.content?.parts?.at(-1)?.text?.trim();
+      if (text && text.length > 15) return text;
+    } catch {
+      // Try fallback model
+    }
+  }
+  return params.userPrompt;
+}
 
 export async function generateAutomationThumbnail(
   scope: Scope,
   input: {
     mode: 'custom' | 'concepts' | 'script_prompt';
+    thumbMode?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default';
     prompt?: string;
     referenceImage?: string;
+    referenceThumbUrls?: string[];
     aspectRatio: '16:9' | '9:16' | '1:1';
     brief: Record<string, unknown>;
   },
   loadContext = loadCreatorContext
 ) {
-  const ctx = await loadContext(scope);
+  const thumbMode = input.thumbMode || 'script_default';
+  const [ctx, referenceBreakdowns, creatorThumbs] = await Promise.all([
+    loadContext(scope),
+    analyzeSelectedReferences(input.brief).catch(() => []),
+    thumbMode === 'custom_only'
+      ? Promise.resolve([])
+      : fetchCreatorThumbnailImages(input.referenceThumbUrls),
+  ]);
   const topic = String(input.brief.topic || input.brief.title || 'Your Video').trim() || 'Your Video';
   const finalScript = String(input.brief.script || '').trim();
   const refImg = input.referenceImage ? parseImageDataUri(input.referenceImage) : null;
+  const refImgBuffer = refImg ? Buffer.from(refImg.data, 'base64') : undefined;
+  const creatorThumbBuffers = creatorThumbs.map((t) => t.buffer);
+  const creatorThumbParts = creatorThumbs.map(({ mimeType, data }) => ({ mimeType, data }));
 
   if (input.mode === 'script_prompt') {
     if (!finalScript && !topic) {
       throw new Error('Write or paste a Final Script (or topic) first so AI can draft a thumbnail prompt.');
     }
-    const drafted = z
-      .object({
-        prompt: z.string().min(10),
-        headline: z.string().trim().min(1).max(60).optional(),
-      })
-      .parse(
-        await geminiJson(
-          `Read this Final Script carefully and identify the exact concrete things, props, people, actions, numbers, comparisons, or scenes discussed inside it. Turn those specific elements from the script into ONE vivid, high-contrast ${input.aspectRatio} thumbnail visual prompt (under 90 words) with clear focal subject, dramatic lighting, and clean negative space for overlay text (no text/letters inside the background image itself). Return JSON { "prompt": string, "headline": "3-5 word viewer hook" }. Context: ` +
-            JSON.stringify({
-              topic,
-              title: input.brief.title,
-              script: finalScript,
-              nicheBrief: input.brief.nicheBrief || ctx.nicheBrief,
-              brand: ctx.brand,
-            }).slice(0, 35000)
-        )
-      );
+    const plan = await generateNicheThumbnailPlan({
+      topic,
+      script: finalScript,
+      refsText: JSON.stringify(referenceBreakdowns),
+      userCustomNote: input.prompt,
+      aspectRatio: input.aspectRatio,
+      variantCount: 1,
+      hasUserFacePhoto: Boolean(refImg),
+    });
     return {
-      prompt: drafted.prompt,
-      headline: drafted.headline || topic.split(/\s+/).slice(0, 5).join(' '),
+      prompt: plan.ideas[0].prompt,
+      headline: plan.ideas[0].headline || topic.split(/\s+/).slice(0, 5).join(' '),
+      detectedNiche: { id: plan.niche, styleName: plan.styleName },
       ideas: [],
     };
   }
 
   if (input.mode === 'custom') {
     const rawPrompt = String(input.prompt || '').trim();
-    if (rawPrompt.length < 3) {
-      throw new Error('Enter a thumbnail prompt (at least 3 characters).');
+    if (rawPrompt.length < 3 && !creatorThumbParts.length) {
+      throw new Error('Enter a thumbnail prompt (at least 3 characters) or select a video reference thumbnail.');
     }
+    const detectedCustomNiche = detectNicheFromText(
+      `${topic} ${finalScript} ${rawPrompt}`
+    );
+    const bp = THUMBNAIL_NICHE_BLUEPRINTS[detectedCustomNiche];
+    const effectiveRawPrompt =
+      rawPrompt ||
+      (thumbMode === 'merge_refs' && creatorThumbParts.length > 1
+        ? `Combine the visual hooks of these ${creatorThumbParts.length} creator thumbnails cleanly for "${topic}"`
+        : `Recreate the creator reference thumbnail layout for "${topic}", replacing subject & props cleanly`);
 
     let meta: { headline?: string; accent?: string } | null = null;
     try {
@@ -425,8 +607,8 @@ export async function generateAutomationThumbnail(
         })
         .parse(
           await geminiJson(
-            'Based on this custom thumbnail prompt and brief, return JSON { "headline": "3-5 punchy viewer hook words", "accent": "#RRGGBB hex color" }. Context: ' +
-              JSON.stringify({ prompt: rawPrompt, topic, title: input.brief.title, language: input.brief.language }).slice(0, 8000)
+            'Based on this custom thumbnail prompt and brief, return JSON { "headline": "2-4 punchy viewer hook words", "accent": "#RRGGBB hex color" }. Context: ' +
+              JSON.stringify({ prompt: effectiveRawPrompt, topic, title: input.brief.title, language: input.brief.language }).slice(0, 8000)
           )
         );
     } catch {
@@ -435,59 +617,100 @@ export async function generateAutomationThumbnail(
 
     let image = '';
     let source = '';
-    let usedPrompt = rawPrompt;
+    let usedPrompt = effectiveRawPrompt;
+    let imageWarning = '';
 
-    if (refImg) {
+    const primaryRefBuf = refImgBuffer || creatorThumbBuffers[0];
+    const extraRefBufs = refImgBuffer ? creatorThumbBuffers : creatorThumbBuffers.slice(1);
+
+    if (refImg || creatorThumbParts.length) {
       const geminiImg = await generateGeminiImageWithRef({
-        prompt: rawPrompt,
+        prompt: effectiveRawPrompt,
         aspectRatio: input.aspectRatio,
         referenceImage: refImg,
+        creatorThumbs: creatorThumbParts,
+        thumbMode,
       });
       if (geminiImg) {
         image = geminiImg;
-        source = 'Gemini Image · Reference + Prompt';
+        source =
+          creatorThumbParts.length && refImg
+            ? 'Gemini Image · Face Swap + Creator Layout'
+            : creatorThumbParts.length
+              ? 'Gemini Image · Creator Layout Match'
+              : 'Gemini Image · Reference + Prompt';
       } else {
-        const blendedPrompt = await describeReferenceImageForFlux(rawPrompt, refImg);
+        const blendedPrompt = creatorThumbParts.length
+          ? await analyzeCreatorThumbsAndSwapPrompt({
+              creatorThumbs: creatorThumbParts,
+              userFaceImage: refImg,
+              userPrompt: effectiveRawPrompt,
+              script: finalScript,
+              topic,
+              thumbMode,
+              aspectRatio: input.aspectRatio,
+            })
+          : await describeReferenceImageForFlux(effectiveRawPrompt, refImg!);
         usedPrompt = blendedPrompt;
-        const fluxImg = await generateFluxImage(
-          `${blendedPrompt}. Clean ${input.aspectRatio} social thumbnail background, strictly no text, no letters, no watermarks.`,
-          input.aspectRatio
-        ).catch(() => '');
-        if (fluxImg) {
-          image = fluxImg;
-          source = 'FLUX · Vision-Guided Reference + Prompt';
-        } else {
-          image = input.referenceImage!;
-          source = 'Uploaded Reference Image';
+        const safeMargins =
+          input.aspectRatio === '9:16'
+            ? 'vertical 9:16 frame, hero anchored inside 4:5 center profile-grid safe bounds, clean dark upper negative space, no gibberish text'
+            : 'widescreen 16:9 composition, clean dark negative space for bold headline typography, no gibberish text';
+        try {
+          image = await generateFluxImage(
+            `${blendedPrompt.slice(0, 950)}. ${safeMargins}.`,
+            input.aspectRatio,
+            primaryRefBuf,
+            extraRefBufs
+          );
+          source =
+            creatorThumbParts.length && refImg
+              ? 'FLUX.2 · Face Swap + Creator Layout'
+              : creatorThumbParts.length
+                ? 'FLUX.2 · Creator Layout Match'
+                : 'FLUX.2 · Reference + Prompt';
+        } catch (err) {
+          imageWarning = (err as Error).message;
+          if (refImg) {
+            image = input.referenceImage!;
+            source = 'Uploaded Reference Image';
+          } else {
+            source = 'Template fallback · Quota Reached';
+          }
         }
       }
     } else {
-      const fluxPrompt = `${rawPrompt}. High-contrast ${input.aspectRatio} social media thumbnail composition, clean negative space for headline, no accidental garbled text, no watermarks.`;
-      usedPrompt = fluxPrompt;
-      const fluxImg = await generateFluxImage(fluxPrompt, input.aspectRatio).catch(() => '');
-      if (fluxImg) {
-        image = fluxImg;
-        source = 'FLUX · Custom Prompt';
+      const geminiImg = await generateGeminiImageWithRef({
+        prompt: effectiveRawPrompt,
+        aspectRatio: input.aspectRatio,
+      });
+      if (geminiImg) {
+        image = geminiImg;
+        source = 'Gemini Image · Custom Prompt';
       } else {
-        const geminiImg = await generateGeminiImageWithRef({
-          prompt: rawPrompt,
-          aspectRatio: input.aspectRatio,
-        });
-        if (geminiImg) {
-          image = geminiImg;
-          source = 'Gemini Image · Custom Prompt';
-        } else {
+        const safeMargins =
+          input.aspectRatio === '9:16'
+            ? 'vertical 9:16 frame, hero centered inside 4:5 grid safe bounds, clean dark negative space, no gibberish text'
+            : 'widescreen 16:9 composition, clean dark negative space, no gibberish text';
+        const fluxPrompt = effectiveRawPrompt.length > 80 ? effectiveRawPrompt.slice(0, 1100) : `${effectiveRawPrompt}. ${safeMargins}.`;
+        usedPrompt = fluxPrompt;
+        try {
+          image = await generateFluxImage(fluxPrompt, input.aspectRatio);
+          source = 'FLUX.2 · Custom Prompt';
+        } catch (err) {
+          imageWarning = (err as Error).message;
           source = 'Template fallback · Custom Prompt';
         }
       }
     }
 
     return {
+      detectedNiche: { id: bp.id, styleName: bp.styleName },
       ideas: [
         {
           i: 0,
           headline: meta?.headline || topic.split(/\s+/).slice(0, 5).join(' '),
-          accent: meta?.accent,
+          accent: meta?.accent || bp.defaultAccentHex,
           composition: 'studio' as const,
           prompt: usedPrompt,
           image,
@@ -495,83 +718,75 @@ export async function generateAutomationThumbnail(
           ratio: input.aspectRatio,
         },
       ],
+      ...(imageWarning ? { warning: imageWarning } : {}),
     };
   }
 
-  // 'concepts' mode: 3 variations grounded in exact Final Script items/scenes
-  const briefContext = JSON.stringify({
-    ...input.brief,
-    script: finalScript,
-    customGuidance: input.prompt || '',
-    brand: ctx.brand,
-    nicheBrief: input.brief.nicheBrief || ctx.nicheBrief,
-  }).slice(0, 35000);
-
-  let concepts: Array<{ headline: string; prompt: string; accent?: string }> | null = null;
-  try {
-    concepts = z
-      .object({
-        ideas: z
-          .array(
-            z.object({
-              headline: z.string().trim().min(1).max(60),
-              prompt: z.string().min(12),
-              accent: z.string().optional().catch(undefined),
-            })
-          )
-          .length(3),
-      })
-      .parse(
-        await geminiJson(
-          `Read the Final Script and brief carefully. Identify the specific items, objects, tools, numbers, comparisons, people, or scenes explicitly mentioned inside the Final Script — build the thumbnail visuals around THOSE EXACT things from the script (not generic stock concepts). Return JSON { "ideas": [{ "headline": string, "prompt": string, "accent": "#RRGGBB" }] } with exactly 3 distinct concepts (Bold, Cinematic, Editorial). Each headline must be 3-5 punchy words. Each prompt must describe concrete visual subjects/props from the script, lighting, and negative space (strictly no text/words/letters in the generated image). If customGuidance is provided, weave it in too. Context: ` +
-            briefContext
-        )
-      ).ideas;
-  } catch {
-    concepts = null;
-  }
-
+  // 'concepts' mode: 3 structured Niche Blueprint variations grounded in Final Script & creator thumbnails
   let refDescription = '';
-  if (refImg) {
+  if (creatorThumbParts.length) {
+    refDescription = await analyzeCreatorThumbsAndSwapPrompt({
+      creatorThumbs: creatorThumbParts,
+      userFaceImage: refImg,
+      userPrompt: input.prompt?.trim() || topic,
+      script: finalScript,
+      topic,
+      thumbMode,
+      aspectRatio: input.aspectRatio,
+    });
+  } else if (refImg) {
     refDescription = await describeReferenceImageForFlux(
       input.prompt?.trim() || topic,
       refImg
     );
   }
 
+  const plan = await generateNicheThumbnailPlan({
+    topic,
+    script: finalScript,
+    refsText: JSON.stringify(referenceBreakdowns),
+    userCustomNote: input.prompt?.trim(),
+    aspectRatio: input.aspectRatio,
+    variantCount: 3,
+    hasUserFacePhoto: Boolean(refImg),
+    creatorLayoutHint: refDescription || undefined,
+  });
+
+  const primaryConceptRef = refImgBuffer || creatorThumbBuffers[0];
+  const extraConceptRefs = refImgBuffer ? creatorThumbBuffers : creatorThumbBuffers.slice(1);
+  let lastImgError = '';
   const ideas = await Promise.all(
     [0, 1, 2].map(async (i) => {
-      const headline =
-        concepts?.[i]?.headline ||
-        [
-          `${topic} Explained`,
-          `Inside ${topic}`,
-          `Master ${topic}`,
-        ][i]
-          .split(/\s+/)
-          .slice(0, 5)
-          .join(' ');
-      const prompt = [
-        THUMB_STYLES[i],
-        refDescription ? `Reference visual context: ${refDescription}` : '',
-        input.prompt?.trim() ? `User direction: ${input.prompt.trim()}` : '',
-        concepts?.[i]?.prompt || `Striking visual representing ${topic}`,
-        'Strictly no text, no words, no letters, no logos, no watermarks.',
-      ]
-        .filter(Boolean)
-        .join('. ');
+      const conceptItem = plan.ideas[i];
+      const headline = conceptItem.headline;
+      const fullPrompt = conceptItem.prompt;
+      const fluxPrompt = i === 0 ? fullPrompt.slice(0, 1150) : conceptItem.compactPrompt;
 
       let image = '';
-      if (i === 0 && refImg) {
-        image =
-          (await generateGeminiImageWithRef({
-            prompt,
-            aspectRatio: input.aspectRatio,
-            referenceImage: refImg,
-          })) || '';
-      }
-      if (!image) {
-        image = await generateFluxImage(prompt, input.aspectRatio).catch(() => '');
+      let usedGeminiImage = false;
+      image =
+        (await generateGeminiImageWithRef({
+          prompt: fullPrompt,
+          aspectRatio: input.aspectRatio,
+          referenceImage: i === 0 ? refImg : undefined,
+          creatorThumbs: i === 0 || thumbMode !== 'custom_only' ? creatorThumbParts : [],
+          thumbMode,
+        })) || '';
+      if (image) {
+        usedGeminiImage = true;
+      } else {
+        try {
+          image = await generateFluxImage(
+            fluxPrompt,
+            input.aspectRatio,
+            i === 0 ? primaryConceptRef : undefined,
+            i === 0 ? extraConceptRefs : undefined,
+            i > 0
+          );
+        } catch (err) {
+          lastImgError = (err as Error).message;
+          image = '';
+        }
       }
       if (!image && refImg) {
         image = input.referenceImage!;
@@ -580,13 +795,21 @@ export async function generateAutomationThumbnail(
       return {
         i,
         headline,
-        accent: concepts?.[i]?.accent,
+        accent: conceptItem.accent,
         composition: 'studio' as const,
-        prompt,
+        prompt: fullPrompt,
         image,
         source:
-          (image ? (refImg ? 'FLUX + Reference' : 'FLUX') : 'Template fallback') +
-          (concepts ? ' · Gemini' : ' · brief'),
+          (image
+            ? usedGeminiImage
+              ? `Gemini ${input.aspectRatio}${creatorThumbParts.length ? ' · Ref Layout' : ''}${refImg && i === 0 ? ' + Face' : ''}`
+              : i === 0 && (refImg || creatorThumbParts.length)
+                ? `FLUX.2${creatorThumbParts.length ? ' · Ref Layout' : ''}${refImg ? ' + Face' : ''}`
+                : i === 0
+                  ? 'FLUX.2'
+                  : 'FLUX'
+            : 'Template fallback') +
+          ` · ${plan.styleName}`,
         ratio: input.aspectRatio,
       };
     })
@@ -594,6 +817,8 @@ export async function generateAutomationThumbnail(
 
   return {
     ideas,
-    suggestedPrompt: concepts?.[0]?.prompt || '',
+    suggestedPrompt: plan.ideas[0]?.prompt || '',
+    detectedNiche: { id: plan.niche, styleName: plan.styleName },
+    ...(lastImgError && ideas.some((x) => !x.image) ? { warning: lastImgError } : {}),
   };
 }

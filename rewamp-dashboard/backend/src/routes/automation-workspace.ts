@@ -5,6 +5,7 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
+import { extractVideoFrames, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
 import {
   generateAutomationMetadata,
   generateAutomationScripts,
@@ -53,6 +54,11 @@ const publishSchema = z.object({
   video: z.string().optional(),
   videoUrl: z.string().url().optional(),
   thumbnail: z.string().optional(),
+  thumbnails: z.object({
+    youtube: z.string().optional(),
+    instagram: z.string().optional(),
+    facebook: z.string().optional(),
+  }).optional(),
   targets: targetSchema,
 });
 
@@ -79,6 +85,11 @@ const draftSchema = z.object({
   video: z.string().optional(),
   videoUrl: z.string().url().optional(),
   thumbnail: z.string().optional(),
+  thumbnails: z.object({
+    youtube: z.string().optional(),
+    instagram: z.string().optional(),
+    facebook: z.string().optional(),
+  }).optional(),
   selectedRefs: z.array(z.unknown()).default([]),
   targets: z.record(z.string(), z.unknown()).default({}),
 });
@@ -195,8 +206,10 @@ router.post('/thumbnail', async (req: AuthRequest, res: Response) => {
   try {
     const parsed = z.object({
       mode: z.enum(['custom', 'concepts', 'script_prompt']).default('custom'),
+      thumbMode: z.enum(['keep_layout', 'merge_refs', 'custom_only', 'script_default']).default('script_default'),
       prompt: z.string().optional(),
       referenceImage: z.string().max(12_000_000).optional(),
+      referenceThumbUrls: z.array(z.string().url()).max(3).default([]),
       aspectRatio: z.enum(['16:9', '9:16', '1:1']).default('16:9'),
       brief: z.record(z.string(), z.unknown()).default({}),
     }).parse(req.body);
@@ -208,6 +221,49 @@ router.post('/thumbnail', async (req: AuthRequest, res: Response) => {
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message || 'Thumbnail generation failed.' });
+  }
+});
+
+router.post('/extract-frame', async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z.object({
+      video: z.string().optional(),
+      videoUrl: z.string().url().optional(),
+      aspectRatio: z.enum(['16:9', '9:16', '1:1']).default('9:16'),
+    }).parse(req.body);
+
+    let buffer: Buffer;
+    if (parsed.video) {
+      buffer = dataUriToBuffer(parsed.video).data;
+    } else if (parsed.videoUrl) {
+      const dl = await fetch(parsed.videoUrl, { signal: AbortSignal.timeout(25000) });
+      if (!dl.ok) throw new Error(`Could not load video URL (${dl.status}).`);
+      buffer = Buffer.from(await dl.arrayBuffer());
+    } else {
+      throw new Error('Upload a video or paste a video URL first in Step 04.');
+    }
+
+    const frames = await extractVideoFrames(buffer, parsed.aspectRatio);
+    if (!frames.length) throw new Error('Could not extract frames from this video.');
+    res.json({ frames });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Frame extraction failed.' });
+  }
+});
+
+router.post('/proxy-image', async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z.object({
+      imageUrl: z.string().url(),
+      aspectRatio: z.enum(['16:9', '9:16', '1:1']).default('9:16'),
+    }).parse(req.body);
+    const dl = await fetch(parsed.imageUrl, { signal: AbortSignal.timeout(8000) });
+    if (!dl.ok) throw new Error(`Could not download image (${dl.status}).`);
+    const buf = Buffer.from(await dl.arrayBuffer());
+    const dataUri = await normalizeCoverAspect(buf, parsed.aspectRatio);
+    res.json({ image: dataUri });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Could not load reference image.' });
   }
 });
 
@@ -227,6 +283,7 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         result?: unknown;
         videoUrl?: string;
         thumbnail?: string;
+        thumbnails?: unknown;
         topic?: string;
         script?: string;
         youtubeScript?: string;
@@ -249,6 +306,7 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         results: parsed.results || parsed.result || {},
         videoUrl: parsed.videoUrl,
         thumbnail: parsed.thumbnail,
+        thumbnails: parsed.thumbnails,
         topic: parsed.topic,
         script: parsed.script,
         youtubeScript: parsed.youtubeScript,
@@ -375,7 +433,9 @@ async function publish(req: AuthRequest, res: Response) {
     }
   }
 
-  const { coverUrl, coverDataUri, buffer: thumbnailBuffer } = extractBase64Image(input.thumbnail);
+  const ytThumb = extractBase64Image(input.thumbnails?.youtube || input.thumbnail);
+  const igThumb = extractBase64Image(input.thumbnails?.instagram || input.thumbnail);
+  const fbThumb = extractBase64Image(input.thumbnails?.facebook || input.thumbnail);
 
   const jobs: Array<Promise<void>> = [];
 
@@ -404,7 +464,8 @@ async function publish(req: AuthRequest, res: Response) {
           synthetic: target.synthetic,
           mimeType: videoBuffer.mimeType,
           data: videoBuffer.data,
-          thumbnail: !target.isShort ? thumbnailBuffer : undefined,
+          thumbnail: ytThumb.buffer,
+          embedShortCover: target.isShort,
         });
         results.youtube = {
           status: target.scheduleAt ? 'scheduled' : 'success',
@@ -431,8 +492,8 @@ async function publish(req: AuthRequest, res: Response) {
             caption: fullCaption,
             scheduledAt: target.scheduleAt,
             socialAccountId: a.id,
-            coverUrl,
-            coverDataUri,
+            coverUrl: igThumb.coverUrl,
+            coverDataUri: igThumb.coverDataUri,
             shareToFeed: target.shareToFeed,
             draftId: input.id,
           });
@@ -442,8 +503,8 @@ async function publish(req: AuthRequest, res: Response) {
             videoUrl: publicVideoUrl,
             caption: fullCaption,
             socialAccountId: a.id,
-            coverUrl,
-            coverDataUri,
+            coverUrl: igThumb.coverUrl,
+            coverDataUri: igThumb.coverDataUri,
             shareToFeed: target.shareToFeed,
           });
           results.instagram = { status: 'success', url: result.permalink, externalId: result.mediaId };
@@ -479,8 +540,9 @@ async function publish(req: AuthRequest, res: Response) {
             title: target.title || input.title,
             description: fullFbText,
             scheduledPublishTime: target.scheduleAt ? Math.floor(new Date(target.scheduleAt).getTime() / 1000) : undefined,
+            thumbnailBuffer: fbThumb.buffer,
           });
-          results.facebook = { status: result.scheduled ? 'scheduled' : 'success', url: result.url, externalId: result.id };
+          results.facebook = { status: result.scheduled ? 'scheduled' : 'success', url: result.url, externalId: result.id, result };
         }
       } catch (error) {
         results.facebook = { status: 'failed', error: (error as Error).message };
@@ -496,7 +558,8 @@ async function publish(req: AuthRequest, res: Response) {
     targets: input.targets,
     results,
     videoUrl: publicVideoUrl,
-    thumbnail: input.thumbnail,
+    thumbnail: input.thumbnail || input.thumbnails?.youtube || input.thumbnails?.instagram || input.thumbnails?.facebook,
+    thumbnails: input.thumbnails,
     description: input.description,
     caption: input.caption,
   });

@@ -432,6 +432,49 @@ export async function syncYouTubeAccount(socialAccountId: string): Promise<{
   }
 }
 
+function mapYouTubeTrendItem(v: {
+  id?: string | null;
+  snippet?: {
+    title?: string | null;
+    description?: string | null;
+    tags?: string[] | null;
+    channelTitle?: string | null;
+    channelId?: string | null;
+    publishedAt?: string | null;
+    thumbnails?: {
+      maxres?: { url?: string | null };
+      high?: { url?: string | null };
+      medium?: { url?: string | null };
+    } | null;
+  } | null;
+  statistics?: {
+    viewCount?: string | null;
+    likeCount?: string | null;
+    commentCount?: string | null;
+  } | null;
+  contentDetails?: { duration?: string | null } | null;
+}) {
+  return {
+    id: v.id,
+    title: v.snippet?.title,
+    description: v.snippet?.description ? v.snippet.description.slice(0, 600) : '',
+    tags: Array.isArray(v.snippet?.tags) ? v.snippet!.tags.slice(0, 12) : [],
+    channelTitle: v.snippet?.channelTitle,
+    publishedAt: v.snippet?.publishedAt,
+    missing: [!v.statistics?.viewCount, !v.statistics?.likeCount, !v.statistics?.commentCount],
+    channelId: v.snippet?.channelId,
+    thumbnailUrl:
+      v.snippet?.thumbnails?.maxres?.url ||
+      v.snippet?.thumbnails?.high?.url ||
+      v.snippet?.thumbnails?.medium?.url,
+    viewCount: Number(v.statistics?.viewCount || 0),
+    likeCount: Number(v.statistics?.likeCount || 0),
+    commentCount: Number(v.statistics?.commentCount || 0),
+    duration: v.contentDetails?.duration || null,
+    url: `https://www.youtube.com/watch?v=${v.id}`,
+  };
+}
+
 export async function searchYouTubeTrends(opts: {
   query?: string;
   regionCode?: string;
@@ -453,18 +496,7 @@ export async function searchYouTubeTrends(opts: {
         maxResults,
       })
     );
-    return rankTrendVideos((res.data.items || []).map((v) => ({
-      id: v.id,
-      title: v.snippet?.title,
-      channelTitle: v.snippet?.channelTitle,
-      publishedAt: v.snippet?.publishedAt,
-      missing: [!v.statistics?.viewCount,!v.statistics?.likeCount,!v.statistics?.commentCount], channelId:v.snippet?.channelId, thumbnailUrl: v.snippet?.thumbnails?.maxres?.url || v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
-      viewCount: Number(v.statistics?.viewCount || 0),
-      likeCount: Number(v.statistics?.likeCount || 0),
-      commentCount: Number(v.statistics?.commentCount || 0),
-      duration: v.contentDetails?.duration || null,
-      url: `https://www.youtube.com/watch?v=${v.id}`,
-    })));
+    return rankTrendVideos((res.data.items || []).map(mapYouTubeTrendItem));
   }
 
   const searchRes = await withRetry(() =>
@@ -494,18 +526,7 @@ export async function searchYouTubeTrends(opts: {
     })
   );
 
-  const ranked=rankTrendVideos((videosRes.data.items || []).map((v) => ({
-    id: v.id,
-    title: v.snippet?.title,
-    channelTitle: v.snippet?.channelTitle,
-    publishedAt: v.snippet?.publishedAt,
-    missing: [!v.statistics?.viewCount,!v.statistics?.likeCount,!v.statistics?.commentCount], channelId:v.snippet?.channelId, thumbnailUrl: v.snippet?.thumbnails?.maxres?.url || v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url,
-    viewCount: Number(v.statistics?.viewCount || 0),
-    likeCount: Number(v.statistics?.likeCount || 0),
-    commentCount: Number(v.statistics?.commentCount || 0),
-    duration: v.contentDetails?.duration || null,
-    url: `https://www.youtube.com/watch?v=${v.id}`,
-  })));
+  const ranked = rankTrendVideos((videosRes.data.items || []).map(mapYouTubeTrendItem));
   const channels=await yt.channels.list({part:['snippet'],id:[...new Set(ranked.map(v=>v.channelId).filter((id):id is string=>!!id))]}).catch(()=>null)
   return ranked.filter(v=>{
     const [h,m,s]=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration||'')?.slice(1).map(n=>Number(n||0))||[]
@@ -513,7 +534,7 @@ export async function searchYouTubeTrends(opts: {
     return opts.format==='shorts'?seconds<=180:opts.format==='long'?seconds>180:true
   }).map(v=>({...v,avatar:channels?.data.items?.find(c=>c.id===v.channelId)?.snippet?.thumbnails?.default?.url}))
 }
-export type RankedTrendVideo = { missing?:boolean[];channelId?:string|null; id: string | null | undefined; title: string | null | undefined; channelTitle: string | null | undefined; publishedAt: string | null | undefined; thumbnailUrl: string | null | undefined; viewCount: number; likeCount: number; commentCount: number; duration: string | null; url: string; engagementRate: number; viewsPerDay: number; trendScore: number };
+export type RankedTrendVideo = { missing?:boolean[];channelId?:string|null; id: string | null | undefined; title: string | null | undefined; description?: string; tags?: string[]; channelTitle: string | null | undefined; publishedAt: string | null | undefined; thumbnailUrl: string | null | undefined; viewCount: number; likeCount: number; commentCount: number; duration: string | null; url: string; engagementRate: number; viewsPerDay: number; trendScore: number };
 
 /** Public-API ranking; views/day is an age-based estimate rather than historical growth. */
 export function rankTrendVideos(videos: Array<Omit<RankedTrendVideo, 'engagementRate' | 'viewsPerDay' | 'trendScore'>>): RankedTrendVideo[] {

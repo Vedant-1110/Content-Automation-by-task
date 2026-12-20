@@ -9,6 +9,7 @@ export interface FacebookTrendVideo {
   shareCount: number;
   viewCount: number;
   thumbnailUrl: string;
+  videoUrl?: string;
   ownerUsername: string;
   publishedAt: string;
   engagementRate: number;
@@ -223,6 +224,19 @@ function extractTitleFromCanonicalUri(uri?: string): string {
   }
 }
 
+function extractVideoUrl(item: ApifyFacebookItem): string {
+  if (item.videoUrl) return item.videoUrl;
+  if (item.video_url) return item.video_url;
+  if (item.playableUrl) return item.playableUrl;
+  if (item.playable_url) return item.playable_url;
+  const attachments = [...(item.media || []), ...(item.attachments || [])];
+  for (const m of attachments) {
+    const uri = m?.playable_url || m?.videoUrl;
+    if (uri) return uri;
+  }
+  return '';
+}
+
 function extractPublishedAt(item: ApifyFacebookItem): string {
   const raw =
     item.time ||
@@ -304,6 +318,7 @@ export function normalizeFacebookVideos(
     const fallbackTitle = ownerUsername
       ? `${ownerUsername}${item.hashtag ? ` · #${item.hashtag}` : ''} Video`
       : `Facebook Video #${index + 1}`;
+    const videoUrl = extractVideoUrl(item);
 
     return {
       id: String(item.postId || item.videoId || item.id || item.shortcode || `fb_${index}`),
@@ -316,6 +331,7 @@ export function normalizeFacebookVideos(
       shareCount: shares,
       viewCount: views,
       thumbnailUrl: extractThumbnail(item),
+      ...(videoUrl ? { videoUrl } : {}),
       ownerUsername,
       publishedAt: extractPublishedAt(item),
       engagementRate,

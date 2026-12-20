@@ -19,7 +19,7 @@ export type ResultValue = {
   status?: string;
   url?: string;
   error?: string;
-  result?: { url?: string };
+  result?: { url?: string; thumbnailStatus?: string };
 };
 
 export type HistoryItem = {
@@ -37,8 +37,12 @@ export type Reference = {
   id: string;
   title: string;
   caption?: string;
+  description?: string;
+  tags?: string[];
+  topComments?: string[];
   channelTitle?: string;
   thumbnailUrl?: string;
+  videoUrl?: string;
   trendScore?: number;
   viewCount?: number;
   likeCount?: number;

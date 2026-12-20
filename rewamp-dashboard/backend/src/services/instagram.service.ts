@@ -1211,6 +1211,7 @@ export async function searchInstagramHashtagReels(
     comments_count: Number(item.comments_count || 0),
     view_count: 0,
     thumbnail_url: item.thumbnail_url || item.media_url || '',
+    video_url: item.media_type === 'VIDEO' ? item.media_url || '' : '',
     owner_username: '',
     timestamp: item.timestamp || new Date().toISOString(),
   }));

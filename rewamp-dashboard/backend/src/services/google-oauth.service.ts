@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { syncYouTubeAccount } from './youtube.service.js';
+import { embedCoverFrameInVideo, normalizeYouTubeThumbnail } from './ffmpeg-media.service.js';
 
 function getOAuth2Client() {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -155,21 +156,44 @@ export async function replyToYouTubeComment(
   return res.data;
 }
 
-export async function uploadYouTubeVideo(input: { socialAccountId: string; title: string; description: string; tags: string[]; categoryId?: string; privacyStatus: 'public' | 'private' | 'unlisted'; publishAt?: string; madeForKids: boolean; notifySubscribers: boolean; mimeType: string; data: Buffer; synthetic?: boolean; thumbnail?: Buffer; signal?: AbortSignal }, client?: youtube_v3.Youtube) {
+export async function uploadYouTubeVideo(input: { socialAccountId: string; title: string; description: string; tags: string[]; categoryId?: string; privacyStatus: 'public' | 'private' | 'unlisted'; publishAt?: string; madeForKids: boolean; notifySubscribers: boolean; mimeType: string; data: Buffer; synthetic?: boolean; thumbnail?: Buffer; embedShortCover?: boolean; signal?: AbortSignal }, client?: youtube_v3.Youtube) {
   const yt = client ?? await getAuthorizedYouTubeClient(input.socialAccountId);
+  let videoPayload = input.data;
+  let videoMime = input.mimeType;
+  let shortCoverEmbedded = false;
+
+  if (input.embedShortCover && input.thumbnail) {
+    try {
+      const embedded = await embedCoverFrameInVideo(input.data, input.thumbnail);
+      if (embedded.length > 0) {
+        videoPayload = embedded;
+        videoMime = 'video/mp4';
+        shortCoverEmbedded = true;
+      }
+    } catch (embedErr) {
+      console.warn('Short Frame-1 cover embed skipped:', (embedErr as Error).message);
+    }
+  }
+
   const uploaded = await yt.videos.insert({
     part: ['snippet', 'status'],
     notifySubscribers: input.notifySubscribers,
     requestBody: { snippet: { title: input.title, description: input.description, tags: input.tags, categoryId: input.categoryId || '27' }, status: { privacyStatus: input.privacyStatus, publishAt: input.publishAt, containsSyntheticMedia: input.synthetic, selfDeclaredMadeForKids: input.madeForKids } },
-    media: { mimeType: input.mimeType, body: Readable.from(input.data) },
+    media: { mimeType: videoMime, body: Readable.from(videoPayload) },
   }, { signal: input.signal });
   if (!uploaded.data.id) throw new Error('YouTube accepted the upload but did not return a video ID.');
-  let thumbnailStatus = 'Skipped';
-  if (input.thumbnail) {
+  let thumbnailStatus = shortCoverEmbedded
+    ? 'Embedded into Short Frame 1 ✓'
+    : 'Skipped';
+  if (!input.embedShortCover && input.thumbnail) {
     try {
-      await yt.thumbnails.set({videoId:uploaded.data.id,media:{mimeType:'image/jpeg',body:Readable.from(input.thumbnail)}});
+      const jpgThumb = await normalizeYouTubeThumbnail(input.thumbnail).catch(() => input.thumbnail!);
+      await yt.thumbnails.set({videoId:uploaded.data.id,media:{mimeType:'image/jpeg',body:Readable.from(jpgThumb)}});
       thumbnailStatus='Applied';
-    } catch { thumbnailStatus='Video accepted. Custom thumbnail failed. Check channel eligibility in YouTube Studio.' }
+    } catch (thumbErr) {
+      const reason = (thumbErr as Error)?.message || 'Permission or eligibility error';
+      thumbnailStatus=`Custom thumbnail failed (${reason}). Video uploaded; verify phone / Intermediate Features in YouTube Studio.`;
+    }
   }
   return { thumbnailStatus, videoId: uploaded.data.id, url: `https://www.youtube.com/watch?v=${uploaded.data.id}`, status: uploaded.data.status?.uploadStatus || 'uploaded', privacyStatus: uploaded.data.status?.privacyStatus };
 }

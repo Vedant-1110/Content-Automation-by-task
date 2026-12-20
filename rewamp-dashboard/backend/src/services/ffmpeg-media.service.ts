@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import ffmpegPath from 'ffmpeg-static';
@@ -9,6 +10,83 @@ import {
 } from './cloudflare-image.service.js';
 
 const execFileAsync = promisify(execFile);
+
+export async function embedCoverFrameInVideo(
+  videoBuffer: Buffer,
+  coverBuffer: Buffer,
+  durationSec = 0.4
+): Promise<Buffer> {
+  const ffmpeg = getFfmpegBin();
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-short-cover-'));
+  try {
+    const inVideo = path.join(dir, 'input.mp4');
+    const inCover = path.join(dir, 'cover.img');
+    const outVideo = path.join(dir, 'output.mp4');
+    await Promise.all([
+      fs.writeFile(inVideo, videoBuffer),
+      fs.writeFile(inCover, coverBuffer),
+    ]);
+    await execFileAsync(
+      ffmpeg,
+      [
+        '-y',
+        '-i',
+        inVideo,
+        '-i',
+        inCover,
+        '-filter_complex',
+        `[1:v][0:v]scale2ref=w=iw:h=ih:force_original_aspect_ratio=increase[cov_s][vid];[cov_s]crop=iw:ih[cov];[vid][cov]overlay=0:0:enable='between(t,0,${durationSec})'`,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'copy',
+        '-movflags',
+        '+faststart',
+        outVideo,
+      ],
+      { timeout: 90000 }
+    );
+    return await fs.readFile(outVideo);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function normalizeYouTubeThumbnail(coverBuffer: Buffer): Promise<Buffer> {
+  const ffmpeg = getFfmpegBin();
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-yt-thumb-'));
+  try {
+    const src = path.join(dir, 'src.img');
+    const dest = path.join(dir, 'thumb.jpg');
+    await fs.writeFile(src, coverBuffer);
+    await execFileAsync(
+      ffmpeg,
+      [
+        '-y',
+        '-i',
+        src,
+        '-vf',
+        'scale=1280:720:force_original_aspect_ratio=decrease',
+        '-frames:v',
+        '1',
+        '-q:v',
+        '3',
+        dest,
+      ],
+      { timeout: 20000 }
+    );
+    const out = await fs.readFile(dest);
+    return out.length > 0 && out.length <= 2_000_000 ? out : coverBuffer;
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
 
 export function getMediaRootDir(): string {
   return path.resolve(process.cwd(), 'uploads', 'media');
@@ -222,4 +300,111 @@ export async function generateThumbnailWithFfmpeg(opts: {
     resolvedPrompt,
     ...(aiError ? { aiError } : {}),
   };
+}
+
+export async function normalizeCoverAspect(
+  imageBuffer: Buffer,
+  aspectRatio: '16:9' | '9:16' | '1:1'
+): Promise<string> {
+  const ffmpeg = getFfmpegBin();
+  const dims =
+    aspectRatio === '9:16'
+      ? { w: 1080, h: 1920 }
+      : aspectRatio === '1:1'
+        ? { w: 1080, h: 1080 }
+        : { w: 1280, h: 720 };
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-cover-norm-'));
+  try {
+    const src = path.join(dir, 'src.img');
+    const dest = path.join(dir, 'cover.jpg');
+    await fs.writeFile(src, imageBuffer);
+    // Blurred ambient backdrop + full centered uncropped subject so 16:9 YT covers never clip when mapped to 9:16 Reels
+    const filter = `[0:v]split=2[bg][fg];[bg]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h},boxblur=24:6,eq=brightness=-0.12[b];[fg]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2`;
+    await execFileAsync(
+      ffmpeg,
+      ['-y', '-i', src, '-filter_complex', filter, '-frames:v', '1', '-q:v', '2', dest],
+      { timeout: 20000 }
+    );
+    const out = await fs.readFile(dest);
+    return `data:image/jpeg;base64,${out.toString('base64')}`;
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function extractVideoFrames(
+  videoBuffer: Buffer,
+  aspectRatio: '16:9' | '9:16' | '1:1'
+): Promise<string[]> {
+  const ffmpeg = getFfmpegBin();
+  const dims =
+    aspectRatio === '9:16'
+      ? { w: 1080, h: 1920 }
+      : aspectRatio === '1:1'
+        ? { w: 1080, h: 1080 }
+        : { w: 1280, h: 720 };
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-frames-'));
+  try {
+    const inVideo = path.join(dir, 'video.mp4');
+    await fs.writeFile(inVideo, videoBuffer);
+    const timestamps = ['0.4', '1.8', '3.5'];
+    const frames: string[] = [];
+
+    for (let idx = 0; idx < timestamps.length; idx++) {
+      const dest = path.join(dir, `frame_${idx}.jpg`);
+      try {
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            '-ss',
+            timestamps[idx],
+            '-i',
+            inVideo,
+            '-vf',
+            `scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h}`,
+            '-frames:v',
+            '1',
+            '-q:v',
+            '2',
+            dest,
+          ],
+          { timeout: 20000 }
+        );
+        const buf = await fs.readFile(dest).catch(() => null);
+        if (buf && buf.length > 500) {
+          frames.push(`data:image/jpeg;base64,${buf.toString('base64')}`);
+        }
+      } catch {
+        // Video may be shorter than later timestamps; ignore cleanly
+      }
+    }
+
+    if (frames.length === 0) {
+      const fallbackDest = path.join(dir, 'frame_first.jpg');
+      await execFileAsync(
+        ffmpeg,
+        [
+          '-y',
+          '-i',
+          inVideo,
+          '-vf',
+          `scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h}`,
+          '-frames:v',
+          '1',
+          '-q:v',
+          '2',
+          fallbackDest,
+        ],
+        { timeout: 20000 }
+      );
+      const buf = await fs.readFile(fallbackDest);
+      if (buf.length > 500) {
+        frames.push(`data:image/jpeg;base64,${buf.toString('base64')}`);
+      }
+    }
+    return frames;
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }

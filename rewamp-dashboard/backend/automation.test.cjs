@@ -291,3 +291,225 @@ test('Automation creative: unified single script + script_prompt drafts thumbnai
   assert.match(drafted.prompt, /dashboard/i);
   assert.equal(drafted.headline, 'STOP USING 5 APPS');
 });
+
+test('FFmpeg Short cover embed: embeds 9:16 cover on Frame 1 of Short video and normalizes YT thumbnail', async () => {
+  const { execFileSync } = require('node:child_process');
+  const ffmpeg = require('ffmpeg-static');
+  const { embedCoverFrameInVideo, normalizeYouTubeThumbnail } = require('./dist/services/ffmpeg-media.service');
+
+  const sampleVideo = execFileSync(ffmpeg, [
+    '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=black:s=360x640:d=1:r=25',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', '-',
+  ]);
+  const sampleCover = execFileSync(ffmpeg, [
+    '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=red:s=1080x1920',
+    '-frames:v', '1', '-c:v', 'mjpeg', '-f', 'image2pipe', '-',
+  ]);
+
+  const embedded = await embedCoverFrameInVideo(sampleVideo, sampleCover, 0.3);
+  assert.ok(Buffer.isBuffer(embedded) && embedded.length > 500);
+
+  const normalized = await normalizeYouTubeThumbnail(sampleCover);
+  assert.ok(Buffer.isBuffer(normalized) && normalized.length > 500 && normalized.length <= 2_000_000);
+});
+
+test('Reference analyzer: inspects YouTube watch URL via fileData and IG Reel MP4 via inlineData, preventing unrelated NicheBrief hijack', async (t) => {
+  const prevGem = process.env.GEMINI_API_KEY;
+  t.after(() => {
+    process.env.GEMINI_API_KEY = prevGem;
+  });
+  process.env.GEMINI_API_KEY = 'real_key_for_analyzer_unit_test';
+
+  const { analyzeSelectedReferences } = require('./dist/services/reference-analyzer.service');
+  let sawYtFileUri = false;
+  let sawIgVideoInline = false;
+
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const u = String(url);
+    if (u === 'https://cdn.example.com/viral-reel.mp4') {
+      return new Response(Buffer.alloc(2048, 1), {
+        status: 200,
+        headers: { 'Content-Type': 'video/mp4' },
+      });
+    }
+    const body = JSON.parse(String(init?.body || '{}'));
+    const parts = body?.contents?.[0]?.parts || [];
+    if (parts.some((p) => p?.fileData?.fileUri === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ')) {
+      sawYtFileUri = true;
+    }
+    if (parts.some((p) => p?.inlineData?.mimeType === 'video/mp4')) {
+      sawIgVideoInline = true;
+    }
+    if (parts.some((p) => typeof p?.text === 'string' && p.text.includes('Deconstruct this trending'))) {
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    actualContentSummary: 'Comedy negotiation ending on Feb 30th.',
+                    openingHook: 'Dad demands monthly donation promise.',
+                    viralFormula: 'Clever loophole punchline triggers replays.',
+                    keyBeats: ['Setup', 'Negotiation', 'Feb 30 payoff'],
+                    suggestedVisualScenes: 'Close-up smirk next to red-circled Feb 30 calendar.',
+                    targetToneAndLanguage: 'Comedic sitcom delivery',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    const sentPromptText = String(parts[0]?.text || '');
+    assert.doesNotMatch(sentPromptText, /Creators waste hours writing scripts manually/);
+    return Response.json({
+      candidates: [
+        {
+          content: {
+            parts: [{ text: JSON.stringify({ script: '[00:00] Hook: Watch this clever February 30th trap!' }) }],
+          },
+        },
+      ],
+    });
+  });
+
+  const breakdowns = await analyzeSelectedReferences({
+    refs: [
+      { title: 'YT Viral Clip', platform: 'YouTube', url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ' },
+      { title: 'IG Viral Reel', platform: 'Instagram', videoUrl: 'https://cdn.example.com/viral-reel.mp4' },
+    ],
+  });
+  assert.equal(sawYtFileUri, true);
+  assert.equal(sawIgVideoInline, true);
+  assert.equal(breakdowns.length, 2);
+  assert.match(breakdowns[0].actualContentSummary, /Feb 30th/);
+
+  const res = await generateAutomationScripts(
+    scope,
+    {
+      action: 'Generate',
+      targetPlatform: 'unified',
+      brief: {
+        topic: 'Comedy Clip',
+        refs: [{ title: 'YT Viral Clip', platform: 'YouTube', url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ' }],
+      },
+    },
+    mockContextLoader
+  );
+  assert.match(res.script, /February 30th/);
+});
+
+test('FLUX.2-dev image service: sends native width/height + input_image_0 reference and surfaces quota warning cleanly', async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const ffmpeg = require('ffmpeg-static');
+  const jpg = execFileSync(ffmpeg, [
+    '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240',
+    '-frames:v', '1', '-c:v', 'mjpeg', '-f', 'image2pipe', '-',
+  ]);
+  const { generateImageWithCloudflareFlux } = require('./dist/services/cloudflare-image.service');
+
+  const prevAcc = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const prevTok = process.env.CLOUDFLARE_API_TOKEN;
+  t.after(() => {
+    process.env.CLOUDFLARE_ACCOUNT_ID = prevAcc;
+    process.env.CLOUDFLARE_API_TOKEN = prevTok;
+  });
+  process.env.CLOUDFLARE_ACCOUNT_ID = 'b'.repeat(32);
+  process.env.CLOUDFLARE_API_TOKEN = 'cf_test_token';
+
+  let calledFlux2 = false;
+  let hasMultipartForm = false;
+  const m = t.mock.method(global, 'fetch', async (url, init) => {
+    if (String(url).includes('flux-2-dev')) {
+      calledFlux2 = true;
+      hasMultipartForm = init?.body instanceof FormData;
+      assert.equal(init.body.get('width'), '768');
+      assert.equal(init.body.get('height'), '1344');
+      assert.ok(init.body.get('input_image_0'));
+    }
+    return new Response(jpg, { status: 200 });
+  });
+
+  const outFile = require('node:path').join(require('node:os').tmpdir(), `flux2-test-${Date.now()}.jpg`);
+  t.after(() => require('node:fs').rmSync(outFile, { force: true }));
+  const res = await generateImageWithCloudflareFlux({
+    prompt: 'Dramatic studio portrait with clean upper negative space',
+    outPath: outFile,
+    width: 768,
+    height: 1344,
+    referenceImageBuffer: jpg,
+  });
+  assert.equal(calledFlux2, true);
+  assert.equal(hasMultipartForm, true);
+  assert.ok(res.byteLength > 100);
+
+  m.mock.mockImplementation(async () => new Response('{"errors":[{"code":4006,"message":"daily free allocation exceeded"}]}', { status: 429 }));
+  await assert.rejects(
+    () => generateImageWithCloudflareFlux({ prompt: 'Test prompt', outPath: outFile }),
+    /quota exceeded/i
+  );
+});
+
+test('FFmpeg video frame extractor & cover aspect normalizer: extracts frames and formats 16:9 ref into 9:16 cover', async () => {
+  const { execFileSync } = require('node:child_process');
+  const ffmpeg = require('ffmpeg-static');
+  const { extractVideoFrames, normalizeCoverAspect } = require('./dist/services/ffmpeg-media.service');
+
+  const sampleVideo = execFileSync(ffmpeg, [
+    '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=blue:s=360x640:d=2:r=15',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', '-',
+  ]);
+  const frames = await extractVideoFrames(sampleVideo, '9:16');
+  assert.ok(Array.isArray(frames) && frames.length >= 1);
+  assert.match(frames[0], /^data:image\/jpeg;base64,/);
+
+  const wideCover = execFileSync(ffmpeg, [
+    '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=green:s=1280x720',
+    '-frames:v', '1', '-c:v', 'mjpeg', '-f', 'image2pipe', '-',
+  ]);
+  const verticalCover = await normalizeCoverAspect(wideCover, '9:16');
+  assert.match(verticalCover, /^data:image\/jpeg;base64,/);
+});
+
+test('Thumbnail niche blueprints: detects Finance vs Entertainment niches and aligns 9:16 & 16:9 negative space slots', () => {
+  const {
+    detectNicheFromText,
+    assembleNicheBlueprintPrompt,
+    getPlacementForSlot,
+  } = require('./dist/services/thumbnail-blueprints');
+
+  assert.equal(
+    detectNicheFromText('How a ₹500 SIP compounds into 1 Crore with Mutual Funds and Stock Market investing'),
+    'finance'
+  );
+  assert.equal(
+    detectNicheFromText('Shinchan funny cartoon drama episode where Mitsy caught him selling Action Kamen toys'),
+    'entertainment'
+  );
+
+  const slot916Bold = getPlacementForSlot('9:16', 0);
+  assert.match(slot916Bold.negativeSpace, /Upper-middle/i);
+
+  const slot169Left = getPlacementForSlot('16:9', 0);
+  assert.match(slot169Left.subjectPlacement, /right half/i);
+  assert.match(slot169Left.negativeSpace, /Left 48%/i);
+
+  const built = assembleNicheBlueprintPrompt({
+    niche: 'finance',
+    aspectRatio: '9:16',
+    variantIndex: 0,
+    subjectFocus: 'Indian finance creator',
+    visualProof: 'glowing 3D ₹1 Crore compound chart',
+    accentColorName: 'emerald green',
+  });
+  assert.match(built, /Modern fintech editorial thumbnail design/i);
+  assert.match(built, /glowing 3D ₹1 Crore compound chart/i);
+  assert.match(built, /emerald green/i);
+  assert.doesNotMatch(built, /\[FORMAT|\[VISUAL PROOF|\[NEGATIVE SPACE|\[ACCENT COLOR/);
+});

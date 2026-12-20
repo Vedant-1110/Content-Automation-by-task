@@ -567,7 +567,8 @@ export async function publishFacebookVideo(params: {
   title?: string;
   description?: string;
   scheduledPublishTime?: number;
-}): Promise<{ id: string; url: string; scheduled: boolean }> {
+  thumbnailBuffer?: Buffer;
+}): Promise<{ id: string; url: string; scheduled: boolean; thumbnailStatus?: string }> {
   const { accessToken, externalId } = await getFacebookAccessToken(params.socialAccountId, {
     requirePageForPublishing: true,
   });
@@ -598,10 +599,32 @@ export async function publishFacebookVideo(params: {
     body: JSON.stringify(payload),
   });
   const id = res.id || `fb-video-${Date.now()}`;
+  let thumbnailStatus: string | undefined;
+
+  if (params.thumbnailBuffer && params.thumbnailBuffer.length > 0 && !id.startsWith('fb-video-')) {
+    try {
+      const form = new FormData();
+      form.append('access_token', accessToken);
+      form.append('is_preferred', 'true');
+      form.append('source', new Blob([new Uint8Array(params.thumbnailBuffer)], { type: 'image/jpeg' }), 'thumbnail.jpg');
+      const thumbRes = await fetch(`${FB_GRAPH_BASE}/${id}/thumbnails`, {
+        method: 'POST',
+        body: form,
+      });
+      const thumbJson = (await thumbRes.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+      thumbnailStatus = thumbRes.ok && thumbJson.success !== false
+        ? 'Applied ✓'
+        : `Facebook video uploaded, thumbnail skipped (${thumbJson.error?.message || thumbRes.status})`;
+    } catch (thumbErr) {
+      thumbnailStatus = `Facebook video uploaded, thumbnail skipped (${(thumbErr as Error).message})`;
+    }
+  }
+
   return {
     id,
     url: `https://www.facebook.com/${externalId}/videos/${id}`,
     scheduled: Boolean(params.scheduledPublishTime),
+    ...(thumbnailStatus ? { thumbnailStatus } : {}),
   };
 }
 

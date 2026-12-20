@@ -132,9 +132,27 @@ export function AutomationCenter() {
   const [cta, setCta] = useState('Follow and share your thoughts below');
   const [instructions, setInstructions] = useState('');
 
-  // Step 03: Cover & Thumbnail + Custom Prompt + Reference Image
-  const [canvasFormat, setCanvasFormat] = useState<'16:9' | '9:16' | '1:1'>('16:9');
+  // Step 03: Cover & Thumbnail (YouTube Shorts/Video, Instagram Reels, Facebook)
+  const [activeThumbPlatform, setActiveThumbPlatform] = useState<'youtube' | 'instagram' | 'facebook'>('youtube');
+  const [canvasFormat, setCanvasFormat] = useState<'16:9' | '9:16' | '1:1'>('9:16');
+  const [facebookThumbFormat, setFacebookThumbFormat] = useState<'9:16' | '16:9'>('9:16');
+  const [platformThumbs, setPlatformThumbs] = useState<{
+    youtube: string;
+    instagram: string;
+    facebook: string;
+  }>({ youtube: '', instagram: '', facebook: '' });
   const [customCoverPrompt, setCustomCoverPrompt] = useState('');
+  const [thumbRefMode, setThumbRefMode] = useState<
+    'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default'
+  >('keep_layout');
+  const [excludedThumbRefIds, setExcludedThumbRefIds] = useState<string[]>([]);
+  const [focusedThumbRefId, setFocusedThumbRefId] = useState('');
+  const [videoFrames, setVideoFrames] = useState<string[]>([]);
+  const [thumbWarning, setThumbWarning] = useState('');
+  const [detectedThumbNiche, setDetectedThumbNiche] = useState<{
+    id: string;
+    styleName: string;
+  } | null>(null);
   const [refImageDataUrl, setRefImageDataUrl] = useState('');
   const [refImageName, setRefImageName] = useState('');
   const [canvasArts, setCanvasArts] = useState<Art[]>([]);
@@ -163,7 +181,7 @@ export function AutomationCenter() {
   const [youtube, setYoutube] = useState({
     accountId: '',
     privacyStatus: 'private',
-    isShort: false,
+    isShort: true,
     madeForKids: false,
     synthetic: false,
     notifySubscribers: true,
@@ -272,13 +290,45 @@ export function AutomationCenter() {
   const effectiveDuration =
     duration === 'custom' ? customDuration.trim() || 'a flexible duration' : duration;
 
+  const resolveRefThumbnail = (ref: Reference): string => {
+    if (ref.thumbnailUrl && /^https?:\/\//i.test(ref.thumbnailUrl)) return ref.thumbnailUrl;
+    const ytMatch = ref.url?.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+    if (ytMatch?.[1]) return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+    return '';
+  };
+
+  const refThumbKey = (ref: Reference) => `${ref.platform}:${ref.id}`;
+  const availableThumbRefs = selectedRefs.filter(
+    (r) => Boolean(resolveRefThumbnail(r)) && !excludedThumbRefIds.includes(refThumbKey(r))
+  );
+  const getActiveCreatorThumbUrls = (
+    modeOverride?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default',
+    focusOverride?: string
+  ): string[] => {
+    const activeMode = modeOverride || thumbRefMode;
+    if (activeMode === 'custom_only') return [];
+    if (activeMode === 'merge_refs') {
+      return availableThumbRefs.map(resolveRefThumbnail).filter(Boolean).slice(0, 3);
+    }
+    const targetId = focusOverride ?? focusedThumbRefId;
+    const focused = availableThumbRefs.find((r) => refThumbKey(r) === targetId) || availableThumbRefs[0];
+    return focused ? [resolveRefThumbnail(focused)].filter(Boolean) : [];
+  };
+
   const toggleReference = (ref: Reference) => {
     setErrorMsg('');
+    const prevAutoTopic = selectedRefs.map((r) => r.title).join(' + ').slice(0, 140);
     const exists = selectedRefs.some((r) => r.id === ref.id && r.platform === ref.platform);
     if (exists) {
-      setSelectedRefs((prev) =>
-        prev.filter((r) => !(r.id === ref.id && r.platform === ref.platform))
-      );
+      const next = selectedRefs.filter((r) => !(r.id === ref.id && r.platform === ref.platform));
+      setSelectedRefs(next);
+      setExcludedThumbRefIds((prev) => prev.filter((k) => k !== refThumbKey(ref)));
+      if (!topic.trim() || topic === prevAutoTopic) {
+        setTopic(next.map((r) => r.title).join(' + ').slice(0, 140));
+      }
+      if (next.length < 2 && thumbRefMode === 'merge_refs') {
+        setThumbRefMode('keep_layout');
+      }
       return;
     }
     if (selectedRefs.length >= 3) {
@@ -287,7 +337,10 @@ export function AutomationCenter() {
     }
     const next = [...selectedRefs, ref];
     setSelectedRefs(next);
-    if (!topic.trim()) setTopic(ref.title);
+    setExcludedThumbRefIds((prev) => prev.filter((k) => k !== refThumbKey(ref)));
+    if (!topic.trim() || topic === prevAutoTopic) {
+      setTopic(next.map((r) => r.title).join(' + ').slice(0, 140));
+    }
     if (!title.trim()) setTitle(ref.title);
   };
 
@@ -345,10 +398,18 @@ export function AutomationCenter() {
           (async () => {
             const youtubeFormat =
               contentFormat === 'shorts' ? 'shorts' : contentFormat === 'videos' ? 'long' : 'all';
-            const response = await apiFetch<{ items: Array<Omit<Reference, 'platform'>> }>(
+            const response = await apiFetch<{
+              items: Array<Omit<Reference, 'platform'> & { description?: string; tags?: string[] }>;
+            }>(
               `/workspace/trends/youtube?q=${encodeURIComponent(searchQuery)}&period=30d&format=${youtubeFormat}`
             );
-            found.push(...(response.items || []).map((item) => ({ ...item, platform: 'YouTube' as const })));
+            found.push(
+              ...(response.items || []).map((item) => ({
+                ...item,
+                caption: item.caption || item.description || '',
+                platform: 'YouTube' as const,
+              }))
+            );
           })()
         );
       }
@@ -363,6 +424,8 @@ export function AutomationCenter() {
                 title: string;
                 caption?: string;
                 thumbnailUrl?: string;
+                videoUrl?: string;
+                topComments?: string[];
                 trendScore?: number;
                 viewCount?: number;
                 likeCount?: number;
@@ -379,6 +442,8 @@ export function AutomationCenter() {
                 title: item.title,
                 caption: item.caption,
                 thumbnailUrl: item.thumbnailUrl,
+                videoUrl: item.videoUrl,
+                topComments: item.topComments,
                 trendScore: item.trendScore,
                 viewCount: item.viewCount,
                 likeCount: item.likeCount,
@@ -402,6 +467,7 @@ export function AutomationCenter() {
                 title: string;
                 caption?: string;
                 thumbnailUrl?: string;
+                videoUrl?: string;
                 trendScore?: number;
                 viewCount?: number;
                 likeCount?: number;
@@ -419,6 +485,7 @@ export function AutomationCenter() {
                 title: item.title,
                 caption: item.caption,
                 thumbnailUrl: item.thumbnailUrl,
+                videoUrl: item.videoUrl,
                 trendScore: item.trendScore,
                 viewCount: item.viewCount,
                 likeCount: item.likeCount,
@@ -522,7 +589,11 @@ export function AutomationCenter() {
     });
 
     try {
-      const response = await apiFetch<{ prompt?: string; headline?: string }>('/automation/thumbnail', {
+      const response = await apiFetch<{
+        prompt?: string;
+        headline?: string;
+        detectedNiche?: { id: string; styleName: string };
+      }>('/automation/thumbnail', {
         method: 'POST',
         body: JSON.stringify({
           mode: 'script_prompt',
@@ -535,10 +606,14 @@ export function AutomationCenter() {
             voice: tone,
             language,
             nicheBrief,
+            refs: selectedRefs,
           },
         }),
       });
 
+      if (response.detectedNiche) {
+        setDetectedThumbNiche(response.detectedNiche);
+      }
       if (response.prompt) {
         setCustomCoverPrompt(response.prompt);
       }
@@ -553,39 +628,179 @@ export function AutomationCenter() {
     }
   };
 
-  const syncFinalThumbnailFromArt = async (art: Art | ReelArt | undefined, format: '16:9' | '9:16' | '1:1') => {
+  const selectThumbPlatform = (plat: 'youtube' | 'instagram' | 'facebook') => {
+    setActiveThumbPlatform(plat);
+    if (plat === 'youtube') {
+      setCanvasFormat(youtube.isShort ? '9:16' : '16:9');
+    } else if (plat === 'instagram') {
+      setCanvasFormat('9:16');
+    } else {
+      setCanvasFormat(facebookThumbFormat);
+    }
+    const existing = platformThumbs[plat];
+    if (existing) setFinalThumbnailDataUrl(existing);
+  };
+
+  const syncFinalThumbnailFromArt = async (
+    art: Art | ReelArt | undefined,
+    format: '16:9' | '9:16' | '1:1',
+    targetPlat: 'youtube' | 'instagram' | 'facebook' = activeThumbPlatform
+  ) => {
     if (!art) return;
+    let outUrl = art.image || '';
     try {
       if (format === '16:9') {
         const rendered = await renderYoutubeArt(art as Art);
-        setFinalThumbnailDataUrl(rendered.jpeg);
+        outUrl = rendered.jpeg;
       } else {
         const rendered = await renderReelArt(art as ReelArt);
-        setFinalThumbnailDataUrl(rendered.jpeg);
+        outUrl = rendered.jpeg;
       }
     } catch {
-      if (art.image) setFinalThumbnailDataUrl(art.image);
+      outUrl = art.image || '';
+    }
+    if (outUrl) {
+      setFinalThumbnailDataUrl(outUrl);
+      setPlatformThumbs((prev) => ({ ...prev, [targetPlat]: outUrl }));
     }
   };
 
-  const generateThumbnails = async (mode: 'custom' | 'concepts') => {
-    if (mode === 'custom' && customCoverPrompt.trim().length < 3) {
-      setErrorMsg('Enter a thumbnail prompt (at least 3 characters) first.');
+  const applyActiveCoverToAllPlatforms = () => {
+    const active = platformThumbs[activeThumbPlatform] || finalThumbnailDataUrl;
+    if (!active) {
+      setErrorMsg('Generate or select a thumbnail first.');
+      return;
+    }
+    setPlatformThumbs({ youtube: active, instagram: active, facebook: active });
+    setMessage('Applied this thumbnail across YouTube Shorts/Video, Instagram Reels, and Facebook.');
+  };
+
+  const generateAllThreePlatformThumbnails = async () => {
+    setErrorMsg('');
+    setMessage('');
+    const ytFmt: '9:16' | '16:9' = youtube.isShort ? '9:16' : '16:9';
+    const fbFmt: '9:16' | '16:9' = facebookThumbFormat;
+    const neededFormats = Array.from(new Set<'9:16' | '16:9'>([ytFmt, '9:16', fbFmt]));
+
+    setLoader({
+      title: 'Generating platform-specific covers for YouTube, Instagram Reels & Facebook',
+      stages: [
+        'Reading your Final Script visuals & formatting safe zones...',
+        'Rendering native 9:16 (Profile-Grid Safe) & 16:9 artwork via Gemini...',
+        'Applying typography per platform (YouTube Shorts, IG Reels, Facebook)...',
+      ],
+      accent: 'pink',
+    });
+
+    try {
+      setThumbWarning('');
+      const resultsByFormat: Partial<Record<'9:16' | '16:9', string>> = {};
+      let imageWarning = '';
+      const activeThumbUrls = getActiveCreatorThumbUrls();
+      for (const fmt of neededFormats) {
+        const res = await apiFetch<{
+          suggestedPrompt?: string;
+          detectedNiche?: { id: string; styleName: string };
+          warning?: string;
+          ideas?: Array<{
+            i: number;
+            headline: string;
+            image: string;
+            source: string;
+            prompt: string;
+            accent?: string;
+            ratio?: AspectRatio;
+          }>;
+        }>('/automation/thumbnail', {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: customCoverPrompt.trim().length >= 3 ? 'custom' : 'concepts',
+            thumbMode: thumbRefMode,
+            prompt: customCoverPrompt.trim() || undefined,
+            referenceImage: refImageDataUrl || undefined,
+            referenceThumbUrls: activeThumbUrls,
+            aspectRatio: fmt,
+            brief: { topic, title, script, audience, voice: tone, language, nicheBrief, refs: selectedRefs },
+          }),
+        });
+
+        const ideas = res.ideas || [];
+        if (res.detectedNiche) setDetectedThumbNiche(res.detectedNiche);
+        if (res.warning) imageWarning = res.warning;
+        if (!ideas.length) continue;
+
+        if (fmt === '16:9') {
+          const composed = ideas.map((idea) => compose(idea));
+          setCanvasArts(composed);
+          setSelectedArtIdx(0);
+          setFinalArtIdx(0);
+          const rendered = await renderYoutubeArt(composed[0]).catch(() => null);
+          resultsByFormat['16:9'] = rendered?.jpeg || composed[0].image || '';
+        } else {
+          const composed = ideas.map((idea) => composeReel(idea, undefined, '9:16'));
+          setReelArts(composed);
+          setSelectedReelIdx(0);
+          setFinalReelIdx(0);
+          const rendered = await renderReelArt(composed[0]).catch(() => null);
+          resultsByFormat['9:16'] = rendered?.jpeg || composed[0].image || '';
+        }
+        if (!customCoverPrompt.trim() && res.suggestedPrompt) {
+          setCustomCoverPrompt(res.suggestedPrompt);
+        }
+      }
+
+      const nextThumbs = {
+        youtube: resultsByFormat[ytFmt] || platformThumbs.youtube,
+        instagram: resultsByFormat['9:16'] || platformThumbs.instagram,
+        facebook: resultsByFormat[fbFmt] || platformThumbs.facebook,
+      };
+      setPlatformThumbs(nextThumbs);
+      const preview = nextThumbs[activeThumbPlatform] || nextThumbs.youtube || nextThumbs.instagram || nextThumbs.facebook;
+      if (preview) setFinalThumbnailDataUrl(preview);
+      if (imageWarning) setThumbWarning(imageWarning);
+      setMessage(
+        imageWarning
+          ? 'AI image quota unavailable right now — see warning below or use extracted video frame / creator ref base.'
+          : 'Generated matched thumbnails for YouTube, Instagram Reels (grid-safe), and Facebook!'
+      );
+    } catch (e) {
+      setErrorMsg((e as Error).message);
+    } finally {
+      setLoader(null);
+    }
+  };
+
+  const generateThumbnails = async (
+    mode: 'custom' | 'concepts',
+    overrides?: {
+      thumbMode?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default';
+      focusKey?: string;
+    }
+  ) => {
+    const activeThumbUrls = getActiveCreatorThumbUrls(overrides?.thumbMode, overrides?.focusKey);
+    const activeThumbMode = overrides?.thumbMode || thumbRefMode;
+    if (mode === 'custom' && customCoverPrompt.trim().length < 3 && !activeThumbUrls.length) {
+      setErrorMsg('Enter a thumbnail prompt (at least 3 characters) or keep a reference video thumbnail.');
       return;
     }
 
     setErrorMsg('');
     setMessage('');
+    setThumbWarning('');
     setLoader({
       title:
         mode === 'custom'
           ? 'Generating custom AI thumbnail'
           : 'Generating 3 AI thumbnail concepts',
       stages: [
-        refImageDataUrl
-          ? 'Analyzing your reference image + custom prompt...'
-          : 'Crafting high-contrast visual composition prompt...',
-        'Rendering AI background artwork via FLUX / Gemini...',
+        activeThumbUrls.length && refImageDataUrl
+          ? 'Preserving creator layout & swapping your face/topic...'
+          : activeThumbUrls.length
+            ? 'Analyzing creator reference thumbnail layout & lighting...'
+            : refImageDataUrl
+              ? 'Analyzing your reference image + custom prompt...'
+              : 'Crafting high-contrast visual composition prompt...',
+        'Rendering AI background artwork via Gemini / FLUX...',
         `Preparing editable ${canvasFormat} thumbnail studio...`,
       ],
       accent: 'pink',
@@ -594,6 +809,8 @@ export function AutomationCenter() {
     try {
       const response = await apiFetch<{
         suggestedPrompt?: string;
+        detectedNiche?: { id: string; styleName: string };
+        warning?: string;
         ideas?: Array<{
           i: number;
           headline: string;
@@ -607,8 +824,10 @@ export function AutomationCenter() {
         method: 'POST',
         body: JSON.stringify({
           mode,
+          thumbMode: activeThumbMode,
           prompt: customCoverPrompt.trim() || undefined,
           referenceImage: refImageDataUrl || undefined,
+          referenceThumbUrls: activeThumbUrls,
           aspectRatio: canvasFormat,
           brief: {
             topic,
@@ -618,11 +837,15 @@ export function AutomationCenter() {
             voice: tone,
             language,
             nicheBrief,
+            refs: selectedRefs,
           },
         }),
       });
 
-      if (mode === 'concepts' && !customCoverPrompt.trim() && response.suggestedPrompt) {
+      if (response.detectedNiche) {
+        setDetectedThumbNiche(response.detectedNiche);
+      }
+      if (response.suggestedPrompt && (!customCoverPrompt.trim() || activeThumbUrls.length > 0)) {
         setCustomCoverPrompt(response.suggestedPrompt);
       }
 
@@ -664,6 +887,11 @@ export function AutomationCenter() {
           await syncFinalThumbnailFromArt(composed[0], canvasFormat);
           setMessage(`Generated ${composed.length} ${canvasFormat} cover concepts. Pick or edit any concept below.`);
         }
+      }
+
+      if (response.warning) {
+        setThumbWarning(response.warning);
+        setMessage('AI image quota unavailable right now — use extracted video frame, reference base, or uploaded photo below.');
       }
     } catch (e) {
       setErrorMsg((e as Error).message);
@@ -773,7 +1001,8 @@ export function AutomationCenter() {
           hashtags: hashtags.split(/\s+/).filter(Boolean),
           facebookHashtags: facebookHashtags.split(/\s+/).filter(Boolean),
           videoUrl: videoUrl.trim() || undefined,
-          thumbnail: finalThumbnailDataUrl || undefined,
+          thumbnail: platformThumbs.youtube || platformThumbs.instagram || platformThumbs.facebook || finalThumbnailDataUrl || undefined,
+          thumbnails: platformThumbs,
           selectedRefs,
           targets: {
             ...(targets.youtube ? { youtube } : {}),
@@ -821,6 +1050,7 @@ export function AutomationCenter() {
         facebookHashtags?: string[];
         videoUrl?: string;
         thumbnail?: string;
+        thumbnails?: { youtube?: string; instagram?: string; facebook?: string };
         selectedRefs?: Reference[];
         targets?: Record<string, unknown>;
       }>('/automation/' + id);
@@ -842,7 +1072,13 @@ export function AutomationCenter() {
       setHashtags((draft.hashtags || []).join(' '));
       setFacebookHashtags((draft.facebookHashtags || []).join(' '));
       setVideoUrl(draft.videoUrl || '');
-      setFinalThumbnailDataUrl(draft.thumbnail || '');
+      const fallbackThumb = draft.thumbnail || '';
+      setFinalThumbnailDataUrl(fallbackThumb);
+      setPlatformThumbs({
+        youtube: draft.thumbnails?.youtube || fallbackThumb,
+        instagram: draft.thumbnails?.instagram || fallbackThumb,
+        facebook: draft.thumbnails?.facebook || fallbackThumb,
+      });
       if (Array.isArray(draft.selectedRefs)) setSelectedRefs(draft.selectedRefs);
       if (draft.targets) {
         setTargets({
@@ -867,6 +1103,12 @@ export function AutomationCenter() {
     setTopic('');
     setScript('');
     setSelectedRefs([]);
+    setExcludedThumbRefIds([]);
+    setFocusedThumbRefId('');
+    setThumbRefMode('keep_layout');
+    setVideoFrames([]);
+    setThumbWarning('');
+    setDetectedThumbNiche(null);
     setCustomCoverPrompt('');
     setRefImageDataUrl('');
     setRefImageName('');
@@ -875,6 +1117,7 @@ export function AutomationCenter() {
     setFinalArtIdx(-1);
     setFinalReelIdx(-1);
     setFinalThumbnailDataUrl('');
+    setPlatformThumbs({ youtube: '', instagram: '', facebook: '' });
     setCaption('');
     setDescription('');
     setTags('');
@@ -925,11 +1168,22 @@ export function AutomationCenter() {
     setVideoName('');
   };
 
-  const clearFinalThumbnail = () => {
+  const clearFinalThumbnail = (platform?: 'youtube' | 'instagram' | 'facebook') => {
+    if (platform) {
+      setPlatformThumbs((prev) => ({ ...prev, [platform]: '' }));
+      if (platform === activeThumbPlatform) {
+        setFinalThumbnailDataUrl('');
+        setFinalArtIdx(-1);
+        setFinalReelIdx(-1);
+      }
+      setMessage(`Removed ${platform} thumbnail from this package.`);
+      return;
+    }
+    setPlatformThumbs({ youtube: '', instagram: '', facebook: '' });
     setFinalThumbnailDataUrl('');
     setFinalArtIdx(-1);
     setFinalReelIdx(-1);
-    setMessage('Final thumbnail removed from this video package.');
+    setMessage('All thumbnails removed from this video package.');
   };
 
   const handleRefImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -954,8 +1208,8 @@ export function AutomationCenter() {
     }
   };
 
-  const applyRefImageToCanvasBackground = async () => {
-    if (!refImageDataUrl) return;
+  const applyDataUriToCanvasBackground = async (dataUrl: string, label: string) => {
+    if (!dataUrl) return;
     if (canvasFormat === '16:9') {
       const idx = canvasArts.length ? Math.max(selectedArtIdx, 0) : 0;
       const base = canvasArts.length
@@ -964,14 +1218,14 @@ export function AutomationCenter() {
             compose({
               i: 0,
               headline: title || topic || 'Your headline',
-              image: refImageDataUrl,
-              source: refImageName || 'Reference Image',
+              image: dataUrl,
+              source: label,
               prompt: customCoverPrompt,
             }),
           ];
       const next = base.map((art, i) =>
         i === idx
-          ? { ...art, image: refImageDataUrl, source: refImageName || 'Reference Image' }
+          ? { ...art, image: dataUrl, source: label }
           : art
       );
       setCanvasArts(next);
@@ -987,8 +1241,8 @@ export function AutomationCenter() {
               {
                 i: 0,
                 headline: title || topic || 'Your headline',
-                image: refImageDataUrl,
-                source: refImageName || 'Reference Image',
+                image: dataUrl,
+                source: label,
                 prompt: customCoverPrompt,
               },
               undefined,
@@ -997,7 +1251,7 @@ export function AutomationCenter() {
           ];
       const next = base.map((art, i) =>
         i === idx
-          ? { ...art, image: refImageDataUrl, source: refImageName || 'Reference Image' }
+          ? { ...art, image: dataUrl, source: label }
           : art
       );
       setReelArts(next);
@@ -1005,7 +1259,66 @@ export function AutomationCenter() {
       setFinalReelIdx(idx);
       await syncFinalThumbnailFromArt(next[idx], canvasFormat);
     }
-    setMessage('Applied reference image to thumbnail canvas background and updated final thumbnail.');
+    setThumbWarning('');
+    setMessage(`Loaded "${label}" onto the ${canvasFormat} thumbnail canvas!`);
+  };
+
+  const applyRefImageToCanvasBackground = async () => {
+    if (!refImageDataUrl) return;
+    await applyDataUriToCanvasBackground(refImageDataUrl, refImageName || 'Reference Photo');
+  };
+
+  const loadCreatorThumbIntoCanvas = async (ref: Reference) => {
+    const thumbUrl = resolveRefThumbnail(ref);
+    if (!thumbUrl) return;
+    setErrorMsg('');
+    setLoader({
+      title: 'Loading creator reference cover cleanly',
+      stages: [`Formatting reference cover into crisp ${canvasFormat} backdrop...`],
+      accent: 'pink',
+    });
+    try {
+      const res = await apiFetch<{ image: string }>('/automation/proxy-image', {
+        method: 'POST',
+        body: JSON.stringify({ imageUrl: thumbUrl, aspectRatio: canvasFormat }),
+      });
+      await applyDataUriToCanvasBackground(res.image, `Creator Ref: ${ref.title.slice(0, 28)}`);
+    } catch (e) {
+      setErrorMsg((e as Error).message);
+    } finally {
+      setLoader(null);
+    }
+  };
+
+  const extractFramesFromUploadedVideo = async () => {
+    if (!video && !videoUrl.trim()) {
+      setErrorMsg('Upload a video or paste a public video URL in Step 04 first.');
+      return;
+    }
+    setErrorMsg('');
+    setLoader({
+      title: 'Extracting crisp frames from your video',
+      stages: ['Capturing high-contrast keyframes with FFmpeg...'],
+      accent: 'indigo',
+    });
+    try {
+      const res = await apiFetch<{ frames: string[] }>('/automation/extract-frame', {
+        method: 'POST',
+        body: JSON.stringify({
+          video: video || undefined,
+          videoUrl: video ? undefined : videoUrl.trim(),
+          aspectRatio: canvasFormat,
+        }),
+      });
+      setVideoFrames(res.frames || []);
+      if (res.frames?.[0]) {
+        await applyDataUriToCanvasBackground(res.frames[0], 'Video Frame 1');
+      }
+    } catch (e) {
+      setErrorMsg((e as Error).message);
+    } finally {
+      setLoader(null);
+    }
   };
 
   const copyScriptText = async (key: string, text: string) => {
@@ -1076,6 +1389,13 @@ export function AutomationCenter() {
       accent: 'emerald',
     });
 
+    const primaryFallbackThumb =
+      platformThumbs.youtube ||
+      platformThumbs.instagram ||
+      platformThumbs.facebook ||
+      finalThumbnailDataUrl ||
+      undefined;
+
     const payload = {
       id: automationId || undefined,
       title: title || topic || 'Untitled video',
@@ -1086,7 +1406,12 @@ export function AutomationCenter() {
       facebookHashtags: facebookHashtags.split(/\s+/).filter(Boolean),
       video: video || undefined,
       videoUrl: videoUrl.trim() || undefined,
-      thumbnail: finalThumbnailDataUrl || undefined,
+      thumbnail: primaryFallbackThumb,
+      thumbnails: {
+        youtube: platformThumbs.youtube || primaryFallbackThumb,
+        instagram: platformThumbs.instagram || primaryFallbackThumb,
+        facebook: platformThumbs.facebook || primaryFallbackThumb,
+      },
       targets: {
         ...(targets.youtube
           ? {
@@ -1792,49 +2117,318 @@ export function AutomationCenter() {
         </section>
       )}
 
-      {/* STEP 03: Cover & Thumbnail (Prompt + Reference Image Upload + Interactive Editor) */}
+      {/* STEP 03: Cover & Thumbnail (YouTube Shorts/Video, Instagram Reels Safe, Facebook) */}
       {step === 2 && (
         <section className="space-y-4" data-format={canvasFormat}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Shared Cover &amp; Thumbnail Studio
+                Platform-Aware Cover &amp; Thumbnail Studio
               </h2>
               <p className="text-sm text-slate-500">
-                Enter your custom thumbnail prompt (and optional reference image) to generate thumbnails for YouTube, Instagram, and Facebook.
+                Create distinct covers for <strong>YouTube {youtube.isShort ? 'Shorts (9:16 · Frame 1)' : 'Video (16:9)'}</strong>, <strong>Instagram Reels (9:16 · Grid Safe)</strong>, and <strong>Facebook ({facebookThumbFormat})</strong>, or reuse one across all 3.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              {finalThumbnailDataUrl && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  <Check className="h-3.5 w-3.5" /> Final thumbnail selected
-                </span>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void generateAllThreePlatformThumbnails()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Generate All 3 Platform Covers
+              </button>
               <select
                 className="input w-48"
                 value={canvasFormat}
-                onChange={(e) => setCanvasFormat(e.target.value as typeof canvasFormat)}
+                onChange={(e) => {
+                  const fmt = e.target.value as typeof canvasFormat;
+                  setCanvasFormat(fmt);
+                  if (activeThumbPlatform === 'youtube' && (fmt === '9:16' || fmt === '16:9')) {
+                    setYoutube((prev) => ({ ...prev, isShort: fmt === '9:16' }));
+                  } else if (activeThumbPlatform === 'facebook' && (fmt === '9:16' || fmt === '16:9')) {
+                    setFacebookThumbFormat(fmt);
+                  }
+                }}
               >
-                <option value="16:9">16:9 YouTube / Facebook</option>
-                <option value="9:16">9:16 Reel / Short</option>
+                <option value="9:16">9:16 Shorts / IG &amp; FB Reel</option>
+                <option value="16:9">16:9 YouTube / FB Video</option>
                 <option value="1:1">1:1 Square Feed</option>
               </select>
             </div>
           </div>
 
-          {/* Final Script Context + AI Thumbnail Prompt & Reference Image Generator */}
+          {/* 3 Clearly Labeled Platform Thumbnail Slots */}
+          <div className="grid md:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  key: 'youtube' as const,
+                  title: 'YouTube Cover',
+                  spec: youtube.isShort ? '9:16 YouTube Short · Embedded Frame 1' : '16:9 YouTube Video · API Thumbnail',
+                  ring: 'border-rose-400 ring-2 ring-rose-500/20',
+                },
+                {
+                  key: 'instagram' as const,
+                  title: 'Instagram Reels Cover',
+                  spec: '9:16 · Profile Grid Safe (4:5 / 1:1)',
+                  ring: 'border-pink-400 ring-2 ring-pink-500/20',
+                },
+                {
+                  key: 'facebook' as const,
+                  title: 'Facebook Cover',
+                  spec: `${facebookThumbFormat} Facebook ${facebookThumbFormat === '9:16' ? 'Reel' : 'Video'} Cover`,
+                  ring: 'border-blue-400 ring-2 ring-blue-500/20',
+                },
+              ] as const
+            ).map((card) => {
+              const img = platformThumbs[card.key];
+              const active = activeThumbPlatform === card.key;
+              return (
+                <div
+                  key={card.key}
+                  onClick={() => selectThumbPlatform(card.key)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectThumbPlatform(card.key); }}
+                  className={`p-3 rounded-xl border bg-white dark:bg-slate-900 cursor-pointer transition-all space-y-2 ${
+                    active ? card.ring : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        {card.title}
+                        {active && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-[10px]">
+                            Editing
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{card.spec}</div>
+                    </div>
+                    {img && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearFinalThumbnail(card.key);
+                        }}
+                        className="text-[11px] text-rose-600 hover:underline shrink-0"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {img ? (
+                    <img
+                      src={img}
+                      alt={card.title}
+                      className="w-full h-24 object-contain rounded-lg bg-slate-950"
+                    />
+                  ) : (
+                    <div className="h-24 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[11px] text-slate-400">
+                      Click to create {card.title}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {(platformThumbs[activeThumbPlatform] || finalThumbnailDataUrl) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
+              <span className="text-slate-600 dark:text-slate-300">
+                Editing <strong>{activeThumbPlatform.toUpperCase()}</strong> cover ({canvasFormat}). Need one cover everywhere?
+              </span>
+              <button
+                type="button"
+                onClick={applyActiveCoverToAllPlatforms}
+                className="px-3 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-medium hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+              >
+                Use This Cover for All 3 Platforms
+              </button>
+            </div>
+          )}
+
+          {/* Final Script Context + Creator Reference Thumbnails + Quick Buttons + Face Upload */}
           <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ImageIcon className="h-4 w-4 text-pink-600" />
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Script-Driven &amp; Custom AI Thumbnail Generator
+                  Creator Reference Layout, Face Swap &amp; AI Thumbnail Generator
                 </h3>
               </div>
               <span className="text-xs text-slate-500">
                 Target format: {canvasFormat}
               </span>
             </div>
+
+            {thumbWarning && (
+              <div className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+                <div className="font-semibold flex items-center justify-between gap-2">
+                  <span>AI Image Provider Quota Reached ({thumbWarning})</span>
+                  <button
+                    type="button"
+                    onClick={() => setThumbWarning('')}
+                    className="text-amber-700 dark:text-amber-300 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <p>
+                  To generate brand-new AI face-swapped thumbnails, add paid quota on Gemini Image or Cloudflare Workers AI in <code>backend/.env</code>. Meanwhile you can still create crisp covers right now using <strong>Use Base Directly</strong> on a creator thumbnail, <strong>Grab Frames from Uploaded Video</strong>, or uploading your own photo!
+                </p>
+              </div>
+            )}
+
+            {/* Selected Video / Reel Reference Thumbnails (Keep Layout / Delete / Merge) */}
+            {selectedRefs.length > 0 && (
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Selected Video / Reel Thumbnails ({availableThumbRefs.length} active for cover creation)
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Keep a creator&apos;s thumbnail layout as reference, merge 2–3 thumbnails, or delete any thumbnail you don&apos;t want to mimic.
+                    </p>
+                  </div>
+                  {excludedThumbRefIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExcludedThumbRefIds([])}
+                      className="text-xs text-indigo-600 hover:underline font-medium"
+                    >
+                      Restore {excludedThumbRefIds.length} deleted
+                    </button>
+                  )}
+                </div>
+
+                {availableThumbRefs.length > 0 ? (
+                  <div className="grid sm:grid-cols-3 gap-2.5">
+                    {availableThumbRefs.map((ref) => {
+                      const k = refThumbKey(ref);
+                      const url = resolveRefThumbnail(ref);
+                      const isFocused =
+                        thumbRefMode === 'merge_refs' ||
+                        (thumbRefMode === 'keep_layout' &&
+                          (focusedThumbRefId ? focusedThumbRefId === k : availableThumbRefs[0] && refThumbKey(availableThumbRefs[0]) === k));
+                      return (
+                        <div
+                          key={k}
+                          className={`p-2 rounded-xl border bg-white dark:bg-slate-900 space-y-2 ${
+                            isFocused
+                              ? 'border-indigo-400 ring-1 ring-indigo-500/30'
+                              : 'border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="relative h-24 rounded-lg overflow-hidden bg-black">
+                            <img src={url} alt={ref.title} className="w-full h-full object-cover" />
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px]">
+                              {ref.platform}
+                            </span>
+                            <button
+                              type="button"
+                              title="Delete this video thumbnail from cover generation"
+                              onClick={() => {
+                                setExcludedThumbRefIds((prev) => [...prev, k]);
+                                if (focusedThumbRefId === k) setFocusedThumbRefId('');
+                              }}
+                              className="absolute top-1.5 right-1.5 p-1 rounded bg-rose-600/90 hover:bg-rose-700 text-white"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="text-[11px] font-medium text-slate-800 dark:text-slate-200 line-clamp-1">
+                            {ref.title}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setThumbRefMode('keep_layout');
+                                setFocusedThumbRefId(k);
+                                void generateThumbnails('concepts', { thumbMode: 'keep_layout', focusKey: k });
+                              }}
+                              className="flex-1 px-2 py-1 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-medium hover:bg-indigo-100 disabled:opacity-40"
+                            >
+                              Recreate Layout
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void loadCreatorThumbIntoCanvas(ref)}
+                              className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-[10px] hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                            >
+                              Use Base
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">
+                    All reference thumbnails excluded — creating strictly from your prompt and photo below.
+                  </div>
+                )}
+
+                {/* Quick Style Mode Selector Buttons */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                    How to build thumbnail:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={availableThumbRefs.length === 0}
+                    onClick={() => setThumbRefMode('keep_layout')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border disabled:opacity-40 ${
+                      thumbRefMode === 'keep_layout'
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    Keep Creator Layout (Swap Face &amp; Topic)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={availableThumbRefs.length < 2}
+                    onClick={() => setThumbRefMode('merge_refs')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border disabled:opacity-40 ${
+                      thumbRefMode === 'merge_refs'
+                        ? 'bg-pink-600 text-white border-pink-600'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <Layers className="h-3 w-3" /> Merge All {availableThumbRefs.length} Thumbnails
+                  </button>
+                  {thumbRefMode === 'merge_refs' && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbRefMode('custom_only')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                    >
+                      <X className="h-3 w-3" /> Cancel Merge (Make My Own)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setThumbRefMode('custom_only')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                      thumbRefMode === 'custom_only'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    My Prompt &amp; Face Only
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Final Script Paste/Copy Context Box */}
             <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
@@ -1873,22 +2467,29 @@ export function AutomationCenter() {
                 className="input text-xs leading-relaxed"
                 value={script}
                 onChange={(e) => setScript(e.target.value)}
-                placeholder="Paste or refine your Final Script here — click 'Generate 3 Thumbnails from Script' or 'Draft Prompt from Script' to create thumbnails matching the exact things mentioned in your script..."
+                placeholder="Paste or refine your Final Script here — click 'Generate 3 Thumbnails' or 'Draft Prompt from Script'..."
               />
             </div>
 
             <div className="grid lg:grid-cols-12 gap-4">
               <div className="lg:col-span-8 space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Custom Thumbnail Prompt (optional if generating directly from Final Script)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Custom Thumbnail Prompt (kept active — niche blueprint auto-filled from your script &amp; videos)
+                    </label>
+                    {detectedThumbNiche && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                        Niche Blueprint: {detectedThumbNiche.styleName}
+                      </span>
+                    )}
+                  </div>
                   <textarea
                     rows={3}
                     className="input"
                     value={customCoverPrompt}
                     onChange={(e) => setCustomCoverPrompt(e.target.value)}
-                    placeholder="Write your own visual prompt OR click 'Draft Prompt from Script' above to auto-fill from your Final Script..."
+                    placeholder="e.g., Keep creator layout, swap my smiling face on the right, dark dramatic studio light — OR click 'Draft Prompt from Script'..."
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1899,29 +2500,67 @@ export function AutomationCenter() {
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-50"
                   >
                     <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-                    Generate 3 Thumbnails from Final Script
+                    {availableThumbRefs.length && thumbRefMode !== 'custom_only'
+                      ? thumbRefMode === 'merge_refs'
+                        ? `Merge ${availableThumbRefs.length} Refs + Script (3 Ideas)`
+                        : 'Recreate Ref Layout + Face Swap (3 Ideas)'
+                      : 'Generate 3 Thumbnails from Script'}
                   </button>
                   <button
                     type="button"
-                    disabled={busy || customCoverPrompt.trim().length < 3}
+                    disabled={busy || (customCoverPrompt.trim().length < 3 && !getActiveCreatorThumbUrls().length)}
                     onClick={() => void generateThumbnails('custom')}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-sm font-medium disabled:opacity-50"
                   >
                     {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                    {refImageDataUrl ? 'Generate from Custom Prompt + Reference Image' : 'Generate from Custom Prompt'}
+                    {refImageDataUrl && getActiveCreatorThumbUrls().length
+                      ? 'Generate Face Swap from Prompt + Ref'
+                      : refImageDataUrl
+                        ? 'Generate from Prompt + Your Photo'
+                        : 'Generate Custom Prompt Cover'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || (!video && !videoUrl.trim())}
+                    onClick={() => void extractFramesFromUploadedVideo()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                    title="Upload your video in Step 04 first to extract sharp frames offline without AI quota"
+                  >
+                    <Film className="h-3.5 w-3.5 text-indigo-600" />
+                    Grab Frames from My Video
                   </button>
                 </div>
+
+                {videoFrames.length > 0 && (
+                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-2">
+                    <div className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      Extracted Video Frames (click any frame to use as thumbnail background):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {videoFrames.map((frame, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => void applyDataUriToCanvasBackground(frame, `Video Frame ${i + 1}`)}
+                          className="rounded-lg overflow-hidden border-2 border-transparent hover:border-indigo-500 bg-black"
+                        >
+                          <img src={frame} alt={`Frame ${i + 1}`} className="h-20 w-auto object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="lg:col-span-4 space-y-2">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Reference Image in Prompt (optional)
+                  Your Face / Subject Photo (optional — swaps creator face in Ref thumbnails)
                 </label>
                 {!refImageDataUrl ? (
                   <label className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:border-indigo-500 cursor-pointer text-center">
                     <Upload className="h-5 w-5 text-indigo-600" />
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                      Upload reference photo / product / face
+                      Upload your face / product photo
                     </span>
                     <span className="text-[11px] text-slate-400">PNG, JPEG, WebP · up to 10 MB</span>
                     <input
@@ -1942,7 +2581,7 @@ export function AutomationCenter() {
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="truncate text-slate-600 dark:text-slate-300">
-                        {refImageName || 'Reference image'}
+                        {refImageName || 'Your photo'}
                       </span>
                       <button
                         type="button"
@@ -1961,7 +2600,7 @@ export function AutomationCenter() {
                       onClick={() => void applyRefImageToCanvasBackground()}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium hover:bg-indigo-100 dark:hover:bg-indigo-950/70 disabled:opacity-50"
                     >
-                      Use Image as Canvas Background ({canvasFormat})
+                      Use Photo as Canvas Background ({canvasFormat})
                     </button>
                   </div>
                 )}
@@ -2115,59 +2754,102 @@ export function AutomationCenter() {
               </div>
             </div>
 
-            {/* Right: Final Selected Thumbnail Preview with Remove */}
+            {/* Right: Final Platform Thumbnail Previews (YouTube Shorts/Video, Instagram Reels, Facebook) */}
             <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <ImageIcon className="h-4 w-4 text-pink-600" />
-                  Final Selected Thumbnail Preview ({canvasFormat})
+                  Final Platform Thumbnail Previews
                 </h3>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={() => void goToStep(2)}
                     className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
-                    {finalThumbnailDataUrl ? 'Change Thumbnail' : 'Pick / Generate'}
+                    Open Thumbnail Studio
                   </button>
-                  {finalThumbnailDataUrl && (
+                  {(platformThumbs.youtube || platformThumbs.instagram || platformThumbs.facebook) && (
                     <button
                       type="button"
-                      onClick={clearFinalThumbnail}
+                      onClick={() => clearFinalThumbnail()}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30"
                     >
-                      <Trash2 className="h-3.5 w-3.5" /> Remove thumbnail
+                      <Trash2 className="h-3.5 w-3.5" /> Remove all
                     </button>
                   )}
                 </div>
               </div>
 
-              {finalThumbnailDataUrl ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-3 rounded-xl bg-slate-950/90 border border-slate-800">
-                  <img
-                    src={finalThumbnailDataUrl}
-                    alt="Final selected thumbnail"
-                    className="max-h-64 w-auto rounded-lg object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="flex-1 flex flex-col items-center justify-center p-8 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
-                  <ImageIcon className="h-8 w-8 text-slate-400" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    No final thumbnail selected
-                  </p>
-                  <p className="text-xs text-slate-500 max-w-xs">
-                    Go to <strong>03 Cover &amp; Thumbnail</strong>, generate or edit a design, and click <strong>Set as final thumbnail</strong>.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium"
-                  >
-                    Open Thumbnail Studio
-                  </button>
-                </div>
-              )}
+              <div className="grid sm:grid-cols-3 gap-3 flex-1">
+                {(
+                  [
+                    {
+                      key: 'youtube' as const,
+                      label: youtube.isShort ? 'YouTube Short' : 'YouTube Video',
+                      sub: youtube.isShort ? '9:16 · Frame 1 Cover' : '16:9 · Custom Thumb',
+                      badge: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+                    },
+                    {
+                      key: 'instagram' as const,
+                      label: 'Instagram Reel',
+                      sub: '9:16 · Profile Grid Safe',
+                      badge: 'bg-pink-100 text-pink-700 dark:bg-pink-950/60 dark:text-pink-300',
+                    },
+                    {
+                      key: 'facebook' as const,
+                      label: 'Facebook',
+                      sub: `${facebookThumbFormat} ${facebookThumbFormat === '9:16' ? 'Reel' : 'Video'}`,
+                      badge: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
+                    },
+                  ] as const
+                ).map((item) => {
+                  const thumb = platformThumbs[item.key];
+                  return (
+                    <div
+                      key={item.key}
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col gap-2"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.badge}`}>
+                          {item.label}
+                        </span>
+                        {thumb && (
+                          <button
+                            type="button"
+                            onClick={() => clearFinalThumbnail(item.key)}
+                            className="text-[11px] text-rose-600 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{item.sub}</div>
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={`${item.label} thumbnail`}
+                          className="w-full h-36 rounded-lg object-contain bg-black"
+                        />
+                      ) : (
+                        <div className="flex-1 min-h-32 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center p-2 text-center gap-1.5">
+                          <span className="text-[11px] text-slate-400">No cover set</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectThumbPlatform(item.key);
+                              void goToStep(2);
+                            }}
+                            className="text-[11px] font-medium text-indigo-600 hover:underline"
+                          >
+                            Create →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -2404,7 +3086,7 @@ export function AutomationCenter() {
                       checked={youtube.isShort}
                       onChange={(e) => setYoutube({ ...youtube, isShort: e.target.checked })}
                     />
-                    YouTube Short (skips custom thumbnail)
+                    YouTube Short (9:16 · embeds cover as Frame 1)
                   </label>
                   <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <input
@@ -2556,7 +3238,10 @@ export function AutomationCenter() {
                 <strong>Video:</strong> {hasVideo ? videoName || videoUrl : needsVideo ? 'Missing (add in Step 04)' : 'Not needed for Facebook Text Post'}
               </div>
               <div>
-                <strong>Final Thumbnail:</strong> {finalThumbnailDataUrl ? 'Attached ✓' : 'None (optional)'}
+                <strong>Platform Covers:</strong>{' '}
+                YouTube ({youtube.isShort ? '9:16 Short Frame 1' : '16:9'}) {platformThumbs.youtube ? '✓' : '—'} ·{' '}
+                Instagram ({platformThumbs.instagram ? '9:16 Safe ✓' : '—'}) ·{' '}
+                Facebook ({platformThumbs.facebook ? `${facebookThumbFormat} ✓` : '—'})
               </div>
             </div>
             <button
@@ -2840,15 +3525,28 @@ function ResultPanel({
           );
         }
         return url ? (
-          <a
-            key={key}
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:underline capitalize"
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {key} ↗
-          </a>
+          <div key={key} className="inline-flex flex-col items-end gap-0.5">
+            <a
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:underline capitalize"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {key} ↗
+            </a>
+            {result.result?.thumbnailStatus && (
+              <span
+                className={`text-[11px] ${
+                  result.result.thumbnailStatus.includes('✓') ||
+                  result.result.thumbnailStatus === 'Applied'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                Thumbnail: {result.result.thumbnailStatus}
+              </span>
+            )}
+          </div>
         ) : result.status === 'scheduled' ? (
           <span
             key={key}

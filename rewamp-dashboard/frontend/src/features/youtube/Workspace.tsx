@@ -354,6 +354,7 @@ export function YoutubeWorkspace() {
           objective,
           cta,
           instructions,
+          short,
         } = d;
         const brief = {
           topic,
@@ -368,6 +369,7 @@ export function YoutubeWorkspace() {
           objective,
           cta,
           instructions,
+          short,
         };
         const data = await api<Partial<Draft> & { ideas: Idea[] }>('creative', {
           action,

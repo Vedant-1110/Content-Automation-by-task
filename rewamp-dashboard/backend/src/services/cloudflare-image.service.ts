@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+const CLOUDFLARE_FLUX2_MODEL = '@cf/black-forest-labs/flux-2-dev';
 const CLOUDFLARE_FLUX_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
 export type CloudflareImageErrorCode =
@@ -62,13 +63,19 @@ function isValidImageBuffer(buf: Buffer): boolean {
 }
 
 /**
- * Generates an AI image using Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
- * and writes it to `outPath`.
+ * Generates an AI image using Cloudflare Workers AI
+ * (@cf/black-forest-labs/flux-2-dev with native width/height & reference image support,
+ * falling back to flux-1-schnell) and writes it to `outPath`.
  */
 export async function generateImageWithCloudflareFlux(opts: {
   prompt: string;
   outPath: string;
   steps?: number;
+  width?: number;
+  height?: number;
+  referenceImageBuffer?: Buffer;
+  extraReferenceBuffers?: Buffer[];
+  preferSchnell?: boolean;
   timeoutMs?: number;
 }): Promise<{ outPath: string; byteLength: number }> {
   const { accountId, apiToken } = getCloudflareCredentials();
@@ -82,7 +89,72 @@ export async function generateImageWithCloudflareFlux(opts: {
   }
 
   const steps = Math.max(1, Math.min(8, Math.round(opts.steps ?? 4)));
+  const width = opts.width ?? 1024;
+  const height = opts.height ?? 1024;
   const timeoutMs = opts.timeoutMs ?? 45000;
+
+  // Try FLUX.2-dev first for native 16:9 / 9:16 dimensions & image-to-image reference support
+  if (!opts.preferSchnell) {
+    try {
+      const flux2Endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+        accountId
+      )}/ai/run/${CLOUDFLARE_FLUX2_MODEL}`;
+      const form = new FormData();
+      form.append('prompt', prompt.slice(0, 1200));
+      form.append('width', String(width));
+      form.append('height', String(height));
+      const allRefBufs = [
+        ...(opts.referenceImageBuffer?.length ? [opts.referenceImageBuffer] : []),
+        ...(opts.extraReferenceBuffers || []).filter((b) => b?.length),
+      ].slice(0, 3);
+      allRefBufs.forEach((buf, idx) => {
+        form.append(
+          `input_image_${idx}`,
+          new Blob([new Uint8Array(buf)], { type: 'image/jpeg' }),
+          `ref_${idx}.jpg`
+        );
+      });
+
+      const r2 = await fetch(flux2Endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}` },
+        body: form,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (r2.ok) {
+        const ct = (r2.headers.get('content-type') || '').toLowerCase();
+        let buf2: Buffer | null = null;
+        if (ct.includes('application/json')) {
+          const payload2 = (await r2.json().catch(() => null)) as {
+            success?: boolean;
+            result?: { image?: string };
+          } | null;
+          if (payload2?.success !== false && payload2?.result?.image) {
+            buf2 = Buffer.from(payload2.result.image, 'base64');
+          }
+        } else {
+          buf2 = Buffer.from(await r2.arrayBuffer());
+        }
+        if (buf2 && isValidImageBuffer(buf2)) {
+          await fs.mkdir(path.dirname(opts.outPath), { recursive: true });
+          await fs.writeFile(opts.outPath, buf2);
+          return { outPath: opts.outPath, byteLength: buf2.length };
+        }
+      } else if (r2.status === 402 || r2.status === 429) {
+        const errTxt2 = await r2.text().catch(() => '');
+        throw new CloudflareImageError(
+          'QUOTA_EXCEEDED',
+          `Cloudflare Workers AI daily free neuron quota exceeded (${r2.status}): ${errTxt2.slice(0, 180)}`,
+          r2.status
+        );
+      }
+    } catch (err2) {
+      if (err2 instanceof CloudflareImageError) throw err2;
+      // Fall back to flux-1-schnell below for model/routing errors
+    }
+  }
+
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
     accountId
   )}/ai/run/${CLOUDFLARE_FLUX_MODEL}`;

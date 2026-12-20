@@ -14,6 +14,8 @@ import { apiFetch } from '../../lib/api';
 export type Video = {
   id: string;
   title: string;
+  description?: string;
+  tags?: string[];
   channelTitle: string;
   channelId?: string;
   avatar?: string;

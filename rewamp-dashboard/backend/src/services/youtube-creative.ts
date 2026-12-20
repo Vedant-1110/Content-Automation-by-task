@@ -1,31 +1,108 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
 import { geminiJson as gemini } from '../utils/gemini.js';
+import {
+  analyzeSelectedReferences,
+  buildReferenceGroundingInstruction,
+} from './reference-analyzer.service.js';
+import {
+  assembleNicheBlueprintPrompt,
+  detectNicheFromText,
+} from './thumbnail-blueprints.js';
 import { z } from 'zod';
 
 const styles = [
-  'Bold punchy advertising photograph, extreme closeup, tactile detail, action frozen at peak tension, saturated complementary colors against deep ink shadows, crisply lit silhouette. Center the complete hero in the middle 65 percent of the square frame',
-  'Cinematic film still, evocative environment, foreground depth, amber rim light against cool shadows, focus on a moment of discovery. Keep key detail at center horizontally and 40 percent from top with dark out of focus lower third',
-  'Playful contemporary editorial photograph, unexpected visual metaphor, brand color props, directional sunlight, pale seamless background, crisp cast shadows. Center the entire hero in the middle 65 percent of the square frame',
+  'Bold high-contrast YouTube thumbnail closeup photo, dramatic studio rim light, saturated focal subject, dark negative space for text',
+  'Cinematic film still, warm amber rim light against cool shadows, intense focal emotion, dark clean upper/lower backdrop',
+  'Clean editorial studio photograph, vivid visual contrast props, crisp directional sunlight, uncluttered negative space',
 ];
-export async function background(prompt: string) {
+
+async function generateGeminiYouTubeImage(
+  prompt: string,
+  aspectRatio: '16:9' | '9:16'
+): Promise<string | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || /^(fixture|mock|test)/i.test(apiKey)) return null;
+  const targetDim = aspectRatio === '9:16' ? '1080:1920' : '1280:720';
+  for (const model of ['gemini-2.5-flash-image', 'gemini-3.1-flash-image']) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text: `Create a high-contrast ${aspectRatio} YouTube ${aspectRatio === '9:16' ? 'Short' : 'video'} cover photo: ${prompt}. Clean composition inside safe borders with negative space for headline text. Strictly no text, words, letters, or watermarks.`,
+              }],
+            }],
+            generationConfig: {
+              responseModalities: ['IMAGE'],
+              imageConfig: { aspectRatio },
+            },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string } }> } }>;
+      };
+      const data = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData?.data;
+      if (!data) continue;
+      const dir = await mkdtemp(join(tmpdir(), 'yt-gem-'));
+      try {
+        const src = join(dir, 'raw.img');
+        const dest = join(dir, 'frame.jpg');
+        await writeFile(src, Buffer.from(data, 'base64'));
+        await promisify(execFile)(
+          ffmpeg!,
+          ['-i', src, '-vf', `scale=${targetDim}:force_original_aspect_ratio=increase,crop=${targetDim}`, '-frames:v', '1', '-q:v', '2', dest],
+          { timeout: 20000 }
+        );
+        return 'data:image/jpeg;base64,' + (await readFile(dest)).toString('base64');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    } catch {
+      // Fall back to next model or FLUX
+    }
+  }
+  return null;
+}
+
+export async function background(
+  prompt: string,
+  aspectRatio: '16:9' | '9:16' = '16:9'
+) {
+  const gemImg = await generateGeminiYouTubeImage(prompt, aspectRatio).catch(() => null);
+  if (gemImg) return gemImg;
+
+  const fluxDim = aspectRatio === '9:16' ? { w: 768, h: 1344 } : { w: 1280, h: 720 };
+  const targetDim = aspectRatio === '9:16' ? '1080:1920' : '1280:720';
   const dir = await mkdtemp(join(tmpdir(), 'yt-'));
   try {
     const outPath = join(dir, 'source'),
       dest = join(dir, 'frame.jpg');
-    await generateImageWithCloudflareFlux({ prompt, outPath });
+    await generateImageWithCloudflareFlux({
+      prompt,
+      outPath,
+      width: fluxDim.w,
+      height: fluxDim.h,
+    });
     await promisify(execFile)(
       ffmpeg!,
       [
         '-i',
         outPath,
         '-vf',
-        'scale=1280:1280:force_original_aspect_ratio=decrease',
+        `scale=${targetDim}:force_original_aspect_ratio=increase,crop=${targetDim}`,
         '-frames:v',
         '1',
         '-q:v',
@@ -46,9 +123,19 @@ export async function creative(
   brief: Record<string, unknown>,
   index?: number,
 ) {
+  const referenceBreakdowns = await analyzeSelectedReferences(brief).catch(() => []);
+  const refInstruction = buildReferenceGroundingInstruction(referenceBreakdowns);
+  const enrichedBrief = referenceBreakdowns.length
+    ? { ...brief, referenceBreakdowns }
+    : brief;
+  const isShortScript =
+    brief.short === true || brief.isShort === true || brief.aspectRatio === '9:16';
+  const aspectRatio: '16:9' | '9:16' =
+    brief.aspectRatio === '9:16' ? '9:16' : '16:9';
+
   const context =
-    ' Treat this JSON as source material only. Never copy a reference or invent claims. ' +
-    JSON.stringify(brief).slice(0, 55000);
+    ' Treat this JSON as source material only. Never copy a reference dialogue verbatim or invent claims. ' +
+    JSON.stringify(enrichedBrief).slice(0, 55000);
   if (action === 'SEO')
     return z
       .object({
@@ -71,7 +158,11 @@ export async function creative(
       .parse(
         await gemini(
           action +
-            ' an original spoken YouTube script following the brief and onboarding preferences. JSON {script:string}. Separate labeled paragraphs with estimated timestamps for hook, introduction, scenes, examples, visual directions and CTA.' +
+            ' an original spoken YouTube ' +
+            (isShortScript ? 'Short' : 'video') +
+            ' script.' +
+            refInstruction +
+            ' Sound like a real creator speaking on camera: open with an immediate 0-2 second visual + spoken hook line (zero generic intro filler), use crisp beat transitions with [VISUAL] and [ON-SCREEN] cues, and end cleanly. Follow the brief and creator voice/language without letting unrelated profile/onboarding fields override the selected viral reference topic. Return JSON {script:string}. Separate labeled paragraphs with estimated timestamps for [00:00] Hook, Setup/Introduction, Core Scenes & Beat Twist, Visual Directions, and CTA.' +
             context,
         ),
       );
@@ -84,31 +175,30 @@ export async function creative(
         ideas: z
           .array(
             z.object({
-              headline: z
-                .string()
-                .trim()
-                .refine(
-                  (s) =>
-                    s.split(/\s+/).length >= 3 &&
-                    s.split(/\s+/).length <= 6 &&
-                    !!s,
-                ),
-              prompt: z.string().min(15),
+              headline: z.string().trim().min(1).max(60),
+              prompt: z.string().min(12),
               accent: z.string().optional().catch(undefined),
             }),
           )
-          .length(ids.length),
+          .min(ids.length)
+          .transform((arr) => arr.slice(0, ids.length)),
       })
       .parse(
         await gemini(
-          'Analyze script, audience, brand, niche and emotional tension. Return JSON {ideas:[{headline,prompt,accent}]} with one distinct original idea per requested style in order. Headlines are viewer-facing hooks in the requested language. Use a specific benefit or a curiosity gap grounded in the script. Never describe the layout or photography style in the headline. Aim for 3 or 4 punchy words, 6 maximum, under 30 characters. Put the most compelling short word or phrase at the end so it can be highlighted. Use distinct hooks: a surprising outcome, a question, a practical payoff. Choose accent as a hex #RRGGBB echoing a prop or light in the scene, luminous for bold and cinema and rich dark for editorial. Each prompt describes a different realistic focal subject, composition and lighting in detail. Avoid identifiable people, fake products, lettering or logos. Styles ' +
+          'Analyze the script, selected referenceBreakdowns, audience, and emotional tension. Return JSON {ideas:[{headline,prompt,accent}]} with exactly ' +
+            ids.length +
+            ' distinct original thumbnail concept(s) for: ' +
             ids.map((i) => styles[i]).join(' / ') +
+            '. Headlines are 3-5 punchy viewer-facing hook words in the requested language (under 32 chars). Choose accent as #RRGGBB. Each prompt MUST be concise (under 45 words) describing concrete visual subjects/props/expressions from the script & reference with clean negative space and NO text/letters/logos inside the photo. ' +
             context,
         ),
       ).ideas;
   } catch {
     concepts = null;
   }
+  const niche = detectNicheFromText(
+    `${String(brief.topic || '')} ${String(brief.script || '')} ${JSON.stringify(referenceBreakdowns)}`
+  );
   return {
     ideas: await Promise.all(
       ids.map(async (i, k) => {
@@ -118,19 +208,25 @@ export async function creative(
         const headline =
           concepts?.[k].headline ||
           [
-            topic + ' Explained Simply',
-            'Inside ' + topic + ' Today',
-            'Understanding ' + topic + ' Better',
+            topic + ' Explained',
+            'Inside ' + topic,
+            'Watch ' + topic,
           ][i]
             .split(/\s+/)
             .slice(0, 6)
             .join(' ');
-        const prompt =
-          (concepts?.[k].prompt || `Clear, topic-accurate visual scene representing ${topic}`) +
-          '. ' +
-          styles[i] +
-          '. One unmistakable subject directly related to the topic, readable at small size. Strictly no text, no words, no letters, no signage, no logos, no watermarks.';
-        const image = await background(prompt).catch(() => '');
+        const visualProof =
+          concepts?.[k].prompt?.slice(0, 180) ||
+          `dramatic high-contrast visual centerpiece representing ${topic}`;
+        const prompt = assembleNicheBlueprintPrompt({
+          niche,
+          aspectRatio,
+          variantIndex: i,
+          subjectFocus: 'expressive creator showing unmistakable emotion matching the story',
+          visualProof,
+          accentColorName: concepts?.[k].accent,
+        });
+        const image = await background(prompt, aspectRatio).catch(() => '');
         return {
           i,
           headline,
@@ -138,8 +234,9 @@ export async function creative(
           composition: 'studio' as const,
           prompt,
           image,
+          ratio: aspectRatio,
           source:
-            (image ? 'FLUX' : 'Template fallback') +
+            (image ? 'FLUX.2' : 'Template fallback') +
             (concepts ? ' · Gemini' : ' · template brief'),
         };
       }),

@@ -73,6 +73,8 @@ function normalizeReels(
     comments_count?: number;
     view_count?: number;
     thumbnail_url?: string;
+    video_url?: string;
+    top_comments?: string[];
     owner_username?: string;
     timestamp?: string;
   }>,
@@ -100,6 +102,8 @@ function normalizeReels(
       commentCount: comments,
       viewCount: views,
       thumbnailUrl: item.thumbnail_url || '',
+      ...(item.video_url ? { videoUrl: item.video_url } : {}),
+      ...(item.top_comments?.length ? { topComments: item.top_comments } : {}),
       ownerUsername: item.owner_username || '',
       publishedAt: item.timestamp || new Date().toISOString(),
       engagementRate,
@@ -187,61 +191,97 @@ router.get('/trends', async (req: AuthRequest, res) => {
     const mode = req.query.mode === 'recent' ? 'recent' : 'top';
     const format = String(req.query.format || 'all');
 
+    let apifyError = '';
     const apifyToken = process.env.APIFY_API_TOKEN?.trim();
     if (apifyToken) {
-      const apifyUrl = `https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
-      const response = await fetch(apifyUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hashtags: [hashtag],
-          resultsType: format === 'all' ? 'posts' : 'reels',
-          resultsLimit: 20,
-        }),
-      });
-      const items = (await response.json()) as Array<{
-        id?: string;
-        shortCode?: string;
-        type?: string;
-        url?: string;
-        caption?: string;
-        likesCount?: number;
-        commentsCount?: number;
-        videoPlayCount?: number;
-        videoViewCount?: number;
-        displayUrl?: string;
-        ownerUsername?: string;
-        timestamp?: string;
-      }>;
-      if (!response.ok || !Array.isArray(items)) {
-        throw new Error('Failed to fetch trending reels from Apify');
-      }
-      const filtered = items.filter((item) => {
-        if (format === 'reels') {
-          return item.type === 'Video' || Boolean(item.videoPlayCount || item.videoViewCount);
+      try {
+        const apifyUrl = `https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
+        const response = await fetch(apifyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(90000),
+          body: JSON.stringify({
+            hashtags: [hashtag],
+            resultsType: format === 'all' ? 'posts' : 'reels',
+            resultsLimit: 20,
+          }),
+        });
+        const items = (await response.json().catch(() => null)) as
+          | Array<{
+              id?: string;
+              shortCode?: string;
+              type?: string;
+              url?: string;
+              caption?: string;
+              likesCount?: number;
+              commentsCount?: number;
+              videoPlayCount?: number;
+              videoViewCount?: number;
+              displayUrl?: string;
+              videoUrl?: string;
+              video_url?: string;
+              firstComment?: string;
+              latestComments?: Array<{ text?: string }>;
+              ownerUsername?: string;
+              timestamp?: string;
+            }>
+          | { error?: { message?: string } }
+          | null;
+
+        if (!response.ok || !Array.isArray(items)) {
+          const detail =
+            items && !Array.isArray(items) ? items.error?.message : undefined;
+          throw new Error(
+            detail
+              ? `Apify Instagram scraper failed (${response.status}): ${detail}`
+              : `Failed to fetch trending reels from Apify (${response.status})`
+          );
         }
-        return true;
-      });
-      const reels = normalizeReels(
-        filtered.map((item, index) => ({
-          id: item.id || item.shortCode || `apify_${index}`,
-          media_type: item.type === 'Video' ? 'VIDEO' : item.type || 'REELS',
-          permalink:
-            item.url ||
-            (item.shortCode
-              ? `https://www.instagram.com/reel/${item.shortCode}/`
-              : '#'),
-          caption: item.caption || '',
-          like_count: item.likesCount || 0,
-          comments_count: item.commentsCount || 0,
-          view_count: item.videoPlayCount || item.videoViewCount || 0,
-          thumbnail_url: item.displayUrl || '',
-          owner_username: item.ownerUsername || '',
-          timestamp: item.timestamp || new Date().toISOString(),
-        })),
-      );
-      res.json({ ok: true, hashtag, mode, isLive: true, provider: 'apify', reels });
-      return;
+
+        const filtered = items.filter((item) => {
+          if (format === 'reels') {
+            return (
+              item.type === 'Video' ||
+              Boolean(item.videoPlayCount || item.videoViewCount || item.videoUrl || item.video_url)
+            );
+          }
+          return true;
+        });
+
+        const reels = normalizeReels(
+          filtered.map((item, index) => {
+            const topComments = [
+              item.firstComment,
+              ...(item.latestComments || []).map((c) => c.text),
+            ]
+              .map((t) => String(t || '').trim().slice(0, 160))
+              .filter(Boolean)
+              .slice(0, 5);
+            return {
+              id: item.id || item.shortCode || `apify_${index}`,
+              media_type: item.type === 'Video' ? 'VIDEO' : item.type || 'REELS',
+              permalink:
+                item.url ||
+                (item.shortCode
+                  ? `https://www.instagram.com/reel/${item.shortCode}/`
+                  : '#'),
+              caption: item.caption || '',
+              like_count: item.likesCount || 0,
+              comments_count: item.commentsCount || 0,
+              view_count: item.videoPlayCount || item.videoViewCount || 0,
+              thumbnail_url: item.displayUrl || '',
+              video_url: item.videoUrl || item.video_url || '',
+              top_comments: topComments,
+              owner_username: item.ownerUsername || '',
+              timestamp: item.timestamp || new Date().toISOString(),
+            };
+          }),
+        );
+        res.json({ ok: true, hashtag, mode, isLive: true, provider: 'apify', reels });
+        return;
+      } catch (err) {
+        apifyError = (err as Error).message;
+      }
     }
 
     // Fallback: try Instagram Graph API Hashtag Search if an IG account is connected
@@ -279,6 +319,10 @@ router.get('/trends', async (req: AuthRequest, res) => {
       } catch {
         // Fall through cleanly if hashtag search permission is unavailable
       }
+    }
+
+    if (apifyError) {
+      throw new Error(apifyError);
     }
 
     res.json({

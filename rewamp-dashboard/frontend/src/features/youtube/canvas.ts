@@ -224,36 +224,13 @@ export async function render(a: Art) {
     );
     g.filter = 'none';
   } else {
-    // Editorial geometric compositions for offline use.
-    g.save();
-    g.translate([966, 640, 310][a.i], [340, 234, 350][a.i]);
-    g.rotate(-0.32);
-    for (let j = 0; j < 13; j++) {
-      g.strokeStyle =
-        j % 3 === 0 ? '#ff8258' : j % 3 === 1 ? a.accent : '#939cfa';
-      g.lineWidth = 20;
-      g.beginPath();
-      if (a.i === 2)
-        g.roundRect(
-          -248 + j * 16,
-          -248 + j * 16,
-          496 - j * 32,
-          496 - j * 32,
-          54,
-        );
-      else
-        g.ellipse(
-          0,
-          j * 17 - 95,
-          300 - j * 12,
-          160 - j * 9,
-          j * 0.1,
-          0,
-          Math.PI * 2,
-        );
-      g.stroke();
-    }
-    g.restore();
+    // Clean minimal studio backdrop gradient instead of spiral doodle fallback
+    const mesh = g.createRadialGradient(900, 320, 40, 640, 360, 820);
+    mesh.addColorStop(0, a.i === 2 ? '#e2e8f0' : '#1e293b');
+    mesh.addColorStop(0.6, a.i === 2 ? '#f1f5f9' : '#0f172a');
+    mesh.addColorStop(1, a.i === 2 ? '#cbd5e1' : '#060a14');
+    g.fillStyle = mesh;
+    g.fillRect(0, 0, 1280, 720);
   }
   const veil =
     a.i === 1
@@ -327,10 +304,13 @@ export async function render(a: Art) {
         if (l.highlight && score() < 3.5) {
           g.save();
           g.shadowBlur = 0;
-          g.globalAlpha = 0.89;
+          g.globalAlpha = 0.9;
           g.fillStyle = luminance(ink) > 0.18 ? '#070c14' : '#ffffff';
+          const padX = 14;
+          const pillX = Math.max(36, left - padX);
+          const pillW = Math.min(1280 - pillX - 36, width + padX * 2);
           g.beginPath();
-          g.roundRect(left - 10, yy - size * 0.54, width + 20, size * 1.08, 10);
+          g.roundRect(pillX, yy - size * 0.54, pillW, size * 1.08, 10);
           g.fill();
           g.restore();
         }
