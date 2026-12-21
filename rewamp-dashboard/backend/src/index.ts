@@ -14,6 +14,7 @@ import nicheBriefRoutes from './routes/nicheBrief.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
 import studioRoutes from './routes/studio.routes.js';
 import thumbnailRoutes from './routes/thumbnail.routes.js';
+import { startWeeklyTrendingScheduler } from './trending/weeklyMaintenance.js';
 import trendsRoutes from './routes/trends.routes.js';
 import instagramRoutes from './routes/instagram.routes.js';
 import youtubeRoutes from './routes/youtube.routes.js';
@@ -119,5 +120,6 @@ async function seedDefaults() {
 app.listen(PORT, () => {
   console.log(`Backend server listening on http://localhost:${PORT}`);
   void seedDefaults();
+  startWeeklyTrendingScheduler();
   startInstagramReelScheduler();
 });

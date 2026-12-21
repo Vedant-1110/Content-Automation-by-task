@@ -63,6 +63,22 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
   const [syncJobs, setSyncJobs] = useState<SyncJob[]>([]);
+  const [trendingStatus, setTrendingStatus] = useState<{
+    totalTrendItems: number;
+    totalKeywords: number;
+    nextScheduledAt: string;
+    isRunning: boolean;
+    lastSuccess: { completedAt: string; expiredRemoved: number } | null;
+    logs: Array<{
+      id: string;
+      startedAt: string;
+      status: string;
+      totalFetched: number;
+      expiredRemoved: number;
+      errorMessage: string | null;
+    }>;
+  } | null>(null);
+  const [refreshingTrending, setRefreshingTrending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'USER' as 'USER' | 'ADMIN' });
@@ -72,16 +88,18 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
     setLoading(true);
     setError(null);
     try {
-      const [s, u, a, j] = await Promise.all([
+      const [s, u, a, j, tm] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<{ users: AdminUser[] }>('/admin/users'),
         apiFetch<{ accounts: AdminAccount[] }>('/admin/accounts'),
         apiFetch<{ jobs: SyncJob[] }>('/admin/sync-jobs'),
+        apiFetch<typeof trendingStatus>('/admin/trending-maintenance').catch(() => null),
       ]);
       setStats(s);
       setUsers(u.users);
       setAccounts(a.accounts);
       setSyncJobs(j.jobs);
+      if (tm) setTrendingStatus(tm);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -200,6 +218,63 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
               <div className="flex items-center justify-between">
                 <span className="text-slate-600 dark:text-slate-400">Failed Sync Jobs</span>
                 <span className="font-medium text-rose-600">{stats.failedSyncJobs}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {trendingStatus && activeTab === 'overview' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Trend Data Management (trending_db)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Auto-refreshes every Monday at 12:00 AM (Asia/Kolkata). Next:{' '}
+                {new Date(trendingStatus.nextScheduledAt).toLocaleString()}
+              </p>
+            </div>
+            <button
+              onClick={async () => {
+                setRefreshingTrending(true);
+                setError(null);
+                try {
+                  await apiFetch('/admin/trending-maintenance/refresh', { method: 'POST' });
+                  await loadData();
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setRefreshingTrending(false);
+                }
+              }}
+              disabled={refreshingTrending || trendingStatus.isRunning}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshingTrending ? 'animate-spin' : ''}`} />
+              {refreshingTrending ? 'Refreshing...' : 'Refresh Now'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-xs text-slate-500">Total Trending Records</div>
+              <div className="text-lg font-semibold text-slate-900 dark:text-white">
+                {trendingStatus.totalTrendItems.toLocaleString()}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-xs text-slate-500">Total Keywords</div>
+              <div className="text-lg font-semibold text-slate-900 dark:text-white">
+                {trendingStatus.totalKeywords.toLocaleString()}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+              <div className="text-xs text-slate-500">Last Successful Refresh</div>
+              <div className="text-xs font-medium text-slate-900 dark:text-white mt-1">
+                {trendingStatus.lastSuccess?.completedAt
+                  ? new Date(trendingStatus.lastSuccess.completedAt).toLocaleString()
+                  : 'Never'}
               </div>
             </div>
           </div>

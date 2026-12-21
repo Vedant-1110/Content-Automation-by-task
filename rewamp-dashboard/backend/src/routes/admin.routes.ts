@@ -3,6 +3,12 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth, requireRole } from '../middleware/auth.js';
+import { getTrendingApiPrisma as getTrendingPrisma } from '../utils/trendingPrisma.js';
+import {
+  getNextMondayMidnightIST,
+  isRefreshCurrentlyRunning,
+  runWeeklyTrendingRefresh,
+} from '../trending/weeklyMaintenance.js';
 import { getTrendingSourcesHealth } from '../services/trendingRead.service.js';
 
 const router = Router();
@@ -223,6 +229,55 @@ router.get('/logs', async (_req: AuthRequest, res: Response): Promise<void> => {
 router.get('/trending-health', async (_req: AuthRequest, res: Response): Promise<void> => {
   const health = await getTrendingSourcesHealth();
   res.json(health);
+});
+
+router.get('/trending-maintenance', async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const db = getTrendingPrisma();
+    if (!db) {
+      res.status(503).json({ error: 'TRENDING_DATABASE_URL is not configured' });
+      return;
+    }
+
+    const [totalTrendItems, totalKeywords, lastSuccess, logs] = await Promise.all([
+      db.trendItem.count(),
+      db.trendKeyword.count(),
+      db.weeklyRefreshLog.findFirst({
+        where: { status: 'SUCCEEDED' },
+        orderBy: { completedAt: 'desc' },
+      }),
+      db.weeklyRefreshLog.findMany({
+        orderBy: { startedAt: 'desc' },
+        take: 15,
+      }),
+    ]);
+
+    res.json({
+      totalTrendItems,
+      totalKeywords,
+      lastSuccess,
+      nextScheduledAt: getNextMondayMidnightIST(),
+      isRunning: isRefreshCurrentlyRunning(),
+      logs,
+    });
+  } catch (err) {
+    console.error('Trending maintenance status error:', err);
+    res.status(500).json({ error: 'Failed to load trending maintenance status' });
+  }
+});
+
+router.post('/trending-maintenance/refresh', async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (isRefreshCurrentlyRunning()) {
+      res.status(409).json({ error: 'A weekly trending refresh is already running.' });
+      return;
+    }
+    const log = await runWeeklyTrendingRefresh();
+    res.json({ ok: true, log });
+  } catch (err) {
+    console.error('Manual trending refresh error:', err);
+    res.status(500).json({ error: (err as Error).message || 'Manual refresh failed' });
+  }
 });
 
 export default router;

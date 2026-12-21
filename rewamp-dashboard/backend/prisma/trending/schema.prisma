@@ -44,6 +44,24 @@ model TrendSource {
   @@map("trend_sources")
 }
 
+model WeeklyRefreshLog {
+  id                String    @id @default(cuid())
+  startedAt         DateTime  @default(now()) @map("started_at")
+  completedAt       DateTime? @map("completed_at")
+  status            RunStatus @default(RUNNING)
+  sourcesProcessed  String[]  @default([]) @map("sources_processed")
+  totalFetched      Int       @default(0) @map("total_fetched")
+  insertedCount     Int       @default(0) @map("inserted_count")
+  updatedCount      Int       @default(0) @map("updated_count")
+  duplicatesRemoved Int       @default(0) @map("duplicates_removed")
+  expiredRemoved    Int       @default(0) @map("expired_removed")
+  errorMessage      String?   @map("error_message")
+  nextScheduledAt   DateTime? @map("next_scheduled_at")
+
+  @@index([startedAt])
+  @@map("weekly_refresh_logs")
+}
+
 model IngestionTarget {
   id            String    @id @default(cuid())
   sourceId      String    @map("source_id")
