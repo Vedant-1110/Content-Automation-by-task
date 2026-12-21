@@ -317,6 +317,7 @@ export async function generateAutomationScripts(
     creatorProfile: {
       brand: ctx.brand,
       preferences: ctx.preferences,
+      topics: ctx.topics,
       ...(useNicheBrief ? { nicheBrief: input.brief.nicheBrief || ctx.nicheBrief } : {}),
     },
   }).slice(0, 55000);

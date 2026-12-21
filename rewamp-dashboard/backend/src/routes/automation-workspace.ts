@@ -163,13 +163,31 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
 
     const ctx = await loadCreatorContext({ userId, workspaceId });
     const brief = ctx.nicheBrief as { pillars?: unknown; niche?: string } | null;
-    const pref = ctx.preferences as { topics?: unknown; niche?: string } | null;
+    const pref = (ctx.preferences || {}) as Record<string, unknown>;
+    const topicsData = (ctx.topics || {}) as Record<string, unknown>;
 
-    const rawPillars = Array.isArray(brief?.pillars)
-      ? (brief.pillars as unknown[]).map((p) => (typeof p === 'string' ? p : (p as { name?: string })?.name || '')).filter(Boolean)
-      : [];
-    const rawTopics = Array.isArray(pref?.topics) ? (pref.topics as string[]).filter(Boolean) : [];
-    const nicheText = String(brief?.niche || pref?.niche || '').trim();
+    const extractStrings = (val: unknown): string[] => {
+      if (Array.isArray(val)) {
+        return val
+          .map((item) => (typeof item === 'string' ? item : (item as { name?: string; label?: string })?.name || (item as { label?: string })?.label || ''))
+          .filter(Boolean);
+      }
+      if (typeof val === 'string' && val.trim()) {
+        return val.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+      return [];
+    };
+
+    const rawPillars = extractStrings(brief?.pillars);
+    const rawTopics = [
+      ...extractStrings(topicsData.topics),
+      ...extractStrings(topicsData.selectedTopics),
+      ...extractStrings(topicsData.interests),
+      ...extractStrings(topicsData.keywords),
+      ...extractStrings(pref.topics),
+      ...extractStrings(pref.interests),
+    ];
+    const nicheText = String(brief?.niche || pref.niche || pref.industry || pref.contentNiche || '').trim();
     const suggestedTopics = [...new Set([...rawPillars, ...rawTopics, ...(nicheText ? [nicheText] : [])])]
       .map((t) => t.trim())
       .filter(Boolean)

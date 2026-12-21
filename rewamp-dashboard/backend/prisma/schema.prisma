@@ -401,6 +401,10 @@ model NicheBrief {
   id                   String          @id @default(cuid())
   workspaceId          String
   createdById          String
+  profileId            String?
+  profileName          String?
+  isActiveProfile      Boolean         @default(false)
+  isArchived           Boolean         @default(false)
   version              Int             @default(1)
   isCurrent            Boolean         @default(true)
   category             String
@@ -408,9 +412,12 @@ model NicheBrief {
   persona              String
   positioningStatement String
   createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @default(now()) @updatedAt
   pillars              ContentPillar[]
 
   @@index([workspaceId, isCurrent])
+  @@index([workspaceId, profileId, isCurrent])
+  @@index([workspaceId, isActiveProfile])
 }
 
 model ContentPillar {

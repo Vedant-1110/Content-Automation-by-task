@@ -8,7 +8,7 @@ import { ProductionCalendar } from './ProductionCalendar';
 type Goal = { id: string; name: string; target: number; unit: string; deadline: string; current: number };
 type Collaborator = { id: string; name: string; handle: string; platform: string; status: string; notes: string };
 type Task = { id: string; title: string; stage: 'shoot' | 'edit' | 'review' | 'post' | 'backup'; dueAt: string; assignee: string; status: 'todo' | 'in_progress' | 'done'; backupPlan: string };
-type Creator = { id: string; title: string; channelTitle: string; thumbnailUrl: string; viewCount: number; likeCount: number; commentCount: number; engagementRate: number; trendScore: number; url: string };
+type Creator = { id: string; title: string; channelTitle: string; thumbnailUrl: string; viewCount: number; likeCount: number; commentCount: number; engagementRate: number; trendScore: number; url: string; platform: 'YouTube' | 'Instagram' | 'Facebook' };
 
 const id = () => crypto.randomUUID();
 const emptyGoal = (): Goal => ({ id: id(), name: '', target: 0, unit: 'followers', deadline: '', current: 0 });
@@ -33,16 +33,82 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
 
   const load = async (searchQuery = query) => {
     setLoading(true);
-    const encodedQuery = searchQuery.trim() ? `&q=${encodeURIComponent(searchQuery.trim())}` : '';
-    const results = await Promise.allSettled([
+    const q = searchQuery.trim();
+    const encodedQuery = q ? `&q=${encodeURIComponent(q)}` : '';
+    const mergeAndSet = (incoming: Creator[]) => {
+      setCreators((prev) => {
+        const map = new Map<string, Creator>();
+        for (const item of [...prev, ...incoming]) {
+          map.set(`${item.platform}-${item.id || item.title}`, item);
+        }
+        return Array.from(map.values())
+          .sort((a, b) => (b.trendScore || 0) - (a.trendScore || 0))
+          .slice(0, 10);
+      });
+    };
+
+    setCreators([]);
+
+    // Fast path: YouTube + Strategy + Profile + Preferences
+    const fastResults = await Promise.allSettled([
       apiFetch<{ strategy: typeof strategy }>('/strategy'),
-      apiFetch<{ items: Creator[] }>(`/workspace/trends/youtube?pool=creators&regionCode=US&period=90d${encodedQuery}`),
+      apiFetch<{ items: Array<Omit<Creator, 'platform'>> }>(`/workspace/trends/youtube?pool=creators&regionCode=IN&period=90d${encodedQuery}`),
       apiFetch<typeof profile>('/workspace/analytics/overview'),
       apiFetch<{ data?: Record<string, unknown> }>('/onboarding/preferences'),
     ]);
-    const [strategyResult, creatorsResult, profileResult, preferencesResult] = results;
+    const [strategyResult, ytResult, profileResult, preferencesResult] = fastResults;
     if (strategyResult.status === 'fulfilled') setStrategy(strategyResult.value.strategy || {});
-    if (creatorsResult.status === 'fulfilled') setCreators(creatorsResult.value.items || []);
+    if (ytResult.status === 'fulfilled') {
+      mergeAndSet((ytResult.value.items || []).map((c) => ({ ...c, platform: 'YouTube' as const })));
+    }
+    setLoading(false);
+
+    // Background path: Instagram & Facebook (progressive merge so UI never blocks)
+    void apiFetch<{ reels?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/instagram/trends?q=${encodeURIComponent(q || 'creators')}&mode=top`)
+      .then((res) => {
+        mergeAndSet((res.reels || []).map((r) => {
+          const views = r.viewCount || 0;
+          const likes = r.likeCount || 0;
+          const comments = r.commentCount || 0;
+          return {
+            id: r.id,
+            title: r.title || r.caption?.slice(0, 80) || 'Instagram Reel',
+            channelTitle: r.ownerUsername || 'Instagram Creator',
+            thumbnailUrl: r.thumbnailUrl || '',
+            url: r.permalink || 'https://instagram.com',
+            viewCount: views,
+            likeCount: likes,
+            commentCount: comments,
+            engagementRate: views > 0 ? ((likes + comments) / views) * 100 : 0,
+            trendScore: r.trendScore || 0,
+            platform: 'Instagram' as const,
+          };
+        }));
+      })
+      .catch(() => {});
+
+    void apiFetch<{ videos?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/facebook/trends?q=${encodeURIComponent(q || 'creators')}&mode=top`)
+      .then((res) => {
+        mergeAndSet((res.videos || []).map((v) => {
+          const views = v.viewCount || 0;
+          const likes = v.likeCount || 0;
+          const comments = v.commentCount || 0;
+          return {
+            id: v.id,
+            title: v.title || v.caption?.slice(0, 80) || 'Facebook Video',
+            channelTitle: v.ownerUsername || 'Facebook Creator',
+            thumbnailUrl: v.thumbnailUrl || '',
+            url: v.permalink || 'https://facebook.com',
+            viewCount: views,
+            likeCount: likes,
+            commentCount: comments,
+            engagementRate: views > 0 ? ((likes + comments) / views) * 100 : 0,
+            trendScore: v.trendScore || 0,
+            platform: 'Facebook' as const,
+          };
+        }));
+      })
+      .catch(() => {});
     if (profileResult.status === 'fulfilled' && preferencesResult.status === 'fulfilled') {
       setProfile({ ...profileResult.value, preferences: preferencesResult.value.data || {} });
     }
@@ -65,7 +131,7 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
 
     {tab === 'profile' ? <section className="space-y-4"><ProfileAnalysis /></section> : tab === 'calendar' ? <section className="space-y-4"><ProductionCalendar /></section> : <>
 
-    {tab === 'research' && <section className="space-y-4"><div className="flex gap-2"><input className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search creators, topics, or videos" /><button className="px-4 py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50" disabled={loading} onClick={() => void load(query)}>{loading ? 'Loading…' : 'Refresh research'}</button></div><p className="text-sm text-slate-500">Top 15 creator/video opportunities ranked by views, engagement, velocity, and recency. Open the source to inspect the creator directly.</p><div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">{filtered.map((c, i) => <article key={c.id || `${c.title}-${i}`} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"><img src={c.thumbnailUrl} alt="" className="w-full h-40 object-cover" /><div className="p-4 space-y-2"><div className="text-xs text-indigo-600 font-semibold">#{i + 1} · {c.channelTitle}</div><h3 className="font-semibold text-slate-900 dark:text-white">{c.title}</h3><p className="text-xs text-slate-500">{c.viewCount.toLocaleString()} views · {c.likeCount.toLocaleString()} likes · {c.commentCount.toLocaleString()} comments</p><div className="flex justify-between text-xs"><span className="text-emerald-600">{c.engagementRate.toFixed(2)}% engagement</span><span>Trend {c.trendScore}/100</span></div><a className="text-xs text-indigo-600 hover:underline" href={c.url} target="_blank" rel="noreferrer">Research on YouTube →</a></div></article>)}{!loading && !filtered.length && <div className="md:col-span-2 lg:col-span-3 p-8 rounded-xl border border-dashed text-center text-sm text-slate-500">No creator content found. Check the search term, refresh, or connect/configure a YouTube data source.</div>}</div></section>}
+    {tab === 'research' && <section className="space-y-4"><div className="flex gap-2"><input className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search creators, topics, or videos" /><button className="px-4 py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50" disabled={loading} onClick={() => void load(query)}>{loading ? 'Loading…' : 'Refresh research'}</button></div><p className="text-sm text-slate-500">Top 10 creators across YouTube, Instagram &amp; Facebook ranked by views, engagement, velocity, and recency. Open the source to inspect the creator directly.</p><div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">{filtered.map((c, i) => <article key={`${c.platform}-${c.id || c.title}-${i}`} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"><img src={c.thumbnailUrl} alt="" className="w-full h-40 object-cover" /><div className="p-4 space-y-2"><div className="flex items-center justify-between text-xs"><span className="text-indigo-600 font-semibold">#{i + 1} · {c.channelTitle}</span><span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">{c.platform}</span></div><h3 className="font-semibold text-slate-900 dark:text-white">{c.title}</h3><p className="text-xs text-slate-500">{c.viewCount.toLocaleString()} views · {c.likeCount.toLocaleString()} likes · {c.commentCount.toLocaleString()} comments</p><div className="flex justify-between text-xs"><span className="text-emerald-600">{c.engagementRate.toFixed(2)}% engagement</span><span>Trend {c.trendScore}/100</span></div><a className="text-xs text-indigo-600 hover:underline" href={c.url} target="_blank" rel="noreferrer">Research on {c.platform} →</a></div></article>)}{!loading && !filtered.length && <div className="md:col-span-2 lg:col-span-3 p-8 rounded-xl border border-dashed text-center text-sm text-slate-500">No creator content found. Check the search term, refresh, or connect/configure a data source.</div>}</div></section>}
 
     {tab === 'profile' && <section className="space-y-4"><h2 className="text-lg font-semibold">Profile and audience analysis</h2><div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{[['Subscribers', profile.summary?.totalSubscribers || 0], ['Views', profile.summary?.totalViews || 0], ['Likes', profile.summary?.totalLikes || 0], ['Videos', profile.summary?.totalVideos || 0]].map(([label, value]) => <div key={label} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"><p className="text-xs text-slate-500">{label}</p><strong className="text-2xl">{Number(value).toLocaleString()}</strong></div>)}</div><div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><h3 className="font-semibold mb-3">Connected profile mix</h3>{(profile.accounts || []).map((account) => <div key={account.name} className="flex justify-between py-2 border-b last:border-0 border-slate-100 dark:border-slate-800"><span>{account.name} · {account.platform}</span><span>{account.followerCount.toLocaleString()} followers</span></div>)}</div><div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><h3 className="font-semibold mb-3">Audience and publishing profile</h3><div className="grid md:grid-cols-2 gap-3 text-sm">{Object.entries(profile.preferences || {}).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => <div key={key} className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><span className="text-xs text-slate-500 block">{key}</span>{Array.isArray(value) ? value.join(', ') : String(value)}</div>)}</div><p className="text-xs text-slate-500 mt-3">These audience, language, format, and posting-time preferences are used to shape content recommendations.</p></div></section>}
 

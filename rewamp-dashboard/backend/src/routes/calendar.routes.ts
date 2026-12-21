@@ -72,21 +72,26 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     const targets = body.targets && typeof body.targets === 'object' ? body.targets as Record<string, unknown> : {};
     for (const [platform, target] of Object.entries(targets)) {
       const value = target && typeof target === 'object' ? target as Record<string, unknown> : {};
-      const at = typeof value.scheduleAt === 'string' ? value.scheduleAt : record.scheduledFor?.toISOString();
+      const at =
+        typeof value.scheduleAt === 'string'
+          ? value.scheduleAt
+          : record.scheduledFor?.toISOString() ||
+            (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
       if (inRange(at, from, to)) events.push({ id: `draft-${record.id}-${platform}`, kind: 'content', title: record.title, platform: platform.toUpperCase(), accountId: value.accountId || value.pageId || null, startAt: at, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
     }
-    if (Object.keys(targets).length === 0 && inRange(record.scheduledFor, from, to)) events.push({ id: `draft-${record.id}`, kind: 'content', title: record.title, platform: record.platform, startAt: record.scheduledFor, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
+    const fallbackAt = record.scheduledFor?.toISOString() || (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
+    if (Object.keys(targets).length === 0 && inRange(fallbackAt, from, to)) events.push({ id: `draft-${record.id}`, kind: 'content', title: record.title, platform: record.platform, startAt: fallbackAt, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
   }
   for (const record of youtubeDrafts) {
     const state = record.state && typeof record.state === 'object' && !Array.isArray(record.state) ? record.state as Record<string, unknown> : {};
     const result = record.result && typeof record.result === 'object' && !Array.isArray(record.result) ? record.result as Record<string, unknown> : {};
-    const at = typeof result.publishAt === 'string' ? result.publishAt : typeof state.schedule === 'string' ? state.schedule : null;
+    const at = typeof result.publishAt === 'string' ? result.publishAt : typeof state.schedule === 'string' ? state.schedule : record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : null;
     if (inRange(at, from, to)) events.push({ id: `youtube-${record.id}`, kind: 'content', title: record.title, platform: 'YOUTUBE', startAt: at, status: record.status.toLowerCase(), contentId: record.id, url: typeof result.url === 'string' ? result.url : undefined, createdAt: record.createdAt, updatedAt: record.updatedAt });
   }
   for (const record of instagramDrafts) {
     const state = record.state && typeof record.state === 'object' && !Array.isArray(record.state) ? record.state as Record<string, unknown> : {};
     const result = record.result && typeof record.result === 'object' && !Array.isArray(record.result) ? record.result as Record<string, unknown> : {};
-    const at = typeof state.scheduleAt === 'string' ? state.scheduleAt : typeof result.scheduledAt === 'string' ? result.scheduledAt : null;
+    const at = typeof state.scheduleAt === 'string' ? state.scheduleAt : typeof result.scheduledAt === 'string' ? result.scheduledAt : record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : null;
     if (inRange(at, from, to)) events.push({ id: `instagram-${record.id}`, kind: 'content', title: record.title, platform: 'INSTAGRAM', startAt: at, status: record.status.toLowerCase(), contentId: record.id, url: typeof result.url === 'string' ? result.url : undefined, createdAt: record.updatedAt, updatedAt: record.updatedAt });
   }
   for (const video of videos) {

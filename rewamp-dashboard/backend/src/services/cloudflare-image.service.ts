@@ -93,6 +93,11 @@ export async function generateImageWithCloudflareFlux(opts: {
   const height = opts.height ?? 1024;
   const timeoutMs = opts.timeoutMs ?? 45000;
 
+  const maskedAccount = accountId.length > 8 ? `${accountId.slice(0, 4)}...${accountId.slice(-4)}` : '****';
+  console.info(
+    `[CloudflareImage] account=${maskedAccount} model=${opts.preferSchnell ? CLOUDFLARE_FLUX_MODEL : CLOUDFLARE_FLUX2_MODEL} dims=${width}x${height}`
+  );
+
   // Try FLUX.2-dev first for native 16:9 / 9:16 dimensions & image-to-image reference support
   if (!opts.preferSchnell) {
     try {

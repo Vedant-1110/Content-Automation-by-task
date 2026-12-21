@@ -35,7 +35,7 @@ const USER_NAV: NavItem[] = [
   { to: '/dashboard/inbox', label: 'Smart Inbox', icon: MessageSquare },
   { to: '/dashboard/trends', label: 'Trend Discovery', icon: TrendingUp },
   { to: '/dashboard/automation', label: 'Automation Center', icon: Video },
-  { to: '/dashboard/niche-brief', label: 'Niche Brief', icon: Layers },
+  { to: '/dashboard/niche-brief', label: 'Niche Library', icon: Layers },
   { to: '/dashboard/strategy', label: 'Strategy Center', icon: Target },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
