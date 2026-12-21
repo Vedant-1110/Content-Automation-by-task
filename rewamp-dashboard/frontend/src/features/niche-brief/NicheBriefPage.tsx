@@ -517,6 +517,12 @@ export function NicheBriefPage() {
               </button>
             </div>
 
+            {error && (
+              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-sm">
+                {error}
+              </div>
+            )}
+
             <form onSubmit={(e) => void handleSaveForm(e, false)} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
