@@ -1,4 +1,7 @@
 import { Router, Response } from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
@@ -6,14 +9,20 @@ import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
 import { extractVideoFrames, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
+import { searchYouTubeTrends } from '../services/youtube.service.js';
 import {
   generateAutomationMetadata,
   generateAutomationScripts,
   generateAutomationThumbnail,
+  loadCreatorContext,
 } from '../services/automation-creative.service.js';
 
 const router = Router();
 router.use(requireAuth);
+const videoUpload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: 2 * 1024 * 1024 * 1024 }, // 2 GB
+});
 
 const targetSchema = z.object({
   youtube: z.object({
@@ -144,6 +153,94 @@ export function summarizePublishFailure(results: Record<string, unknown>): strin
     .map(([plat, val]) => `${plat.toUpperCase()}: ${(val as { error?: string })?.error || 'Publish failed'}`);
   return failedEntries.length ? failedEntries.join(' · ') : undefined;
 }
+
+router.get('/discover/personalized', async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id;
+    const workspaceId = req.user!.workspaceId;
+    const country = String(req.query.country || 'IN').toUpperCase();
+    const format = req.query.format === 'shorts' ? 'shorts' : req.query.format === 'videos' ? 'long' : 'all';
+
+    const ctx = await loadCreatorContext({ userId, workspaceId });
+    const brief = ctx.nicheBrief as { pillars?: unknown; niche?: string } | null;
+    const pref = ctx.preferences as { topics?: unknown; niche?: string } | null;
+
+    const rawPillars = Array.isArray(brief?.pillars)
+      ? (brief.pillars as unknown[]).map((p) => (typeof p === 'string' ? p : (p as { name?: string })?.name || '')).filter(Boolean)
+      : [];
+    const rawTopics = Array.isArray(pref?.topics) ? (pref.topics as string[]).filter(Boolean) : [];
+    const nicheText = String(brief?.niche || pref?.niche || '').trim();
+    const suggestedTopics = [...new Set([...rawPillars, ...rawTopics, ...(nicheText ? [nicheText] : [])])]
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+
+    if (suggestedTopics.length === 0) {
+      res.json({
+        hasPreferences: false,
+        suggestedTopics: [],
+        items: [],
+        country,
+      });
+      return;
+    }
+
+    const searchQuery = suggestedTopics.slice(0, 3).join(' ');
+    const rawItems = await searchYouTubeTrends({
+      query: searchQuery,
+      regionCode: country === 'WW' ? undefined : country,
+      format,
+      maxResults: 25,
+      publishedAfter: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+    });
+
+    const maxVpd = Math.max(1, ...rawItems.map((i) => i.viewsPerDay || 0));
+    const maxEng = Math.max(0.01, ...rawItems.map((i) => i.engagementRate || 0));
+    const topicTokens = suggestedTopics.flatMap((t) => t.toLowerCase().split(/\s+/)).filter((w) => w.length > 2);
+
+    const scored = rawItems.map((item) => {
+      const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+      const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
+      const relevanceScore = topicTokens.length > 0 ? Math.min(1, matchedTokens.length / Math.min(4, topicTokens.length)) : 0.5;
+      const velocityScore = Math.min(1, (item.viewsPerDay || 0) / maxVpd);
+      const engagementScore = Math.min(1, (item.engagementRate || 0) / maxEng);
+      const ageDays = item.publishedAt ? Math.max(0, (Date.now() - new Date(item.publishedAt).getTime()) / 86_400_000) : 15;
+      const freshnessScore = Math.max(0, 1 - ageDays / 30);
+      const countryScore = country === 'WW' ? 1 : (item as { channelCountry?: string }).channelCountry?.toUpperCase() === country ? 1 : 0.35;
+      const languageScore = 0.8;
+
+      const finalScore = Math.round(
+        (relevanceScore * 0.35 +
+          velocityScore * 0.25 +
+          engagementScore * 0.15 +
+          countryScore * 0.10 +
+          freshnessScore * 0.10 +
+          languageScore * 0.05) *
+          100
+      );
+
+      return {
+        ...item,
+        platform: 'YouTube' as const,
+        trendScore: finalScore,
+        relevanceScore: Math.round(relevanceScore * 100),
+      };
+    });
+
+    const deduped = Array.from(new Map(scored.map((i) => [i.id, i])).values())
+      .sort((a, b) => b.trendScore - a.trendScore)
+      .slice(0, 10);
+
+    res.json({
+      hasPreferences: true,
+      suggestedTopics,
+      items: deduped,
+      country,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load personalized discovery' });
+  }
+});
 
 router.get('/workspace', async (req: AuthRequest, res: Response) => {
   const workspaceId = req.user!.workspaceId;
@@ -401,7 +498,10 @@ router.post('/drafts', async (req: AuthRequest, res: Response) => {
 });
 
 async function publish(req: AuthRequest, res: Response) {
-  const parsed = publishSchema.safeParse(req.body);
+  const uploadedFile = req.file;
+  try {
+  const rawBody = typeof req.body?.payload === 'string' ? JSON.parse(req.body.payload) : req.body;
+  const parsed = publishSchema.safeParse(rawBody);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid automation request.' }); return; }
   const input = parsed.data;
   const needsVideo = Boolean(
@@ -409,7 +509,11 @@ async function publish(req: AuthRequest, res: Response) {
     input.targets.instagram ||
     (input.targets.facebook && input.targets.facebook.publishType !== 'post')
   );
-  const videoBuffer = input.video ? dataUriToBuffer(input.video) : undefined;
+  const videoBuffer = uploadedFile
+    ? { mimeType: uploadedFile.mimetype || 'video/mp4', data: await fs.promises.readFile(uploadedFile.path) }
+    : input.video
+      ? dataUriToBuffer(input.video)
+      : undefined;
   if (needsVideo && !videoBuffer && !input.videoUrl) {
     res.status(400).json({ error: 'Upload a video or provide a public video URL.' });
     return;
@@ -423,8 +527,8 @@ async function publish(req: AuthRequest, res: Response) {
   );
 
   try {
-    if (needsCloudinary && !publicVideoUrl && input.video) {
-      publicVideoUrl = await uploadVideoToCloudinary(input.video);
+    if (needsCloudinary && !publicVideoUrl && (uploadedFile || input.video)) {
+      publicVideoUrl = await uploadVideoToCloudinary(uploadedFile ? uploadedFile.path : input.video!);
     }
   } catch (error) {
     if (input.targets.instagram) results.instagram = { status: 'failed', error: `Cloudinary upload failed: ${(error as Error).message}` };
@@ -589,10 +693,15 @@ async function publish(req: AuthRequest, res: Response) {
     results,
     ...(errorSummary ? { error: errorSummary } : {}),
   });
+  } finally {
+    if (uploadedFile?.path) {
+      fs.promises.unlink(uploadedFile.path).catch(() => {});
+    }
+  }
 }
 
-router.post('/upload', publish);
-router.post('/schedule', publish);
+router.post('/upload', videoUpload.single('videoFile'), publish);
+router.post('/schedule', videoUpload.single('videoFile'), publish);
 
 router.put('/:id', async (req: AuthRequest, res: Response) => {
   const contentId = String(req.params.id);

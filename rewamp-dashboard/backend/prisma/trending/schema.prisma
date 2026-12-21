@@ -128,7 +128,8 @@ model TrendItem {
   thumbnailUrl    String?             @map("thumbnail_url")
   authorName      String?             @map("author_name")
   authorId        String?             @map("author_id")
-  region          String              @default("IN")
+  region                 String              @default("IN")
+  regionalRelevanceScore Float               @default(0) @map("regional_relevance_score")
   language        String?
   category        String?
   hashtags        String[]            @default([])

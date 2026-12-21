@@ -42,7 +42,7 @@ function trimWords(text: string, maxWords: number): string {
   return words.length <= maxWords ? words.join(' ') : words.slice(0, maxWords).join(' ');
 }
 
-async function loadCreatorContext(scope: Scope) {
+export async function loadCreatorContext(scope: Scope) {
   const [brand, pref, topics, nicheBrief] = await Promise.all([
     prisma.brandKit.findUnique({ where: { workspaceId: scope.workspaceId } }).catch(() => null),
     prisma.onboardingPreference
@@ -322,13 +322,18 @@ export async function generateAutomationScripts(
   }).slice(0, 55000);
 
   const target = input.targetPlatform || 'unified';
+  const targetCountry = typeof input.brief.targetCountry === 'string' ? input.brief.targetCountry.trim() : '';
+  const countryInstruction =
+    targetCountry && targetCountry !== 'WW'
+      ? ` Target Audience Country: ${targetCountry}. Adapt cultural references, local expressions, regional examples, and currency where applicable, while strictly respecting the user-selected language (do not assume everyone in ${targetCountry} speaks the same language).`
+      : '';
 
   if (target === 'unified') {
     const unified = z
       .object({ script: z.string().min(1) })
       .parse(
         await geminiJson(
-          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
+          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction}${countryInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
             ' Context JSON: ' +
             mergedContext
         )
@@ -336,6 +341,7 @@ export async function generateAutomationScripts(
 
     return {
       targetPlatform: 'unified',
+      generationMode: referenceBreakdowns.length > 0 ? 'reference_based' : 'preference_based',
       script: unified.script,
       youtubeScript: unified.script,
       instagramScript: unified.script,
@@ -355,7 +361,7 @@ export async function generateAutomationScripts(
       .object({ script: z.string().min(1) })
       .parse(
         await geminiJson(
-          `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${refInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
+          `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${refInstruction}${countryInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
             ' Context JSON: ' +
             mergedContext
         )

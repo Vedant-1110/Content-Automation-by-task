@@ -79,7 +79,7 @@ const accountWarningText = (account: Account | undefined): string | null => {
   return null;
 };
 
-const QUICK_NICHES = ['finance', 'tech', 'fitness', 'marketing', 'travel', 'education'];
+
 
 export function AutomationCenter() {
   const [params] = useSearchParams();
@@ -106,7 +106,41 @@ export function AutomationCenter() {
           : 'all'
   );
   const [contentFormat, setContentFormat] = useState<'all' | 'shorts' | 'videos'>('all');
-  const [discoveryMode, setDiscoveryMode] = useState<'top' | 'recent'>('top');
+  const [country, setCountry] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('rewamp_discovery_country') || 'IN';
+    }
+    return 'IN';
+  });
+  const [countrySearch, setCountrySearch] = useState('');
+  const [countryMenuOpen, setCountryMenuOpen] = useState(false);
+
+  const COUNTRIES = [
+    { code: 'WW', name: 'Worldwide', flag: '🌐' },
+    { code: 'IN', name: 'India', flag: '🇮🇳' },
+    { code: 'US', name: 'United States', flag: '🇺🇸' },
+    { code: 'GB', name: 'United Kingdom', flag: '🇬🇧' },
+    { code: 'CA', name: 'Canada', flag: '🇨🇦' },
+    { code: 'AU', name: 'Australia', flag: '🇦🇺' },
+    { code: 'AE', name: 'United Arab Emirates', flag: '🇦🇪' },
+    { code: 'DE', name: 'Germany', flag: '🇩🇪' },
+    { code: 'FR', name: 'France', flag: '🇫🇷' },
+    { code: 'JP', name: 'Japan', flag: '🇯🇵' },
+    { code: 'KR', name: 'South Korea', flag: '🇰🇷' },
+    { code: 'BR', name: 'Brazil', flag: '🇧🇷' },
+    { code: 'ID', name: 'Indonesia', flag: '🇮🇩' },
+    { code: 'SG', name: 'Singapore', flag: '🇸🇬' },
+    { code: 'SA', name: 'Saudi Arabia', flag: '🇸🇦' },
+  ];
+  const selectedCountryObj = COUNTRIES.find((c) => c.code === country) || COUNTRIES[1];
+  const handleSelectCountry = (code: string) => {
+    setCountry(code);
+    setCountryMenuOpen(false);
+    setCountrySearch('');
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('rewamp_discovery_country', code);
+    }
+  };
   const [customRefTitle, setCustomRefTitle] = useState('');
   const [customRefUrl, setCustomRefUrl] = useState('');
   const [customRefNotes, setCustomRefNotes] = useState('');
@@ -120,6 +154,8 @@ export function AutomationCenter() {
 
   // Step 02: Brief, Niche Brief & Unified Final Script
   const [nicheBrief, setNicheBrief] = useState<NicheBriefData | null>(null);
+  const [suggestedTopics, setSuggestedTopics] = useState<string[]>([]);
+  const [hasPreferences, setHasPreferences] = useState<boolean | null>(null);
   const [selectedPillar, setSelectedPillar] = useState('');
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
@@ -173,6 +209,7 @@ export function AutomationCenter() {
   const [hashtags, setHashtags] = useState('');
   const [facebookHashtags, setFacebookHashtags] = useState('');
   const [video, setVideo] = useState('');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState('');
   const [videoName, setVideoName] = useState('');
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
@@ -223,6 +260,7 @@ export function AutomationCenter() {
       setNicheBrief(briefRes.current);
       setAudience((prev) => prev || briefRes.current?.persona || '');
     }
+    void discoverPersonalized();
     setTrainedPrompts(igPromptsRes.prompts || []);
 
     const defaults = {
@@ -368,6 +406,26 @@ export function AutomationCenter() {
     setCustomRefNotes('');
   };
 
+  const discoverPersonalized = async (overrideCountry?: string) => {
+    const activeCountry = overrideCountry || country;
+    try {
+      const ytFormat = contentFormat === 'shorts' ? 'shorts' : contentFormat === 'videos' ? 'videos' : 'all';
+      const res = await apiFetch<{
+        hasPreferences: boolean;
+        suggestedTopics: string[];
+        items: Reference[];
+      }>(`/automation/discover/personalized?country=${encodeURIComponent(activeCountry)}&format=${ytFormat}`);
+      setHasPreferences(res.hasPreferences);
+      setSuggestedTopics(res.suggestedTopics || []);
+      if (res.items?.length) {
+        setRefs(res.items);
+        setMessage(`Loaded ${res.items.length} personalized recommendations for your Niche Brief.`);
+      }
+    } catch {
+      // Non-blocking: user can still search manually
+    }
+  };
+
   const discover = async (overrideQuery?: string) => {
     const searchQuery = overrideQuery !== undefined ? overrideQuery : topic;
     setErrorMsg('');
@@ -401,7 +459,7 @@ export function AutomationCenter() {
             const response = await apiFetch<{
               items: Array<Omit<Reference, 'platform'> & { description?: string; tags?: string[] }>;
             }>(
-              `/workspace/trends/youtube?q=${encodeURIComponent(searchQuery)}&period=30d&format=${youtubeFormat}`
+              `/workspace/trends/youtube?q=${encodeURIComponent(searchQuery)}&regionCode=${encodeURIComponent(country)}&period=30d&format=${youtubeFormat}`
             );
             found.push(
               ...(response.items || []).map((item) => ({
@@ -434,7 +492,7 @@ export function AutomationCenter() {
                 permalink?: string;
               }>;
             }>(
-              `/instagram/trends?q=${encodeURIComponent(searchQuery || 'finance')}&mode=${discoveryMode}&format=${instagramFormat}`
+              `/instagram/trends?q=${encodeURIComponent(searchQuery || 'finance')}&country=${encodeURIComponent(country)}&mode=top&format=${instagramFormat}`
             );
             found.push(
               ...(response.reels || []).map((item) => ({
@@ -477,7 +535,7 @@ export function AutomationCenter() {
                 permalink?: string;
               }>;
             }>(
-              `/facebook/trends?q=${encodeURIComponent(searchQuery || 'finance')}&mode=${discoveryMode}&format=${facebookFormat}`
+              `/facebook/trends?q=${encodeURIComponent(searchQuery || 'finance')}&country=${encodeURIComponent(country)}&mode=top&format=${facebookFormat}`
             );
             found.push(
               ...(response.videos || []).map((item) => ({
@@ -550,6 +608,7 @@ export function AutomationCenter() {
             topic,
             title,
             script,
+            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
             audience: audience || nicheBrief?.persona || 'engaged viewers',
             voice: tone,
             language,
@@ -602,6 +661,7 @@ export function AutomationCenter() {
             topic,
             title,
             script,
+            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
             audience,
             voice: tone,
             language,
@@ -833,6 +893,7 @@ export function AutomationCenter() {
             topic,
             title,
             script,
+            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
             audience,
             voice: tone,
             language,
@@ -931,6 +992,7 @@ export function AutomationCenter() {
             topic,
             title,
             script,
+            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
             youtubeScript: script,
             instagramScript: script,
             facebookScript: script,
@@ -1136,34 +1198,25 @@ export function AutomationCenter() {
   const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 70 * 1024 * 1024) {
-      setErrorMsg('Video must be 70 MB or smaller.');
+    if (file.size > 2 * 1024 * 1024 * 1024) {
+      setErrorMsg('Video must be 2 GB or smaller.');
       return;
     }
     setErrorMsg('');
-    setLoader({
-      title: `Preparing video "${file.name}"`,
-      stages: ['Reading video file for preview & upload...'],
-      accent: 'indigo',
-    });
-    try {
-      if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
-      const localUrl = URL.createObjectURL(file);
-      setVideoPreviewUrl(localUrl);
-      setVideoName(file.name);
-      setVideo(await readFileAsDataUrl(file));
-      setVideoUrl('');
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setLoader(null);
-    }
+    if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    const localUrl = URL.createObjectURL(file);
+    setVideoPreviewUrl(localUrl);
+    setVideoName(file.name);
+    setVideoFile(file);
+    setVideo('');
+    setVideoUrl('');
   };
 
   const clearSelectedVideo = () => {
     if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
     setVideoPreviewUrl('');
     setVideo('');
+    setVideoFile(null);
     setVideoUrl('');
     setVideoName('');
   };
@@ -1447,9 +1500,18 @@ export function AutomationCenter() {
     };
 
     try {
+      let requestBody: BodyInit;
+      if (videoFile) {
+        const formData = new FormData();
+        formData.append('payload', JSON.stringify(payload));
+        formData.append('videoFile', videoFile);
+        requestBody = formData;
+      } else {
+        requestBody = JSON.stringify(payload);
+      }
       const response = await apiFetch<{ automationId?: string; status: string; results: typeof results }>(
         '/automation/' + (isScheduled ? 'schedule' : 'upload'),
-        { method: 'POST', body: JSON.stringify(payload) }
+        { method: 'POST', body: requestBody }
       );
       if (response.automationId) setAutomationId(response.automationId);
       setResults(response.results);
@@ -1639,14 +1701,49 @@ export function AutomationCenter() {
                 <option value="instagram">Instagram only</option>
                 <option value="facebook">Facebook only</option>
               </select>
-              <select
-                className="input w-32"
-                value={discoveryMode}
-                onChange={(e) => setDiscoveryMode(e.target.value as 'top' | 'recent')}
-              >
-                <option value="top">Top Ranked</option>
-                <option value="recent">Recent</option>
-              </select>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCountryMenuOpen((o) => !o)}
+                  className="input w-48 flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="truncate">
+                    {selectedCountryObj.flag} {selectedCountryObj.name}
+                  </span>
+                  <span className="text-xs text-slate-400">▾</span>
+                </button>
+                {countryMenuOpen && (
+                  <div className="absolute z-30 mt-1 w-60 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-2 space-y-1.5">
+                    <input
+                      type="text"
+                      className="input w-full text-xs py-1.5"
+                      placeholder="Search country..."
+                      value={countrySearch}
+                      onChange={(e) => setCountrySearch(e.target.value)}
+                      autoFocus
+                    />
+                    <div className="max-h-52 overflow-y-auto space-y-0.5">
+                      {COUNTRIES.filter(
+                        (c) =>
+                          c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
+                          c.code.toLowerCase().includes(countrySearch.toLowerCase())
+                      ).map((c) => (
+                        <button
+                          key={c.code}
+                          type="button"
+                          onClick={() => handleSelectCountry(c.code)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                            c.code === country ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-medium' : ''
+                          }`}
+                        >
+                          <span>{c.flag}</span>
+                          <span className="truncate">{c.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
               <select
                 className="input w-32"
                 value={contentFormat}
@@ -1668,25 +1765,46 @@ export function AutomationCenter() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-500">Quick niches:</span>
-              {QUICK_NICHES.map((niche) => (
-                <button
-                  key={niche}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setTopic(niche);
-                    void discover(niche);
-                  }}
-                  className={`px-3 py-1 rounded-full text-xs border transition-colors ${
-                    topic.toLowerCase() === niche
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  #{niche}
-                </button>
-              ))}
+              <span className="text-xs text-slate-500">For You:</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setTopic('');
+                  void discoverPersonalized();
+                }}
+                className={`px-3 py-1 rounded-full text-xs border transition-colors ${
+                  !topic
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                ✨ For You
+              </button>
+              {suggestedTopics.length > 0 ? (
+                suggestedTopics.map((niche) => (
+                  <button
+                    key={niche}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setTopic(niche);
+                      void discover(niche);
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs border transition-colors ${
+                      topic.toLowerCase() === niche.toLowerCase()
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    #{niche.replace(/\s+/g, '')}
+                  </button>
+                ))
+              ) : hasPreferences === false ? (
+                <span className="text-xs text-amber-600 dark:text-amber-400">
+                  Complete your Niche Brief in Step 02 (or search any topic above) for personalized recommendations.
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -1695,10 +1813,10 @@ export function AutomationCenter() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Selected References ({selectedRefs.length}/3)
+                  Selected References ({selectedRefs.length}/3) <span className="text-xs font-normal text-slate-500">· Optional</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Pick up to 3 top-performing videos/reels from YouTube, Instagram, or Facebook to synthesize in Script Studio.
+                  Pick up to 3 top-performing videos/reels to synthesize, or skip and generate directly from your Niche Brief &amp; topic.
                 </p>
               </div>
               <button
@@ -1870,6 +1988,27 @@ export function AutomationCenter() {
       {/* STEP 02: Script Studio (with Niche Brief + One brief, three outputs) */}
       {step === 1 && (
         <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-medium text-slate-600 dark:text-slate-400">Generation Mode:</span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                  selectedRefs.length > 0
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
+              >
+                {selectedRefs.length > 0
+                  ? `Reference-Based Script (${selectedRefs.length} selected)`
+                  : 'Generate from My Preferences'}
+              </span>
+            </div>
+            <span className="text-xs text-slate-500">
+              {selectedRefs.length > 0
+                ? 'Synthesizing insights from selected references + your Niche Brief'
+                : 'Using your Niche Brief, topic, country & language (no reference video required)'}
+            </span>
+          </div>
           {/* Niche Brief Integrated Panel */}
           <NicheBriefStudioPanel
             brief={nicheBrief}
@@ -2715,7 +2854,7 @@ export function AutomationCenter() {
                 <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 hover:border-indigo-500 cursor-pointer text-center">
                   <Upload className="h-6 w-6 text-indigo-600" />
                   <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Choose a video up to 70 MB
+                    Choose a video up to 2 GB
                   </span>
                   <span className="text-xs text-slate-400">MP4, MOV, WebM</span>
                   <input hidden type="file" accept="video/*" onChange={handleVideoFileChange} />
