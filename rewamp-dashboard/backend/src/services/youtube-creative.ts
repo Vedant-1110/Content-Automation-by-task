@@ -81,9 +81,6 @@ export async function background(
   prompt: string,
   aspectRatio: '16:9' | '9:16' = '16:9'
 ) {
-  const gemImg = await generateGeminiYouTubeImage(prompt, aspectRatio).catch(() => null);
-  if (gemImg) return gemImg;
-
   const fluxDim = aspectRatio === '9:16' ? { w: 768, h: 1344 } : { w: 1280, h: 720 };
   const targetDim = aspectRatio === '9:16' ? '1080:1920' : '1280:720';
   const dir = await mkdtemp(join(tmpdir(), 'yt-'));

@@ -1,3 +1,11 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import ffmpeg from 'ffmpeg-static';
+import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
+
 export interface ThumbnailConcept {
   headline: string;
   visualPrompt: string;
@@ -72,118 +80,53 @@ export async function generateAIImages(params: {
   aspectRatio: string;
   count: number;
 }): Promise<{ provider: string; model: string; images: string[] }> {
-  const geminiKey = process.env.GEMINI_API_KEY;
-  const openaiKey = process.env.OPENAI_API_KEY;
+  const count = Math.min(Math.max(params.count, 1), 4);
+  const targetDim =
+    params.aspectRatio === '9:16'
+      ? { w: 768, h: 1344 }
+      : params.aspectRatio === '1:1'
+        ? { w: 1024, h: 1024 }
+        : { w: 1280, h: 720 };
 
-  const localFallback = () => {
-    const count = Math.min(Math.max(params.count, 1), 4);
-    const palettes = [
-      ['#090e19', '#164e63', '#22d3ee'],
-      ['#120b2f', '#4c1d95', '#f472b6'],
-      ['#071a12', '#166534', '#4ade80'],
-      ['#25120a', '#9a3412', '#fbbf24'],
-    ];
-    const images = palettes.slice(0, count).map(([base, mid, accent]) => {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${base}"/><stop offset=".58" stop-color="${mid}"/><stop offset="1" stop-color="${accent}"/></linearGradient><radialGradient id="r"><stop stop-color="${accent}" stop-opacity=".8"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient></defs><rect width="1280" height="720" fill="url(#g)"/><circle cx="1030" cy="160" r="390" fill="url(#r)"/><path d="M0 600 C260 420 420 720 690 510 S1090 480 1280 280" fill="none" stroke="${accent}" stroke-opacity=".45" stroke-width="34"/><path d="M0 670 C260 490 430 760 710 560 S1100 530 1280 340" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="3"/></svg>`;
-      return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-    });
-    return { provider: 'local', model: 'offline-gradient-fallback', images };
-  };
-
-  const friendlyGoogleError = async (res: Response) => {
-    const raw = await res.text().catch(() => '');
-    if (res.status === 429 || /RESOURCE_EXHAUSTED|quota|rate.limit/i.test(raw)) {
-      return 'Google image generation is temporarily rate-limited or out of free quota. Add OPENAI_API_KEY, wait for the Google quota window to reset, or use the offline background fallback.';
-    }
+  const images: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const dir = await mkdtemp(join(tmpdir(), 'cf-thumb-'));
     try {
-      const parsed = JSON.parse(raw) as { error?: { message?: string } };
-      return `Google image generation failed (${res.status}): ${parsed.error?.message || 'request rejected'}`;
-    } catch {
-      return `Google image generation failed (${res.status}).`;
+      const outPath = join(dir, 'source');
+      const destPath = join(dir, 'frame.jpg');
+      await generateImageWithCloudflareFlux({
+        prompt: `${params.prompt}${i > 0 ? `, variation ${i + 1}` : ''}`,
+        outPath,
+        width: targetDim.w,
+        height: targetDim.h,
+        preferSchnell: true,
+      });
+
+      await promisify(execFile)(
+        ffmpeg!,
+        [
+          '-i',
+          outPath,
+          '-vf',
+          `scale=${targetDim.w}:${targetDim.h}:force_original_aspect_ratio=increase,crop=${targetDim.w}:${targetDim.h}`,
+          '-frames:v',
+          '1',
+          '-q:v',
+          '2',
+          destPath,
+        ],
+        { timeout: 20000 }
+      );
+      const buf = await readFile(destPath);
+      images.push(`data:image/jpeg;base64,${buf.toString('base64')}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  return {
+    provider: 'cloudflare',
+    model: '@cf/black-forest-labs/flux-1-schnell',
+    images,
   };
-
-  if (geminiKey) {
-    const models = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
-    const images: string[] = [];
-    let lastError = '';
-
-    for (const model of models) {
-      try {
-        while (images.length < Math.min(Math.max(params.count, 1), 4)) {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: `${params.prompt}\n\nCreate this image in a ${params.aspectRatio} aspect ratio. Return only the generated image.` }] }],
-                generationConfig: { responseModalities: ['IMAGE'] },
-              }),
-            }
-          );
-
-          if (!res.ok) {
-            throw new Error(await friendlyGoogleError(res));
-          }
-
-          const data = (await res.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> } }>;
-          };
-          const imagePart = data.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data)?.inlineData;
-          if (!imagePart?.data) throw new Error('Google image API returned no image data.');
-          images.push(`data:${imagePart.mimeType || 'image/png'};base64,${imagePart.data}`);
-        }
-
-        return { provider: 'google', model, images };
-      } catch (error) {
-        lastError = (error as Error).message;
-        images.length = 0;
-      }
-    }
-
-    if (!openaiKey) {
-      console.warn('Google image generation fallback:', lastError);
-      return localFallback();
-    }
-  }
-
-  if (openaiKey) {
-    const size =
-      params.aspectRatio === '9:16'
-        ? '1024x1792'
-        : params.aspectRatio === '1:1'
-          ? '1024x1024'
-          : '1792x1024';
-
-    const res = await fetch('https://api.openai.com/v1/images/generations', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${openaiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'dall-e-3',
-        prompt: params.prompt,
-        n: 1,
-        size,
-        response_format: 'b64_json',
-      }),
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      throw new Error(`OpenAI Image API error (${res.status}): ${errBody}`);
-    }
-
-    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
-    const images = (data.data || [])
-      .filter((d) => d.b64_json)
-      .map((d) => `data:image/png;base64,${d.b64_json}`);
-
-    return { provider: 'openai', model: 'dall-e-3', images };
-  }
-
-  console.warn('No image-generation API key configured; using offline background fallback.');
-  return localFallback();
 }

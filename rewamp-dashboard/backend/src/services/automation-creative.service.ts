@@ -631,83 +631,58 @@ export async function generateAutomationThumbnail(
     const extraRefBufs = refImgBuffer ? creatorThumbBuffers : creatorThumbBuffers.slice(1);
 
     if (refImg || creatorThumbParts.length) {
-      const geminiImg = await generateGeminiImageWithRef({
-        prompt: effectiveRawPrompt,
-        aspectRatio: input.aspectRatio,
-        referenceImage: refImg,
-        creatorThumbs: creatorThumbParts,
-        thumbMode,
-      });
-      if (geminiImg) {
-        image = geminiImg;
+      const blendedPrompt = creatorThumbParts.length
+        ? await analyzeCreatorThumbsAndSwapPrompt({
+            creatorThumbs: creatorThumbParts,
+            userFaceImage: refImg,
+            userPrompt: effectiveRawPrompt,
+            script: finalScript,
+            topic,
+            thumbMode,
+            aspectRatio: input.aspectRatio,
+          })
+        : await describeReferenceImageForFlux(effectiveRawPrompt, refImg!);
+      usedPrompt = blendedPrompt;
+      const safeMargins =
+        input.aspectRatio === '9:16'
+          ? 'vertical 9:16 frame, hero anchored inside 4:5 center profile-grid safe bounds, clean dark upper negative space, no gibberish text'
+          : 'widescreen 16:9 composition, clean dark negative space for bold headline typography, no gibberish text';
+      try {
+        image = await generateFluxImage(
+          `${blendedPrompt.slice(0, 950)}. ${safeMargins}.`,
+          input.aspectRatio,
+          primaryRefBuf,
+          extraRefBufs,
+          true
+        );
         source =
           creatorThumbParts.length && refImg
-            ? 'Gemini Image · Face Swap + Creator Layout'
+            ? 'Cloudflare FLUX.1 schnell · Face Swap + Creator Layout'
             : creatorThumbParts.length
-              ? 'Gemini Image · Creator Layout Match'
-              : 'Gemini Image · Reference + Prompt';
-      } else {
-        const blendedPrompt = creatorThumbParts.length
-          ? await analyzeCreatorThumbsAndSwapPrompt({
-              creatorThumbs: creatorThumbParts,
-              userFaceImage: refImg,
-              userPrompt: effectiveRawPrompt,
-              script: finalScript,
-              topic,
-              thumbMode,
-              aspectRatio: input.aspectRatio,
-            })
-          : await describeReferenceImageForFlux(effectiveRawPrompt, refImg!);
-        usedPrompt = blendedPrompt;
-        const safeMargins =
-          input.aspectRatio === '9:16'
-            ? 'vertical 9:16 frame, hero anchored inside 4:5 center profile-grid safe bounds, clean dark upper negative space, no gibberish text'
-            : 'widescreen 16:9 composition, clean dark negative space for bold headline typography, no gibberish text';
-        try {
-          image = await generateFluxImage(
-            `${blendedPrompt.slice(0, 950)}. ${safeMargins}.`,
-            input.aspectRatio,
-            primaryRefBuf,
-            extraRefBufs
-          );
-          source =
-            creatorThumbParts.length && refImg
-              ? 'FLUX.2 · Face Swap + Creator Layout'
-              : creatorThumbParts.length
-                ? 'FLUX.2 · Creator Layout Match'
-                : 'FLUX.2 · Reference + Prompt';
-        } catch (err) {
-          imageWarning = (err as Error).message;
-          if (refImg) {
-            image = input.referenceImage!;
-            source = 'Uploaded Reference Image';
-          } else {
-            source = 'Template fallback · Quota Reached';
-          }
+              ? 'Cloudflare FLUX.1 schnell · Creator Layout Match'
+              : 'Cloudflare FLUX.1 schnell · Reference + Prompt';
+      } catch (err) {
+        imageWarning = (err as Error).message;
+        if (refImg) {
+          image = input.referenceImage!;
+          source = 'Uploaded Reference Image';
+        } else {
+          source = 'Template fallback · Quota Reached';
         }
       }
     } else {
-      const geminiImg = await generateGeminiImageWithRef({
-        prompt: effectiveRawPrompt,
-        aspectRatio: input.aspectRatio,
-      });
-      if (geminiImg) {
-        image = geminiImg;
-        source = 'Gemini Image · Custom Prompt';
-      } else {
-        const safeMargins =
-          input.aspectRatio === '9:16'
-            ? 'vertical 9:16 frame, hero centered inside 4:5 grid safe bounds, clean dark negative space, no gibberish text'
-            : 'widescreen 16:9 composition, clean dark negative space, no gibberish text';
-        const fluxPrompt = effectiveRawPrompt.length > 80 ? effectiveRawPrompt.slice(0, 1100) : `${effectiveRawPrompt}. ${safeMargins}.`;
-        usedPrompt = fluxPrompt;
-        try {
-          image = await generateFluxImage(fluxPrompt, input.aspectRatio);
-          source = 'FLUX.2 · Custom Prompt';
-        } catch (err) {
-          imageWarning = (err as Error).message;
-          source = 'Template fallback · Custom Prompt';
-        }
+      const safeMargins =
+        input.aspectRatio === '9:16'
+          ? 'vertical 9:16 frame, hero centered inside 4:5 grid safe bounds, clean dark negative space, no gibberish text'
+          : 'widescreen 16:9 composition, clean dark negative space, no gibberish text';
+      const fluxPrompt = effectiveRawPrompt.length > 80 ? effectiveRawPrompt.slice(0, 1100) : `${effectiveRawPrompt}. ${safeMargins}.`;
+      usedPrompt = fluxPrompt;
+      try {
+        image = await generateFluxImage(fluxPrompt, input.aspectRatio, undefined, undefined, true);
+        source = 'Cloudflare FLUX.1 schnell · Custom Prompt';
+      } catch (err) {
+        imageWarning = (err as Error).message;
+        source = 'Template fallback · Custom Prompt';
       }
     }
 
@@ -770,30 +745,18 @@ export async function generateAutomationThumbnail(
       const fluxPrompt = i === 0 ? fullPrompt.slice(0, 1150) : conceptItem.compactPrompt;
 
       let image = '';
-      let usedGeminiImage = false;
-      image =
-        (await generateGeminiImageWithRef({
-          prompt: fullPrompt,
-          aspectRatio: input.aspectRatio,
-          referenceImage: i === 0 ? refImg : undefined,
-          creatorThumbs: i === 0 || thumbMode !== 'custom_only' ? creatorThumbParts : [],
-          thumbMode,
-        })) || '';
-      if (image) {
-        usedGeminiImage = true;
-      } else {
-        try {
-          image = await generateFluxImage(
-            fluxPrompt,
-            input.aspectRatio,
-            i === 0 ? primaryConceptRef : undefined,
-            i === 0 ? extraConceptRefs : undefined,
-            i > 0
-          );
-        } catch (err) {
-          lastImgError = (err as Error).message;
-          image = '';
-        }
+      const usedGeminiImage = false;
+      try {
+        image = await generateFluxImage(
+          fluxPrompt,
+          input.aspectRatio,
+          i === 0 ? primaryConceptRef : undefined,
+          i === 0 ? extraConceptRefs : undefined,
+          true
+        );
+      } catch (err) {
+        lastImgError = (err as Error).message;
+        image = '';
       }
       if (!image && refImg) {
         image = input.referenceImage!;

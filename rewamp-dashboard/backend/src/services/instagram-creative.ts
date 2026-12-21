@@ -74,9 +74,6 @@ async function generateGeminiReelImage(prompt: string): Promise<string | null> {
 }
 
 export async function background(prompt: string) {
-  const gemImg = await generateGeminiReelImage(prompt);
-  if (gemImg) return gemImg;
-
   const dir = await mkdtemp(join(tmpdir(), 'ig-'));
   try {
     const outPath = join(dir, 'source'),
