@@ -88,18 +88,24 @@ export async function generateImageWithCloudflareFlux(opts: {
     );
   }
 
-  const steps = Math.max(1, Math.min(8, Math.round(opts.steps ?? 4)));
+  const defaultSteps = Math.max(1, Math.min(4, Math.round(Number(process.env.CLOUDFLARE_FLUX_STEPS || 4))));
+  const steps = Math.max(1, Math.min(8, Math.round(opts.steps ?? defaultSteps)));
   const width = opts.width ?? 1024;
   const height = opts.height ?? 1024;
   const timeoutMs = opts.timeoutMs ?? 45000;
+  const hasRefImages = Boolean(
+    opts.referenceImageBuffer?.length || (opts.extraReferenceBuffers || []).some((b) => b?.length)
+  );
+  // Default to lightweight @cf/black-forest-labs/flux-1-schnell (4 steps) to conserve the 10,000/day free Neuron quota.
+  // Only use FLUX.2 when reference images are explicitly provided and preferSchnell is not true.
+  const useFlux2 = !opts.preferSchnell && hasRefImages && process.env.CLOUDFLARE_ALLOW_FLUX2 === 'true';
 
   const maskedAccount = accountId.length > 8 ? `${accountId.slice(0, 4)}...${accountId.slice(-4)}` : '****';
   console.info(
-    `[CloudflareImage] account=${maskedAccount} model=${opts.preferSchnell ? CLOUDFLARE_FLUX_MODEL : CLOUDFLARE_FLUX2_MODEL} dims=${width}x${height}`
+    `[CloudflareImage] account=${maskedAccount} model=${useFlux2 ? CLOUDFLARE_FLUX2_MODEL : CLOUDFLARE_FLUX_MODEL} steps=${steps} dims=${width}x${height}`
   );
 
-  // Try FLUX.2-dev first for native 16:9 / 9:16 dimensions & image-to-image reference support
-  if (!opts.preferSchnell) {
+  if (useFlux2) {
     try {
       const flux2Endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
         accountId

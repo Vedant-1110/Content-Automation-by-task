@@ -169,6 +169,7 @@ export function UnifiedCoverStudio({
         variations?: string[];
         images?: string[];
         concepts?: Array<{ image?: string }>;
+        ideas?: Array<{ image?: string }>;
       }>('/automation/thumbnail', {
         method: 'POST',
         body: JSON.stringify({
@@ -191,13 +192,15 @@ export function UnifiedCoverStudio({
           ? res.variations
           : res.images?.length
             ? res.images
-            : res.concepts?.length
-              ? res.concepts.map((c) => c.image).filter((u): u is string => Boolean(u))
-              : res.image
-                ? [res.image]
-                : res.thumbnail
-                  ? [res.thumbnail]
-                  : [];
+            : res.ideas?.length
+              ? res.ideas.map((c) => c.image).filter((u): u is string => Boolean(u))
+              : res.concepts?.length
+                ? res.concepts.map((c) => c.image).filter((u): u is string => Boolean(u))
+                : res.image
+                  ? [res.image]
+                  : res.thumbnail
+                    ? [res.thumbnail]
+                    : [];
 
       if (generated.length > 0) {
         setVariations((prev) => [...generated, ...prev]);
