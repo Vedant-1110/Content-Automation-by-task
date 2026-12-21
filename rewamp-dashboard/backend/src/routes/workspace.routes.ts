@@ -14,7 +14,7 @@ router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<v
     const days = period === '24h' ? 1 : period === '30d' ? 30 : period === '90d' ? 90 : period === '7d' ? 7 : undefined;
     const items = await searchYouTubeTrends({
       query: q,
-      regionCode: regionCode || 'US',
+      regionCode: regionCode || 'IN',
       videoCategoryId: categoryId,
       publishedBefore: req.query.end ? new Date(String(req.query.end)+'T23:59:59Z').toISOString():undefined,
       publishedAfter: req.query.start ? new Date(String(req.query.start)).toISOString():days ? new Date(Date.now() - days * 86_400_000).toISOString() : undefined,
@@ -31,7 +31,7 @@ router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<v
 router.get('/trends/categories', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { regionCode } = req.query as { regionCode?: string };
-    const categories = await getYouTubeCategories(regionCode || 'US');
+    const categories = await getYouTubeCategories(regionCode || 'IN');
     res.json({ categories });
   } catch (err) {
     console.error('Categories error:', err);

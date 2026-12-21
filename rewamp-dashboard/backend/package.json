@@ -7,7 +7,14 @@
         "typecheck": "tsc --noEmit",
         "build": "tsc",
         "dev": "tsx watch src/index.ts",
-        "start": "node dist/index.js"
+        "start": "node dist/index.js",
+        "trending:generate": "prisma generate --schema=prisma/trending/schema.prisma",
+        "trending:migrate:dev": "prisma migrate dev --schema=prisma/trending/schema.prisma",
+        "trending:migrate:deploy": "prisma migrate deploy --schema=prisma/trending/schema.prisma",
+        "trending:studio": "prisma studio --schema=prisma/trending/schema.prisma",
+        "trending:seed": "tsx prisma/trending/seed.ts",
+        "trending:ingest": "tsx src/workers/trendingIngest.ts",
+        "test:trending": "node --test tests/trending.test.cjs"
     },
     "keywords": [],
     "author": "",
@@ -20,9 +27,11 @@
         "cors": "^2.8.6",
         "dotenv": "^18.0.10",
         "express": "^5.3.0",
+        "express-rate-limit": "^8.7.6",
         "ffmpeg-static": "^5.3.0",
         "googleapis": "^191.0.0",
         "jsonwebtoken": "^9.0.3",
+        "node-cron": "^4.6.0",
         "zod": "^4.6.7"
     },
     "devDependencies": {
@@ -32,6 +41,7 @@
         "@types/express": "^5.0.6",
         "@types/jsonwebtoken": "^9.0.10",
         "@types/node": "^26.6.11",
+        "@types/node-cron": "^3.0.11",
         "prisma": "^6.19.3",
         "tsx": "^4.23.15",
         "typescript": "^7.0.2"

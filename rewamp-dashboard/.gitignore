@@ -18,6 +18,7 @@ coverage/
 backend/.env
 backend/node_modules/
 backend/dist/
+backend/src/generated/
 
 # Generated media uploads
 backend/uploads/*

@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/trending-client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("TRENDING_DATABASE_URL")
+  directUrl = env("TRENDING_DIRECT_URL")
+}
+
+enum RunStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+}
+
+enum TrendClassification {
+  new
+  rising
+  peak
+  declining
+}
+
+model TrendSource {
+  id              String            @id @default(cuid())
+  key             String            @unique
+  name            String
+  isActive        Boolean           @default(true) @map("is_active")
+  rateLimitPerMin Int               @default(60) @map("rate_limit_per_min")
+  dailyQuotaLimit Int?              @map("daily_quota_limit")
+  pollIntervalMin Int               @default(60) @map("poll_interval_min")
+  lastRunAt       DateTime?         @map("last_run_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  runs     IngestionRun[]
+  targets  IngestionTarget[]
+  items    TrendItem[]
+  keywords TrendKeyword[]
+  usage    ApiUsage[]
+
+  @@map("trend_sources")
+}
+
+model IngestionTarget {
+  id            String    @id @default(cuid())
+  sourceId      String    @map("source_id")
+  region        String    @default("IN")
+  category      String?
+  query         String    @default("")
+  targetType    String    @default("region") @map("target_type") // region | category | keyword | hashtag | channel
+  isActive      Boolean   @default(true) @map("is_active")
+  intervalMin   Int       @default(60) @map("interval_min")
+  lastFetchedAt DateTime? @map("last_fetched_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  source TrendSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, region, targetType, query])
+  @@index([sourceId, isActive])
+  @@map("ingestion_targets")
+}
+
+model ApiUsage {
+  id           String   @id @default(cuid())
+  sourceId     String   @map("source_id")
+  date         String   // YYYY-MM-DD (UTC)
+  unitsUsed    Int      @default(0) @map("units_used")
+  costEstimate Float    @default(0) @map("cost_estimate")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  source TrendSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, date])
+  @@index([date])
+  @@map("api_usage")
+}
+
+model IngestionRun {
+  id            String    @id @default(cuid())
+  sourceId      String    @map("source_id")
+  startedAt     DateTime  @default(now()) @map("started_at")
+  finishedAt    DateTime? @map("finished_at")
+  status        RunStatus @default(RUNNING)
+  itemsFetched  Int       @default(0) @map("items_fetched")
+  itemsInserted Int       @default(0) @map("items_inserted")
+  itemsUpdated  Int       @default(0) @map("items_updated")
+  errorMessage  String?   @map("error_message")
+  params        Json      @default("{}")
+
+  source TrendSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt(sort: Desc)])
+  @@index([status])
+  @@map("ingestion_runs")
+}
+
+model TrendItem {
+  id              String              @id @default(cuid())
+  sourceId        String              @map("source_id")
+  externalId      String              @map("external_id")
+  platform        String
+  kind            String              // video | post | reel | hashtag | query
+  title           String
+  description     String?
+  url             String
+  thumbnailUrl    String?             @map("thumbnail_url")
+  authorName      String?             @map("author_name")
+  authorId        String?             @map("author_id")
+  region          String              @default("IN")
+  language        String?
+  category        String?
+  hashtags        String[]            @default([])
+  keywords        String[]            @default([])
+  metrics         Json                @default("{}")
+  views           BigInt              @default(0)
+  likes           BigInt              @default(0)
+  comments        BigInt              @default(0)
+  shares          BigInt              @default(0)
+  trendScore      Float               @default(0) @map("trend_score")
+  confidenceScore Float               @default(0) @map("confidence_score")
+  growthPercent   Float               @default(0) @map("growth_percent")
+  classification  TrendClassification @default(new)
+  publishedAt     DateTime?           @map("published_at")
+  firstSeenAt     DateTime            @default(now()) @map("first_seen_at")
+  lastSeenAt      DateTime            @default(now()) @map("last_seen_at")
+  rawPayload      Json                @default("{}") @map("raw_payload")
+  contentHash     String              @map("content_hash")
+
+  source    TrendSource     @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  snapshots TrendSnapshot[]
+
+  @@unique([sourceId, externalId, region])
+  @@index([sourceId, region, lastSeenAt(sort: Desc)])
+  @@index([platform, category])
+  @@index([trendScore(sort: Desc)])
+  @@index([growthPercent(sort: Desc)])
+  @@index([hashtags], type: Gin)
+  @@index([keywords], type: Gin)
+  @@map("trend_items")
+}
+
+model TrendSnapshot {
+  id            String   @id @default(cuid())
+  trendItemId   String   @map("trend_item_id")
+  capturedAt    DateTime @default(now()) @map("captured_at")
+  rank          Int?
+  views         BigInt   @default(0)
+  likes         BigInt   @default(0)
+  comments      BigInt   @default(0)
+  shares        BigInt   @default(0)
+  score         Float    @default(0)
+  growthPercent Float    @default(0) @map("growth_percent")
+
+  trendItem TrendItem @relation(fields: [trendItemId], references: [id], onDelete: Cascade)
+
+  @@index([trendItemId, capturedAt(sort: Desc)])
+  @@index([capturedAt])
+  @@map("trend_snapshots")
+}
+
+model TrendKeyword {
+  id               String   @id @default(cuid())
+  sourceId         String   @map("source_id")
+  keyword          String
+  region           String   @default("IN")
+  capturedAt       DateTime @default(now()) @map("captured_at")
+  interestScore    Float    @default(0) @map("interest_score")
+  interestOverTime Json     @default("[]") @map("interest_over_time")
+  relatedQueries   Json     @default("[]") @map("related_queries")
+  isRising         Boolean  @default(false) @map("is_rising")
+  rawPayload       Json     @default("{}") @map("raw_payload")
+
+  source TrendSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, keyword, region, capturedAt])
+  @@index([sourceId, keyword, region, capturedAt(sort: Desc)])
+  @@index([region, capturedAt(sort: Desc)])
+  @@index([interestScore(sort: Desc)])
+  @@map("trend_keywords")
+}

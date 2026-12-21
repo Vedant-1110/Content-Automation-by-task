@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth, requireRole } from '../middleware/auth.js';
+import { getTrendingSourcesHealth } from '../services/trendingRead.service.js';
 
 const router = Router();
 
@@ -217,6 +218,11 @@ router.get('/logs', async (_req: AuthRequest, res: Response): Promise<void> => {
     console.error('Admin logs error:', err);
     res.status(500).json({ error: 'Failed to load activity logs' });
   }
+});
+
+router.get('/trending-health', async (_req: AuthRequest, res: Response): Promise<void> => {
+  const health = await getTrendingSourcesHealth();
+  res.json(health);
 });
 
 export default router;

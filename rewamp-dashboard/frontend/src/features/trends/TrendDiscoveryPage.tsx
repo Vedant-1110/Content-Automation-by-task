@@ -4,6 +4,7 @@ import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame }
 import { apiFetch } from '../../lib/api';
 import { TrendingReelsPanel } from './TrendingReelsPanel';
 import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
+import { TrendingFeedPanel } from './TrendingFeedPanel';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 
 interface GoogleTrendTopic {
@@ -33,7 +34,7 @@ interface TrendVideo {
 
 export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutomation?: boolean }) {
   const [query, setQuery] = useState('');
-  const [regionCode, setRegionCode] = useState('US');
+  const [regionCode, setRegionCode] = useState('IN');
   const [period, setPeriod] = useState('7d');
   const [format, setFormat] = useState('all');
   const [velocityNote, setVelocityNote] = useState('');
@@ -46,7 +47,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   const [googleLoading, setGoogleLoading] = useState(false);
   const [hasLoadedGoogle, setHasLoadedGoogle] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
-  const [googleGeo, setGoogleGeo] = useState('US');
+  const [googleGeo, setGoogleGeo] = useState('IN');
   const [googleCategory, setGoogleCategory] = useState('all');
   const [googleQuery, setGoogleQuery] = useState('');
   const [keywordResults, setKeywordResults] = useState<{
@@ -125,6 +126,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
+      {!youtubeAutomation && <TrendingFeedPanel />}
       <TrendingReelsPanel />
       <TrendingFacebookVideosPanel />
       <div>
