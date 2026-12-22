@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, BarChart3, Check, Lightbulb, Plus, Search, Target, Users, WandSparkles } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, Lightbulb, Plus, Search } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { ProfileAnalysis } from './ProfileAnalysis';
 import { ProductionCalendar } from './ProductionCalendar';
@@ -112,7 +112,7 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
     if (profileResult.status === 'fulfilled' && preferencesResult.status === 'fulfilled') {
       setProfile({ ...profileResult.value, preferences: preferencesResult.value.data || {} });
     }
-    const failed = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    const failed = fastResults.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
     setNotice(failed.length ? failed.map((result) => (result.reason as Error)?.message || 'Some strategy data could not be loaded.').join(' ') : '');
     setLoading(false);
   };
@@ -127,7 +127,7 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
   return <div className="p-6 max-w-7xl mx-auto space-y-6">
     <header><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2"><Lightbulb className="h-6 w-6 text-indigo-600" />Creator Strategy Center</h1><p className="text-sm text-slate-500 dark:text-slate-400">Research creators, define measurable goals, improve content, plan production, and manage collaborations.</p></div>{tab !== defaultTab && <button className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" onClick={() => setTab(defaultTab)}><ArrowLeft className="h-4 w-4" />Back to overview</button>}</div></header>
     {notice && <div className="p-3 rounded-lg bg-amber-50 text-amber-800 text-sm">{notice}</div>}
-    <nav className="flex flex-wrap gap-2">{([['research', 'Creator research', Search], ['profile', 'Profile analysis', BarChart3], ['goals', 'Goals & KPIs', Target], ['calendar', 'Production calendar', Check], ['collab', 'Collaborations', Users], ['enhance', 'Enhance content', WandSparkles]] as const).map(([key, label, Icon]) => <button key={key} onClick={() => setTab(key)} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm border ${tab === key ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'}`}><Icon className="h-4 w-4" />{label}</button>)}</nav>
+    <nav className="flex flex-wrap gap-2">{([['research', 'Creator research', Search], ['profile', 'Profile analysis', BarChart3], ['calendar', 'Production calendar', Check]] as const).map(([key, label, Icon]) => <button key={key} onClick={() => setTab(key)} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm border ${tab === key ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'}`}><Icon className="h-4 w-4" />{label}</button>)}</nav>
 
     {tab === 'profile' ? <section className="space-y-4"><ProfileAnalysis /></section> : tab === 'calendar' ? <section className="space-y-4"><ProductionCalendar /></section> : <>
 

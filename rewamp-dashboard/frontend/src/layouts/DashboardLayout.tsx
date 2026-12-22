@@ -30,13 +30,13 @@ interface NavItem {
 }
 
 const USER_NAV: NavItem[] = [
-  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/dashboard/accounts', label: 'Connected Accounts', icon: Link2 },
-  { to: '/dashboard/inbox', label: 'Smart Inbox', icon: MessageSquare },
-  { to: '/dashboard/trends', label: 'Trend Discovery', icon: TrendingUp },
-  { to: '/dashboard/automation', label: 'Automation Center', icon: Video },
+  { to: '/dashboard', label: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/dashboard/automation', label: 'Create Content', icon: Video },
+  { to: '/dashboard/trends', label: 'Discover', icon: TrendingUp },
   { to: '/dashboard/niche-brief', label: 'Niche Library', icon: Layers },
-  { to: '/dashboard/strategy', label: 'Strategy Center', icon: Target },
+  { to: '/dashboard/strategy?tab=calendar', label: 'Calendar', icon: Target },
+  { to: '/dashboard/inbox', label: 'Inbox', icon: MessageSquare },
+  { to: '/dashboard/accounts', label: 'Connected Accounts', icon: Link2 },
   { to: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 

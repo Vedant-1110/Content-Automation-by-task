@@ -90,6 +90,7 @@ export function AutomationCenter() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [openingDraftId, setOpeningDraftId] = useState<string | null>(null);
   const [historyTab, setHistoryTab] = useState<'history' | 'facebook' | 'instagram'>('history');
 
   // Step 01: Discovery
@@ -297,7 +298,7 @@ export function AutomationCenter() {
   const accountFor = (platform: Account['platform']) =>
     accounts.filter((a) => a.platform === platform);
 
-  const hasVideo = Boolean(videoFile || video || videoUrl.trim());
+  const hasVideo = Boolean(videoPreviewUrl || videoFile || video || videoUrl.trim());
   const needsVideo = Boolean(
     targets.youtube ||
       targets.instagram ||
@@ -1084,15 +1085,12 @@ export function AutomationCenter() {
   };
 
   const openDraft = async (id: string) => {
-    setLoader({
-      title: 'Loading saved draft',
-      stages: ['Restoring scripts, thumbnail & platform configuration...'],
-      accent: 'indigo',
-    });
+    setOpeningDraftId(id);
     setErrorMsg('');
     try {
       const draft = await apiFetch<{
         id: string;
+        step?: number;
         title: string;
         topic?: string;
         script?: string;
@@ -1116,7 +1114,7 @@ export function AutomationCenter() {
         thumbnails?: { youtube?: string; instagram?: string; facebook?: string };
         selectedRefs?: Reference[];
         targets?: Record<string, unknown>;
-      }>('/automation/' + id);
+      }>('/automation/' + id + '?lite=1', { signal: AbortSignal.timeout(15000) });
 
       setAutomationId(draft.id);
       setTitle(draft.title || '');
@@ -1150,10 +1148,35 @@ export function AutomationCenter() {
           facebook: Boolean(draft.targets.facebook),
         });
       }
-      setStep(1);
-      setMessage('Draft loaded. Continue editing from Script Studio.');
+      setStep(typeof draft.step === 'number' && draft.step < 5 ? draft.step : 1);
+      setMessage('Draft loaded. Restoring media preview...');
+
+      // Load heavy thumbnail media independently so draft opens immediately
+      void apiFetch<{ thumbnail?: string; thumbnails?: { youtube?: string; instagram?: string; facebook?: string } }>(
+        '/automation/' + id + '/media'
+      )
+        .then((media) => {
+          const thumb = media.thumbnail || '';
+          if (thumb || media.thumbnails) {
+            setFinalThumbnailDataUrl(thumb);
+            setPlatformThumbs({
+              youtube: media.thumbnails?.youtube || thumb,
+              instagram: media.thumbnails?.instagram || thumb,
+              facebook: media.thumbnails?.facebook || thumb,
+            });
+          }
+          setMessage('Draft loaded.');
+        })
+        .catch(() => {
+          setMessage('Draft loaded (media preview unavailable).');
+        });
     } catch (e) {
-      setErrorMsg((e as Error).message);
+      const msg = (e as Error).message || '';
+      setErrorMsg(
+        msg.toLowerCase().includes('timed out') || msg.toLowerCase().includes('abort')
+          ? 'Your draft could not be loaded in time. Your saved work is safe. Please try again.'
+          : msg
+      );
     } finally {
       setLoader(null);
     }
@@ -1198,6 +1221,7 @@ export function AutomationCenter() {
 
   const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 2 * 1024 * 1024 * 1024) {
       setErrorMsg('Video must be 2 GB or smaller.');
@@ -1207,7 +1231,7 @@ export function AutomationCenter() {
     if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
     const localUrl = URL.createObjectURL(file);
     setVideoPreviewUrl(localUrl);
-    setVideoName(file.name);
+    setVideoName(`${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`);
     setVideoFile(file);
     setVideo('');
     setVideoUrl('');
@@ -1682,6 +1706,31 @@ export function AutomationCenter() {
       {/* STEP 01: Discover Top 10 */}
       {step === 0 && (
         <section className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl border-2 border-indigo-500/40 bg-indigo-50/40 dark:bg-indigo-950/20 text-left">
+              <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Option 1 · Recommended</div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">Create from a Trending Topic</div>
+              <p className="text-xs text-slate-500 mt-0.5">Pick a trend below or search any topic.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 text-left transition-colors"
+            >
+              <div className="text-xs font-semibold text-slate-500">Option 2 · Fast</div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">Create from My Own Idea →</div>
+              <p className="text-xs text-slate-500 mt-0.5">Skip trends and write/generate a script.</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 text-left transition-colors"
+            >
+              <div className="text-xs font-semibold text-slate-500">Option 3 · Direct</div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">Upload Existing Video →</div>
+              <p className="text-xs text-slate-500 mt-0.5">Already have a video? Jump straight to upload.</p>
+            </button>
+          </div>
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
             <div className="flex flex-wrap gap-2">
               <div className="relative flex-1 min-w-[220px]">
@@ -1773,7 +1822,7 @@ export function AutomationCenter() {
                 disabled={busy}
                 onClick={() => {
                   if (hasPreferences === false) {
-                    setStep(1);
+                    setStep(typeof draft.step === 'number' && draft.step < 5 ? draft.step : 1);
                     return;
                   }
                   setTopic('');
@@ -1935,7 +1984,7 @@ export function AutomationCenter() {
                               if (!isSelected && selectedRefs.length < 3) toggleReference(ref);
                               setTopic(ref.title);
                               if (!title.trim()) setTitle(ref.title);
-                              setStep(1);
+                              setStep(typeof draft.step === 'number' && draft.step < 5 ? draft.step : 1);
                             }}
                             className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
                           >
@@ -2959,13 +3008,14 @@ export function AutomationCenter() {
                       <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 capitalize">
                         {item.status.toLowerCase()}
                       </span>
-                      {item.source === 'automation' && item.status === 'DRAFT' && (
+                      {item.source === 'automation' && item.status?.toUpperCase() === 'DRAFT' && (
                         <button
                           type="button"
-                          className="ml-auto px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                          onClick={() => void openDraft(item.id)}
+                          disabled={openingDraftId === item.id}
+                          className="ml-auto px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50"
+                          onClick={() => void openDraft(item.id).finally(() => setOpeningDraftId(null))}
                         >
-                          Continue editing
+                          {openingDraftId === item.id ? 'Opening...' : 'Continue editing'}
                         </button>
                       )}
                     </div>
