@@ -37,6 +37,7 @@ import {
 import { EngagementPanel, type DraftEntry } from '../instagram/EngagementPanel';
 import { NicheBriefStudioPanel } from './NicheBriefStudioPanel';
 import { UnifiedCoverStudio } from './UnifiedCoverStudio';
+import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
 import { FacebookEngagementSection } from './FacebookEngagementSection';
 import type {
   Account,
@@ -262,7 +263,6 @@ export function AutomationCenter() {
       setNicheBrief(briefRes.current);
       setAudience((prev) => prev || briefRes.current?.persona || '');
     }
-    void discoverPersonalized();
     setTrainedPrompts(igPromptsRes.prompts || []);
 
     const defaults = {
@@ -1925,9 +1925,19 @@ export function AutomationCenter() {
                   (r) => r.id === ref.id && r.platform === ref.platform
                 );
                 return (
-                  <div
+                  <VideoAnalyticsHoverCard
                     key={`${ref.platform}-${ref.id}`}
-                    className={`rounded-xl border bg-white dark:bg-slate-900 overflow-hidden flex flex-col transition-all ${
+                    data={{
+                      title: ref.title,
+                      platform: ref.platform,
+                      viewCount: ref.viewCount,
+                      likeCount: ref.likeCount,
+                      commentCount: ref.commentCount,
+                      trendScore: ref.trendScore,
+                    }}
+                  >
+                  <div
+                    className={`rounded-xl border bg-white dark:bg-slate-900 overflow-hidden flex flex-col h-full transition-all ${
                       isSelected
                         ? 'border-indigo-600 ring-2 ring-indigo-500/20'
                         : 'border-slate-200 dark:border-slate-800'
@@ -1994,6 +2004,7 @@ export function AutomationCenter() {
                       </div>
                     </div>
                   </div>
+                  </VideoAnalyticsHoverCard>
                 );
               })}
             </div>

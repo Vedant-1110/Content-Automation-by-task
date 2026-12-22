@@ -79,6 +79,20 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
     }>;
   } | null>(null);
   const [refreshingTrending, setRefreshingTrending] = useState(false);
+  const [apifyUsage, setApifyUsage] = useState<{
+    monthlyAllowanceUsd: number;
+    operationalCapUsd: number;
+    totalSpentUsd: number;
+    remainingUsd: number;
+    pendingReservedUsd?: number;
+    instagramSpentUsd: number;
+    facebookSpentUsd: number;
+    cacheHits: number;
+    cacheMisses: number;
+    duplicatesPrevented: number;
+    nextRenewalDate?: string;
+    warning80Percent: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'USER' as 'USER' | 'ADMIN' });
@@ -88,18 +102,20 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
     setLoading(true);
     setError(null);
     try {
-      const [s, u, a, j, tm] = await Promise.all([
+      const [s, u, a, j, tm, apify] = await Promise.all([
         apiFetch<AdminStats>('/admin/stats'),
         apiFetch<{ users: AdminUser[] }>('/admin/users'),
         apiFetch<{ accounts: AdminAccount[] }>('/admin/accounts'),
         apiFetch<{ jobs: SyncJob[] }>('/admin/sync-jobs'),
         apiFetch<typeof trendingStatus>('/admin/trending-maintenance').catch(() => null),
+        apiFetch<typeof apifyUsage>('/admin/apify-usage').catch(() => null),
       ]);
       setStats(s);
       setUsers(u.users);
       setAccounts(a.accounts);
       setSyncJobs(j.jobs);
       if (tm) setTrendingStatus(tm);
+      if (apify) setApifyUsage(apify);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -194,6 +210,44 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
 
       {stats && activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {apifyUsage && (
+            <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Apify $5/Month Usage &amp; Budget Guardrails
+                </h3>
+                {apifyUsage.warning80Percent && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                    80%+ Budget Used
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Spent / Operational Cap</div>
+                  <div className="text-base font-semibold mt-0.5">
+                    ${apifyUsage.totalSpentUsd.toFixed(2)} / ${apifyUsage.operationalCapUsd.toFixed(2)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Remaining (IG / FB)</div>
+                  <div className="text-base font-semibold mt-0.5">
+                    ${apifyUsage.remainingUsd.toFixed(2)} (${apifyUsage.instagramSpentUsd.toFixed(2)} / ${apifyUsage.facebookSpentUsd.toFixed(2)})
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Cache Hits / Misses</div>
+                  <div className="text-base font-semibold mt-0.5">
+                    {apifyUsage.cacheHits} / {apifyUsage.cacheMisses} ({apifyUsage.duplicatesPrevented} deduped)
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Next Billing Renewal</div>
+                  <div className="text-base font-semibold mt-0.5">{apifyUsage.nextRenewalDate || '1st of month'}</div>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">API & Integration Status</h3>
             <div className="space-y-2.5 text-sm">

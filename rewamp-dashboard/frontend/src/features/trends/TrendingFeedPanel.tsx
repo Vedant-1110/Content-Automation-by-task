@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Database, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
 
 interface StoredTrendItem {
   id: string;
@@ -225,9 +226,22 @@ export function TrendingFeedPanel() {
       {feed && feed.items.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {feed.items.map((item) => (
-            <div
+            <VideoAnalyticsHoverCard
               key={item.id}
-              className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 flex flex-col justify-between gap-2.5"
+              data={{
+                title: item.title,
+                platform: item.platform,
+                viewCount: Number(item.views || 0),
+                likeCount: Number(item.likes || 0),
+                commentCount: Number(item.comments || 0),
+                trendScore: item.trendScore,
+                growthPercent: item.growthPercent,
+                classification: item.classification,
+                lastSeenAt: item.lastSeenAt,
+              }}
+            >
+            <div
+              className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 flex flex-col justify-between gap-2.5 h-full"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -267,6 +281,7 @@ export function TrendingFeedPanel() {
                 </a>
               </div>
             </div>
+            </VideoAnalyticsHoverCard>
           ))}
         </div>
       )}

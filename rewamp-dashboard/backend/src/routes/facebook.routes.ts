@@ -69,7 +69,9 @@ router.get('/trends', async (req: AuthRequest, res: Response): Promise<void> => 
     const query = String(req.query.q || req.query.niche || 'finance');
     const mode = req.query.mode === 'recent' ? 'recent' : 'top';
     const format = req.query.format === 'all' ? 'all' : 'videos';
-    const result = await fetchFacebookTrendsViaApify({ query, mode, format });
+    const country = String(req.query.country || 'IN').toUpperCase();
+    const cacheOnly = req.query.cacheOnly === '1';
+    const result = await fetchFacebookTrendsViaApify({ query, mode, format, country, cacheOnly });
     res.json(result);
   } catch (err) {
     res.status(502).json({
@@ -84,7 +86,9 @@ router.get('/trending-videos', async (req: AuthRequest, res: Response): Promise<
     const niche = String(req.query.niche || req.query.q || 'finance');
     const mode = req.query.mode === 'recent' ? 'recent' : 'top';
     const format = req.query.format === 'all' ? 'all' : 'videos';
-    const result = await fetchFacebookTrendsViaApify({ query: niche, mode, format });
+    const country = String(req.query.country || 'IN').toUpperCase();
+    const cacheOnly = req.query.cacheOnly === '1';
+    const result = await fetchFacebookTrendsViaApify({ query: niche, mode, format, country, cacheOnly });
     res.json(result);
   } catch (err) {
     res.status(502).json({

@@ -1,4 +1,8 @@
 import { Router, Response } from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import multer from 'multer';
 import { ConversationStatus, Platform } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -6,11 +10,163 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { replyToYouTubeComment } from '../services/google-oauth.service.js';
 import { replyToLinkedInComment } from '../services/linkedin-oauth.service.js';
 import { replyToFacebookComment } from '../services/facebook.service.js';
-import { replyToInstagramComment } from '../services/instagram.service.js';
+import { replyToInstagramComment, uploadRawResourceToCloudinary } from '../services/instagram.service.js';
 import { generateSmartReplySuggestions } from '../services/automatic-reply.service.js';
+import {
+  CommentAutomationRule,
+  deleteAutomationRule,
+  listAutomationExecutions,
+  listAutomationRules,
+  matchCommentKeyword,
+  processMetaCommentEvent,
+  saveAutomationRule,
+} from '../services/comment-to-dm.service.js';
 
 const router = Router();
 router.use(requireAuth);
+
+const ALLOWED_RESOURCE_EXTS = new Set([
+  '.pdf', '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx',
+  '.png', '.jpg', '.jpeg', '.webp', '.zip',
+]);
+const resourceUpload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
+});
+
+router.post('/automations/upload-resource', resourceUpload.single('file'), async (req: AuthRequest, res: Response): Promise<void> => {
+  const uploaded = req.file;
+  try {
+    if (!uploaded) {
+      res.status(400).json({ error: 'No file uploaded.' });
+      return;
+    }
+    const ext = path.extname(uploaded.originalname || '').toLowerCase();
+    if (!ALLOWED_RESOURCE_EXTS.has(ext)) {
+      res.status(400).json({ error: `Unsupported file type "${ext}". Allowed: PDF, PPT/PPTX, DOC/DOCX, XLS/XLSX, Images, ZIP.` });
+      return;
+    }
+    const safeName = `${Date.now()}-${path.basename(uploaded.originalname).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const url = await uploadRawResourceToCloudinary(uploaded.path, safeName);
+    res.status(201).json({
+      url,
+      filename: uploaded.originalname,
+      size: uploaded.size,
+      mimeType: uploaded.mimetype,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to upload resource file' });
+  } finally {
+    if (uploaded?.path) {
+      fs.promises.unlink(uploaded.path).catch(() => {});
+    }
+  }
+});
+
+router.get('/automations/history', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const executions = await listAutomationExecutions(req.user!.workspaceId);
+    res.json({ executions });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load automation history' });
+  }
+});
+
+router.get('/automations', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const rules = await listAutomationRules(req.user!.workspaceId);
+    res.json({ rules });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load automations' });
+  }
+});
+
+router.post('/automations', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = z.object({
+      id: z.string().optional(),
+      name: z.string().min(1).max(120),
+      platform: z.enum(['INSTAGRAM', 'FACEBOOK']),
+      socialAccountId: z.string().min(1),
+      postId: z.string().optional(),
+      keywords: z.array(z.string().min(1)).min(1),
+      matchType: z.enum(['exact', 'contains']).default('contains'),
+      dmMessage: z.string().min(1).max(1000),
+      resourceLink: z.string().url().optional().or(z.literal('')),
+      publicReply: z.string().max(300).optional(),
+      enabled: z.boolean().default(true),
+    }).parse(req.body);
+
+    const now = new Date().toISOString();
+    const rule: CommentAutomationRule = {
+      id: parsed.id || crypto.randomUUID(),
+      workspaceId: req.user!.workspaceId,
+      name: parsed.name,
+      platform: parsed.platform,
+      socialAccountId: parsed.socialAccountId,
+      postId: parsed.postId || undefined,
+      keywords: parsed.keywords,
+      matchType: parsed.matchType,
+      dmMessage: parsed.dmMessage,
+      resourceLink: parsed.resourceLink || undefined,
+      publicReply: parsed.publicReply || undefined,
+      enabled: parsed.enabled,
+      stats: { totalMatches: 0, dmsSent: 0, dmFailed: 0, duplicatesPrevented: 0, publicRepliesSent: 0 },
+      createdAt: now,
+      updatedAt: now,
+    };
+    const saved = await saveAutomationRule(req.user!.workspaceId, req.user!.id, rule);
+    res.status(201).json({ rule: saved });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Invalid automation rule' });
+  }
+});
+
+router.post('/automations/:id/test', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const ruleId = String(req.params.id);
+    const rules = await listAutomationRules(req.user!.workspaceId);
+    const rule = rules.find((r) => r.id === ruleId);
+    if (!rule) {
+      res.status(404).json({ error: 'Automation rule not found.' });
+      return;
+    }
+    const account = await prisma.socialAccount.findUnique({ where: { id: rule.socialAccountId } });
+    if (!account) {
+      res.status(404).json({ error: 'Connected account not found.' });
+      return;
+    }
+    const recentMsgs = await prisma.inboxMessage.findMany({
+      where: { conversation: { socialAccountId: account.id }, isFromOwner: false },
+      orderBy: { publishedAt: 'desc' },
+      take: 25,
+    });
+    const matchedMsg = recentMsgs.find((m) => matchCommentKeyword(m.text, rule.keywords, rule.matchType));
+    if (!matchedMsg || !matchedMsg.externalId) {
+      res.status(404).json({ error: `No recent comment matching "${rule.keywords.join(', ')}" found in Smart Inbox.` });
+      return;
+    }
+    const result = await processMetaCommentEvent({
+      platform: rule.platform,
+      accountExternalId: account.externalId,
+      commentId: matchedMsg.externalId,
+      commentText: matchedMsg.text,
+      commenterName: matchedMsg.authorName,
+    });
+    res.json({ ok: true, commentText: matchedMsg.text, commentId: matchedMsg.externalId, result });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Test failed' });
+  }
+});
+
+router.delete('/automations/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    await deleteAutomationRule(req.user!.workspaceId, String(req.params.id));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to delete automation' });
+  }
+});
 
 router.get('/conversations', async (req: AuthRequest, res: Response): Promise<void> => {
   try {

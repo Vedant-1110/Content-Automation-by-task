@@ -1,6 +1,7 @@
 import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+import { processMetaCommentEvent } from './comment-to-dm.service.js';
 
 const FB_GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v21.0';
 const FB_GRAPH_BASE = `https://graph.facebook.com/${FB_GRAPH_VERSION}`;
@@ -442,6 +443,16 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
             },
           });
 
+          const existingFbMsg = await prisma.inboxMessage.findUnique({
+            where: {
+              conversationId_externalId: {
+                conversationId: conv.id,
+                externalId: c.id,
+              },
+            },
+            select: { id: true },
+          });
+
           await prisma.inboxMessage.upsert({
             where: {
               conversationId_externalId: {
@@ -463,6 +474,17 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
               likeCount: Number(c.like_count || 0),
             },
           });
+
+          if (!existingFbMsg && c.from?.id !== account.externalId && c.message) {
+            void processMetaCommentEvent({
+              platform: 'FACEBOOK',
+              accountExternalId: account.externalId,
+              commentId: c.id,
+              postId: post.id,
+              commentText: c.message,
+              commenterName: authorName,
+            }).catch(() => {});
+          }
           if (c.from?.id !== account.externalId) {
             await processAutomaticReply({
               conversationId: conv.id,

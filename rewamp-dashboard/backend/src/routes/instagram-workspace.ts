@@ -1,5 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import {
+  canSpendApifyBudget,
+  getCachedTrends,
+  getDynamicResultLimit,
+  reconcileApifyReservation,
+  recordApifyUsage,
+  reserveApifyBudget,
+  runDeduplicatedApify,
+  storeCachedTrends,
+} from '../services/apify-budget-cache.service.js';
 import { AuthRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { prisma } from '../utils/prisma.js';
 import { creative } from '../services/instagram-creative.js';
@@ -190,53 +200,88 @@ router.get('/trends', async (req: AuthRequest, res) => {
     const hashtag = rawQuery || 'finance';
     const mode = req.query.mode === 'recent' ? 'recent' : 'top';
     const format = String(req.query.format || 'all');
+    const country = String(req.query.country || 'IN').toUpperCase();
+    const cacheOnly = req.query.cacheOnly === '1';
+
+    const cached = await getCachedTrends('INSTAGRAM', hashtag, country).catch(() => []);
+    if (cached.length >= 5 || cacheOnly) {
+      res.json({
+        reels: cached.map((c) => ({
+          id: c.externalId,
+          title: c.title,
+          caption: c.description || '',
+          thumbnailUrl: c.thumbnailUrl || '',
+          permalink: c.url,
+          ownerUsername: c.authorName || '',
+          viewCount: Number(c.views),
+          likeCount: Number(c.likes),
+          commentCount: Number(c.comments),
+          trendScore: c.trendScore,
+        })),
+        cached: true,
+      });
+      return;
+    }
 
     let apifyError = '';
     const apifyToken = process.env.APIFY_API_TOKEN?.trim();
     if (apifyToken) {
+      const dynamicLimit = await getDynamicResultLimit('INSTAGRAM').catch(() => 10);
+      if (dynamicLimit <= 0) {
+        res.json({ reels: [], cached: false, budgetExhausted: true, message: 'Instagram monthly Apify budget reached.' });
+        return;
+      }
+      const reservation = await reserveApifyBudget('INSTAGRAM', dynamicLimit).catch(() => ({ reserved: true, reservationAmount: 0, reason: '' }));
+      if (!reservation.reserved) {
+        res.json({ reels: [], cached: false, budgetExhausted: true, message: reservation.reason });
+        return;
+      }
       try {
-        const apifyUrl = `https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
-        const response = await fetch(apifyUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(90000),
-          body: JSON.stringify({
-            hashtags: [hashtag],
-            resultsType: format === 'all' ? 'posts' : 'reels',
-            resultsLimit: 20,
-          }),
-        });
-        const items = (await response.json().catch(() => null)) as
-          | Array<{
-              id?: string;
-              shortCode?: string;
-              type?: string;
-              url?: string;
-              caption?: string;
-              likesCount?: number;
-              commentsCount?: number;
-              videoPlayCount?: number;
-              videoViewCount?: number;
-              displayUrl?: string;
-              videoUrl?: string;
-              video_url?: string;
-              firstComment?: string;
-              latestComments?: Array<{ text?: string }>;
-              ownerUsername?: string;
-              timestamp?: string;
-            }>
-          | { error?: { message?: string } }
-          | null;
-
-        if (!response.ok || !Array.isArray(items)) {
-          const detail =
-            items && !Array.isArray(items) ? items.error?.message : undefined;
-          throw new Error(
-            detail
-              ? `Apify Instagram scraper failed (${response.status}): ${detail}`
-              : `Failed to fetch trending reels from Apify (${response.status})`
-          );
-        }
+        const items = await runDeduplicatedApify(`INSTAGRAM:${hashtag}:${format}:${country}`, async () => {
+          const apifyUrl = `https://api.apify.com/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
+          const response = await fetch(apifyUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(90000),
+            body: JSON.stringify({
+              hashtags: [hashtag],
+              resultsType: format === 'all' ? 'posts' : 'reels',
+              resultsLimit: dynamicLimit,
+            }),
+          });
+          const data = (await response.json().catch(() => null)) as
+            | Array<Record<string, unknown>>
+            | { error?: { message?: string } }
+            | null;
+          if (!response.ok || !Array.isArray(data)) {
+            await reconcileApifyReservation('INSTAGRAM', reservation.reservationAmount, 0).catch(() => {});
+            const detail = data && !Array.isArray(data) ? data.error?.message : undefined;
+            throw new Error(
+              detail
+                ? `Apify Instagram scraper failed (${response.status}): ${detail}`
+                : `Failed to fetch trending reels from Apify (${response.status})`
+            );
+          }
+          await reconcileApifyReservation('INSTAGRAM', reservation.reservationAmount, data.length).catch(() => {});
+          return data;
+        }) as Array<{
+          id?: string;
+          shortCode?: string;
+          type?: string;
+          url?: string;
+          caption?: string;
+          likesCount?: number;
+          commentsCount?: number;
+          videoPlayCount?: number;
+          videoViewCount?: number;
+          displayUrl?: string;
+          videoUrl?: string;
+          video_url?: string;
+          firstComment?: string;
+          latestComments?: Array<{ text?: string }>;
+          ownerUsername?: string;
+          timestamp?: string;
+        }>;
 
         const filtered = items.filter((item) => {
           if (format === 'reels') {

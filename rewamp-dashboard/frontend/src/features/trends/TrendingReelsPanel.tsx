@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
+import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
 
 type Reel = {
   id: string;
@@ -176,9 +177,19 @@ export function TrendingReelsPanel() {
       {!loading && !error && reels.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {reels.map((reel, index) => (
-            <div
+            <VideoAnalyticsHoverCard
               key={reel.id}
-              className="border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 flex flex-col gap-2 bg-slate-50/50 dark:bg-slate-800/40"
+              data={{
+                title: reel.caption || `Instagram Reel #${index + 1}`,
+                platform: 'INSTAGRAM',
+                viewCount: reel.view_count || 0,
+                likeCount: reel.like_count || 0,
+                commentCount: reel.comments_count || 0,
+                trendScore: reel.score,
+              }}
+            >
+            <div
+              className="border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 flex flex-col gap-2 bg-slate-50/50 dark:bg-slate-800/40 h-full"
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-pink-600">
@@ -210,6 +221,7 @@ export function TrendingReelsPanel() {
                 </a>
               </div>
             </div>
+            </VideoAnalyticsHoverCard>
           ))}
         </div>
       )}

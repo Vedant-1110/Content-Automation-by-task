@@ -4,6 +4,7 @@ import path from 'path';
 import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+import { processMetaCommentEvent } from './comment-to-dm.service.js';
 import { publishFacebookVideo } from './facebook.service.js';
 
 const IG_GRAPH_VERSION = 'v21.0';
@@ -265,6 +266,48 @@ export async function uploadVideoToCloudinary(
     );
   }
 
+  return data.secure_url;
+}
+
+export async function uploadRawResourceToCloudinary(
+  filePath: string,
+  originalName: string
+): Promise<string> {
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'rewamp-resources';
+
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto
+    .createHash('sha1')
+    .update(paramsToSign)
+    .digest('hex');
+
+  const fs = await import('node:fs');
+  const buf = await fs.promises.readFile(filePath);
+  const formData = new FormData();
+  formData.append('file', new Blob([new Uint8Array(buf)]), originalName);
+  formData.append('api_key', apiKey);
+  formData.append('timestamp', String(timestamp));
+  formData.append('folder', folder);
+  formData.append('signature', signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    secure_url?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || !data.secure_url) {
+    throw new Error(
+      data.error?.message || `Cloudinary resource upload failed (${res.status})`
+    );
+  }
   return data.secure_url;
 }
 
@@ -675,6 +718,16 @@ export async function syncInstagramAccount(
               },
             });
 
+            const existingComment = await prisma.inboxMessage.findUnique({
+              where: {
+                conversationId_externalId: {
+                  conversationId: conversation.id,
+                  externalId: comment.id,
+                },
+              },
+              select: { id: true },
+            });
+
             await prisma.inboxMessage.upsert({
               where: {
                 conversationId_externalId: {
@@ -698,6 +751,17 @@ export async function syncInstagramAccount(
                 likeCount: Number(comment.like_count || 0),
               },
             });
+
+            if (!existingComment && comment.text) {
+              void processMetaCommentEvent({
+                platform: 'INSTAGRAM',
+                accountExternalId: account.externalId,
+                commentId: comment.id,
+                postId: upsertedPost.externalId,
+                commentText: comment.text,
+                commenterName: authorName,
+              }).catch(() => {});
+            }
             await processAutomaticReply({
               conversationId: conversation.id,
               workspaceId: account.workspaceId,

@@ -6,6 +6,7 @@ import { TrendingReelsPanel } from './TrendingReelsPanel';
 import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
 import { TrendingFeedPanel } from './TrendingFeedPanel';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
+import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
 
 interface GoogleTrendTopic {
   query: string;
@@ -221,9 +222,9 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {items.map((v, index) => (
+            <VideoAnalyticsHoverCard key={v.id} data={v}>
             <div
-              key={v.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col h-full"
             >
               {v.thumbnailUrl && (
                 <img src={v.thumbnailUrl} alt={v.title} className="w-full h-44 object-cover" />
@@ -264,6 +265,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                 </div>
               </div>
             </div>
+            </VideoAnalyticsHoverCard>
           ))}
         </div>
       )}

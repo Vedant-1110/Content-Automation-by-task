@@ -50,10 +50,11 @@ export async function runWeeklyTrendingRefresh() {
     // Count existing items before cleanup
     const totalFetched = await db.trendItem.count();
 
-    // 2. Safe Data Cleaning: remove expired records older than 7 days (never truncate)
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    // 2. Safe Data Cleaning: remove expired records older than TREND_DATA_RETENTION_DAYS (default 3 days / 72h)
+    const retentionDays = Math.max(1, Number(process.env.TREND_DATA_RETENTION_DAYS || 3));
+    const cutoffDate = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
     const expiredItems = await db.trendItem.deleteMany({
-      where: { lastSeenAt: { lt: sevenDaysAgo } },
+      where: { lastSeenAt: { lt: cutoffDate } },
     });
 
     const expiredRemoved = expiredItems.count;

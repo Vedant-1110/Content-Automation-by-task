@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 
 type FacebookVideo = {
@@ -180,9 +181,19 @@ export function TrendingFacebookVideosPanel() {
       {!loading && !error && videos.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {videos.map((video, index) => (
-            <div
+            <VideoAnalyticsHoverCard
               key={video.id}
-              className="border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 flex flex-col gap-2 bg-slate-50/50 dark:bg-slate-800/40"
+              data={{
+                title: video.title || video.caption || `Facebook Video #${index + 1}`,
+                platform: 'FACEBOOK',
+                viewCount: video.viewCount || 0,
+                likeCount: video.likeCount || 0,
+                commentCount: video.commentCount || 0,
+                trendScore: video.trendScore,
+              }}
+            >
+            <div
+              className="border border-slate-200 dark:border-slate-800 rounded-lg p-3.5 flex flex-col gap-2 bg-slate-50/50 dark:bg-slate-800/40 h-full"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-blue-600 truncate">
@@ -215,6 +226,7 @@ export function TrendingFacebookVideosPanel() {
                 </a>
               </div>
             </div>
+            </VideoAnalyticsHoverCard>
           ))}
         </div>
       )}

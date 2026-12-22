@@ -23,7 +23,7 @@ export interface FacebookTrendsResult {
   mode: 'top' | 'recent';
   format: 'videos' | 'all';
   isLive: boolean;
-  provider: 'apify' | 'unconfigured';
+  provider: 'apify' | 'unconfigured' | 'cache' | 'budget_exhausted';
   videos: FacebookTrendVideo[];
 }
 
@@ -357,10 +357,21 @@ export function normalizeFacebookVideos(
   return scored.slice(0, 10).map(({ _rawScore, ...video }) => video);
 }
 
+import {
+  getCachedTrends,
+  getDynamicResultLimit,
+  reconcileApifyReservation,
+  reserveApifyBudget,
+  runDeduplicatedApify,
+  storeCachedTrends,
+} from './apify-budget-cache.service.js';
+
 export async function fetchFacebookTrendsViaApify(options: {
   query?: string;
   mode?: 'top' | 'recent';
   format?: 'videos' | 'all';
+  country?: string;
+  cacheOnly?: boolean;
   bypassCache?: boolean;
 }): Promise<FacebookTrendsResult> {
   const rawInput = String(options.query || 'finance').trim();
@@ -392,11 +403,67 @@ export async function fetchFacebookTrendsViaApify(options: {
   }
 
   const cacheKey = `${isFacebookUrl ? rawInput : hashtag}|${mode}|${format}`;
+  const region = (options.country || 'IN').toUpperCase();
   if (!options.bypassCache) {
     const cached = trendsCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.data;
     }
+    const dbCached = await getCachedTrends('FACEBOOK', hashtag, region).catch(() => []);
+    if (dbCached.length >= 5 || options.cacheOnly) {
+      return {
+        ok: true,
+        query: rawInput || hashtag,
+        hashtag,
+        mode,
+        format,
+        isLive: false,
+        provider: 'cache',
+        videos: dbCached.map((c) => ({
+          id: c.externalId,
+          title: c.title,
+          caption: c.description || '',
+          thumbnailUrl: c.thumbnailUrl || '',
+          permalink: c.url,
+          ownerUsername: c.authorName || '',
+          viewCount: Number(c.views),
+          likeCount: Number(c.likes),
+          commentCount: Number(c.comments),
+          shareCount: 0,
+          mediaType: 'video',
+          publishedAt: c.publishedAt ? c.publishedAt.toISOString() : c.lastSeenAt.toISOString(),
+          engagementRate: 0,
+          trendScore: c.trendScore,
+        })),
+      };
+    }
+  }
+
+  const dynamicLimit = await getDynamicResultLimit('FACEBOOK').catch(() => 10);
+  if (dynamicLimit <= 0) {
+    return {
+      ok: true,
+      query: rawInput || hashtag,
+      hashtag,
+      mode,
+      format,
+      isLive: false,
+      provider: 'budget_exhausted',
+      videos: [],
+    };
+  }
+  const reservation = await reserveApifyBudget('FACEBOOK', dynamicLimit).catch(() => ({ reserved: true, reservationAmount: 0, reason: '' }));
+  if (!reservation.reserved) {
+    return {
+      ok: true,
+      query: rawInput || hashtag,
+      hashtag,
+      mode,
+      format,
+      isLive: false,
+      provider: 'budget_exhausted',
+      videos: [],
+    };
   }
 
   const rawActorId = isFacebookUrl
@@ -407,35 +474,37 @@ export async function fetchFacebookTrendsViaApify(options: {
   const actorInput = isFacebookUrl
     ? {
         startUrls: [{ url: rawInput }],
-        resultsLimit: 25,
+        resultsLimit: dynamicLimit,
       }
     : {
         keywordList: [hashtag],
-        resultsLimit: 25,
+        resultsLimit: dynamicLimit,
       };
 
-  const apifyUrl = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
-  const response = await fetch(apifyUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(90000),
-    body: JSON.stringify(actorInput),
+  const payload = await runDeduplicatedApify(`FACEBOOK:${cacheKey}:${region}`, async () => {
+    const apifyUrl = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}`;
+    const response = await fetch(apifyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify(actorInput),
+    });
+    const data = (await response.json().catch(() => null)) as
+      | ApifyFacebookItem[]
+      | { error?: { message?: string } }
+      | null;
+    if (!response.ok || !Array.isArray(data)) {
+      await reconcileApifyReservation('FACEBOOK', reservation.reservationAmount, 0).catch(() => {});
+      const detail = data && !Array.isArray(data) ? data.error?.message : undefined;
+      throw new Error(
+        detail
+          ? `Apify Facebook scraper failed (${response.status}): ${detail}`
+          : `Failed to fetch trending Facebook videos from Apify (${response.status})`,
+      );
+    }
+    await reconcileApifyReservation('FACEBOOK', reservation.reservationAmount, data.length).catch(() => {});
+    return data;
   });
-
-  const payload = (await response.json().catch(() => null)) as
-    | ApifyFacebookItem[]
-    | { error?: { message?: string } }
-    | null;
-
-  if (!response.ok || !Array.isArray(payload)) {
-    const detail =
-      payload && !Array.isArray(payload) ? payload.error?.message : undefined;
-    throw new Error(
-      detail
-        ? `Apify Facebook scraper failed (${response.status}): ${detail}`
-        : `Failed to fetch trending Facebook videos from Apify (${response.status})`,
-    );
-  }
 
   const filtered =
     format === 'videos' && !isFacebookUrl
@@ -457,6 +526,23 @@ export async function fetchFacebookTrendsViaApify(options: {
 
   if (!options.bypassCache && videos.length > 0) {
     trendsCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, data: result });
+    await storeCachedTrends(
+      'FACEBOOK',
+      hashtag,
+      region,
+      videos.map((v) => ({
+        externalId: v.id,
+        title: v.title,
+        description: v.caption,
+        url: v.permalink,
+        thumbnailUrl: v.thumbnailUrl,
+        authorName: v.ownerUsername,
+        views: v.viewCount,
+        likes: v.likeCount,
+        comments: v.commentCount,
+        trendScore: v.trendScore,
+      }))
+    ).catch(() => {});
   }
 
   return result;

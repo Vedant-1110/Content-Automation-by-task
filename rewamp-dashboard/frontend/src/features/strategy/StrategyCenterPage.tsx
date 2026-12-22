@@ -64,7 +64,7 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
     setLoading(false);
 
     // Background path: Instagram & Facebook (progressive merge so UI never blocks)
-    void apiFetch<{ reels?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/instagram/trends?q=${encodeURIComponent(q || 'creators')}&mode=top`)
+    void apiFetch<{ reels?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/instagram/trends?q=${encodeURIComponent(q || 'creators')}&mode=top&cacheOnly=1`)
       .then((res) => {
         mergeAndSet((res.reels || []).map((r) => {
           const views = r.viewCount || 0;
@@ -87,7 +87,7 @@ export function StrategyCenterPage({ defaultTab = 'research' }: { defaultTab?: '
       })
       .catch(() => {});
 
-    void apiFetch<{ videos?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/facebook/trends?q=${encodeURIComponent(q || 'creators')}&mode=top`)
+    void apiFetch<{ videos?: Array<{ id: string; title?: string; caption?: string; ownerUsername?: string; thumbnailUrl?: string; permalink?: string; viewCount?: number; likeCount?: number; commentCount?: number; trendScore?: number }> }>(`/facebook/trends?q=${encodeURIComponent(q || 'creators')}&mode=top&cacheOnly=1`)
       .then((res) => {
         mergeAndSet((res.videos || []).map((v) => {
           const views = v.viewCount || 0;

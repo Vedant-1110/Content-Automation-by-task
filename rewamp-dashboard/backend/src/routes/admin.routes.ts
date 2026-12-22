@@ -10,11 +10,21 @@ import {
   runWeeklyTrendingRefresh,
 } from '../trending/weeklyMaintenance.js';
 import { getTrendingSourcesHealth } from '../services/trendingRead.service.js';
+import { getApifyUsageStats } from '../services/apify-budget-cache.service.js';
 
 const router = Router();
 
 // All admin routes require authenticated ADMIN role
 router.use(requireAuth, requireRole('ADMIN'));
+
+router.get('/apify-usage', async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const stats = await getApifyUsageStats();
+    res.json(stats);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load Apify usage' });
+  }
+});
 
 router.get('/stats', async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
