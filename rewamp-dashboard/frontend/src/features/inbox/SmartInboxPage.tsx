@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useDashboard } from '../../providers/dashboard';
+import { DirectMessagesPanel } from './DirectMessagesPanel';
 
 interface Conversation {
   id: string;
@@ -321,47 +322,7 @@ export function SmartInboxPage() {
       </div>
 
       {inboxSection === 'dms' ? (
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Direct Messages</h2>
-            <p className="text-xs text-slate-500">Automatically sent DMs, resource links, and delivery statuses.</p>
-          </div>
-          {executions.length === 0 ? (
-            <div className="p-8 rounded-xl border border-dashed text-center text-sm text-slate-500">
-              No direct messages sent yet.
-            </div>
-          ) : (
-            <div className="space-y-3 max-w-3xl">
-              {executions.map((ex) => (
-                <div key={ex.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-900 dark:text-white">
-                      {ex.commenterName} <span className="text-slate-400 font-normal">· {ex.platform} ({ex.accountName})</span>
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-full font-medium ${ex.status === 'SENT' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                      {ex.status} · Auto-sent
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="self-start max-w-md px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Commented:</span>
-                      {ex.commentText}
-                    </div>
-                    <div className="self-end max-w-md px-3 py-2 rounded-lg bg-indigo-600 text-white">
-                      <span className="text-[10px] text-indigo-200 block">Rule: {ex.ruleName}</span>
-                      {ex.dmMessage} {ex.resourceLink}
-                    </div>
-                  </div>
-                  {ex.lastError && <p className="text-xs text-rose-600">{ex.lastError}</p>}
-                  <div className="text-[11px] text-slate-400 flex justify-between">
-                    <span>{new Date(ex.at).toLocaleString()}</span>
-                    {ex.messageId && <span className="truncate max-w-xs">ID: {ex.messageId}</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <DirectMessagesPanel executions={executions} />
       ) : inboxSection === 'history' ? (
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

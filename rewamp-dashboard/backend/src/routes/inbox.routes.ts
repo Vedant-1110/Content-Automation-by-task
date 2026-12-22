@@ -13,6 +13,12 @@ import { replyToFacebookComment } from '../services/facebook.service.js';
 import { replyToInstagramComment, uploadRawResourceToCloudinary } from '../services/instagram.service.js';
 import { generateSmartReplySuggestions } from '../services/automatic-reply.service.js';
 import {
+  listWorkspaceDmAccounts,
+  listWorkspaceDmThreads,
+  sendWorkspaceDmReply,
+  suggestDmReplies,
+} from '../services/dm-inbox.service.js';
+import {
   CommentAutomationRule,
   deleteAutomationRule,
   listAutomationExecutions,
@@ -452,6 +458,76 @@ router.post('/conversations/:id/smart-replies', async (req: AuthRequest, res: Re
     });
   } catch (err) {
     console.error('Smart reply error:', err);
+    res.status(500).json({ error: 'Failed to generate smart replies' });
+  }
+});
+
+// Direct Messages (Instagram & Facebook multi-account chatbox)
+router.get('/dm/accounts', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const accounts = await listWorkspaceDmAccounts(req.user!.workspaceId);
+    res.json({ accounts });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load messaging accounts' });
+  }
+});
+
+router.get('/dm/threads', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { accountId, platform, search } = req.query as Record<string, string | undefined>;
+    const data = await listWorkspaceDmThreads({
+      workspaceId: req.user!.workspaceId,
+      accountId,
+      platform,
+      search,
+    });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load direct messages' });
+  }
+});
+
+router.post('/dm/send', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = z.object({
+      accountId: z.string().min(1),
+      recipientId: z.string().min(1),
+      text: z.string().min(1).max(2000),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid DM payload' });
+      return;
+    }
+
+    const result = await sendWorkspaceDmReply({
+      workspaceId: req.user!.workspaceId,
+      accountId: parsed.data.accountId,
+      recipientId: parsed.data.recipientId,
+      text: parsed.data.text,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Failed to send direct message' });
+  }
+});
+
+router.post('/dm/smart-reply', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = z.object({
+      platform: z.enum(['INSTAGRAM', 'FACEBOOK']),
+      participantName: z.string().min(1),
+      lastMessage: z.string().min(1),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'participantName and lastMessage are required' });
+      return;
+    }
+
+    const suggestions = await suggestDmReplies(parsed.data);
+    res.json({
+      suggestions: suggestions.map((text, idx) => ({ id: `dm-sug-${idx}`, text })),
+    });
+  } catch (err) {
     res.status(500).json({ error: 'Failed to generate smart replies' });
   }
 });

@@ -53,8 +53,8 @@ async function instagramFetch<T>(
   const url = pathOrUrl.startsWith('http')
     ? new URL(pathOrUrl)
     : new URL(
-        `${graphBase}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`
-      );
+      `${graphBase}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`
+    );
 
   url.searchParams.set('access_token', accessToken);
 
@@ -315,8 +315,10 @@ async function waitForContainerReady(
   creationId: string,
   accessToken: string
 ): Promise<void> {
-  const maxAttempts = 20;
+  const maxAttempts = 60; // Up to ~4.5 minutes (3s x 10 + 5s x 50) for Meta server-side Reel transcoding
   const graphBase = getInstagramGraphBase(accessToken);
+  let lastStatusCode = 'UNKNOWN';
+  let lastStatusDetail = '';
 
   for (let i = 0; i < maxAttempts; i++) {
     const statusRes = await fetch(
@@ -332,11 +334,18 @@ async function waitForContainerReady(
     if (statusJson.error) {
       throw new Error(
         statusJson.error.message ||
-          'Failed to check Instagram container status'
+        'Failed to check Instagram container status'
       );
     }
 
-    if (statusJson.status_code === 'FINISHED') {
+    if (statusJson.status_code) {
+      lastStatusCode = statusJson.status_code;
+    }
+    if (statusJson.status) {
+      lastStatusDetail = statusJson.status;
+    }
+
+    if (statusJson.status_code === 'FINISHED' || statusJson.status_code === 'PUBLISHED') {
       return;
     }
 
@@ -348,10 +357,14 @@ async function waitForContainerReady(
       );
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const delayMs = i < 10 ? 3000 : 5000;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 
-  throw new Error('Timed out waiting for Instagram to process the Reel');
+  const detail = lastStatusDetail ? ` - ${lastStatusDetail}` : '';
+  throw new Error(
+    `Timed out waiting for Instagram to process the Reel (last status: ${lastStatusCode}${detail})`
+  );
 }
 
 export async function publishInstagramReel(params: {
@@ -420,7 +433,7 @@ export async function publishInstagramReel(params: {
   if (!createRes.ok || !createJson.id) {
     throw new Error(
       createJson.error?.message ||
-        'Failed to create Instagram Reel container'
+      'Failed to create Instagram Reel container'
     );
   }
 
@@ -760,7 +773,7 @@ export async function syncInstagramAccount(
                 postId: upsertedPost.externalId,
                 commentText: comment.text,
                 commenterName: authorName,
-              }).catch(() => {});
+              }).catch(() => { });
             }
             await processAutomaticReply({
               conversationId: conversation.id,
@@ -1020,7 +1033,7 @@ export async function processDueScheduledReels(): Promise<void> {
                 },
               },
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       } catch (err) {
         const updated = readScheduledReels();
@@ -1036,7 +1049,7 @@ export async function processDueScheduledReels(): Promise<void> {
               where: { id: current[idx].draftId },
               data: { status: 'Failed' },
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       }
     }
