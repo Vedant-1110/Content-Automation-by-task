@@ -297,7 +297,7 @@ export function AutomationCenter() {
   const accountFor = (platform: Account['platform']) =>
     accounts.filter((a) => a.platform === platform);
 
-  const hasVideo = Boolean(video || videoUrl.trim());
+  const hasVideo = Boolean(videoFile || video || videoUrl.trim());
   const needsVideo = Boolean(
     targets.youtube ||
       targets.instagram ||
@@ -1211,6 +1211,7 @@ export function AutomationCenter() {
     setVideoFile(file);
     setVideo('');
     setVideoUrl('');
+    e.target.value = '';
   };
 
   const clearSelectedVideo = () => {
@@ -2321,7 +2322,7 @@ export function AutomationCenter() {
                     Choose a video up to 2 GB
                   </span>
                   <span className="text-xs text-slate-400">MP4, MOV, WebM</span>
-                  <input hidden type="file" accept="video/*" onChange={handleVideoFileChange} />
+                  <input className="sr-only" type="file" accept="video/*" onChange={handleVideoFileChange} />
                 </label>
               ) : (
                 <div className="space-y-2">
@@ -2346,6 +2347,7 @@ export function AutomationCenter() {
                   onChange={(e) => {
                     setVideoUrl(e.target.value);
                     if (e.target.value) {
+                      setVideoFile(null);
                       setVideo('');
                       setVideoName('');
                       if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
