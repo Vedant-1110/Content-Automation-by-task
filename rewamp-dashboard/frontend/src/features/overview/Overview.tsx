@@ -53,13 +53,21 @@ export default function Overview() {
             Real-time overview of your connected channels, synced videos, and Smart Inbox.
           </p>
         </div>
-        <Link
-          to="/dashboard/accounts"
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
-        >
-          <Link2 className="h-4 w-4" />
-          Manage Accounts
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/dashboard/accounts"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+          >
+            <Link2 className="h-4 w-4" />
+            Accounts
+          </Link>
+          <Link
+            to="/dashboard/automation"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+          >
+            + Create Content
+          </Link>
+        </div>
       </div>
 
       {loading ? (

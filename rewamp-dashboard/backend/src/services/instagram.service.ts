@@ -230,7 +230,13 @@ export async function uploadVideoToCloudinary(
     .digest('hex');
 
   const formData = new FormData();
-  formData.append('file', videoDataUri);
+  if (!videoDataUri.startsWith('data:') && !videoDataUri.startsWith('http://') && !videoDataUri.startsWith('https://')) {
+    const fs = await import('node:fs');
+    const buf = await fs.promises.readFile(videoDataUri);
+    formData.append('file', new Blob([new Uint8Array(buf)], { type: 'video/mp4' }), 'video.mp4');
+  } else {
+    formData.append('file', videoDataUri);
+  }
   formData.append('api_key', apiKey);
   formData.append('timestamp', String(timestamp));
   formData.append('folder', folder);
