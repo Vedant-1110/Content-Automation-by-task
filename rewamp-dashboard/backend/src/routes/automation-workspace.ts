@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -8,7 +9,8 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
-import { extractVideoFrames, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
+import { extractVideoFrames, getMediaRootDir, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
+import { isLocalOrPrivateUrl, resolveLocalDraftVideo } from '../services/media-asset.service.js';
 import { searchYouTubeTrends } from '../services/youtube.service.js';
 import {
   generateAutomationMetadata,
@@ -503,6 +505,33 @@ router.get('/:id/media', async (req: AuthRequest, res: Response) => {
   }
 });
 
+router.post('/drafts/video', videoUpload.single('videoFile'), async (req: AuthRequest, res: Response) => {
+  const file = req.file;
+  if (!file) {
+    res.status(400).json({ error: 'No video file uploaded.' });
+    return;
+  }
+  try {
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.mp4';
+    const safeName = `${crypto.randomUUID()}${ext}`;
+    const targetDir = path.join(getMediaRootDir(), 'draft-videos');
+    await fs.promises.mkdir(targetDir, { recursive: true });
+    const targetPath = path.join(targetDir, safeName);
+    await fs.promises.copyFile(file.path, targetPath);
+    await fs.promises.unlink(file.path).catch(() => {});
+
+    res.status(201).json({
+      videoUrl: `/api/media/draft-videos/${safeName}`,
+      videoName: file.originalname || safeName,
+      videoSize: file.size,
+      mimeType: file.mimetype || 'video/mp4',
+    });
+  } catch (err) {
+    await fs.promises.unlink(file.path).catch(() => {});
+    res.status(500).json({ error: (err as Error).message || 'Failed to store uploaded video.' });
+  }
+});
+
 router.post('/drafts', async (req: AuthRequest, res: Response) => {
   const parsed = draftSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid draft.' }); return; }
@@ -522,33 +551,47 @@ async function publish(req: AuthRequest, res: Response) {
   try {
   const rawBody = typeof req.body?.payload === 'string' ? JSON.parse(req.body.payload) : req.body;
   const parsed = publishSchema.safeParse(rawBody);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid automation request.' }); return; }
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const fieldPath = issue?.path?.join('.') || 'request';
+    res.status(400).json({
+      error: issue ? `${fieldPath}: ${issue.message}` : 'Invalid automation request.',
+      field: fieldPath,
+      details: parsed.error.issues,
+    });
+    return;
+  }
   const input = parsed.data;
   const needsVideo = Boolean(
     input.targets.youtube ||
     input.targets.instagram ||
     (input.targets.facebook && input.targets.facebook.publishType !== 'post')
   );
+  const localDraftVideoBuffer =
+    !uploadedFile && !input.video ? await resolveLocalDraftVideo(input.videoUrl) : undefined;
   const videoBuffer = uploadedFile
     ? { mimeType: uploadedFile.mimetype || 'video/mp4', data: await fs.promises.readFile(uploadedFile.path) }
     : input.video
       ? dataUriToBuffer(input.video)
-      : undefined;
-  if (needsVideo && !videoBuffer && !input.videoUrl) {
-    res.status(400).json({ error: 'Upload a video or provide a public video URL.' });
+      : localDraftVideoBuffer
+        ? { mimeType: localDraftVideoBuffer.mimeType, data: localDraftVideoBuffer.data }
+        : undefined;
+  if (needsVideo && !videoBuffer && (!input.videoUrl || isLocalOrPrivateUrl(input.videoUrl))) {
+    res.status(400).json({ error: 'VIDEO_STORAGE_MISSING: The uploaded video could not be found. Please upload your video again.' });
     return;
   }
 
   const results: Record<string, unknown> = {};
-  let publicVideoUrl = input.videoUrl;
+  let publicVideoUrl = isLocalOrPrivateUrl(input.videoUrl) ? undefined : input.videoUrl;
   const needsCloudinary = Boolean(
     input.targets.instagram ||
     (input.targets.facebook && input.targets.facebook.publishType !== 'post')
   );
 
   try {
-    if (needsCloudinary && !publicVideoUrl && (uploadedFile || input.video)) {
-      publicVideoUrl = await uploadVideoToCloudinary(uploadedFile ? uploadedFile.path : input.video!);
+    const cloudinarySource = uploadedFile?.path || input.video || localDraftVideoBuffer?.filePath;
+    if (needsCloudinary && !publicVideoUrl && cloudinarySource) {
+      publicVideoUrl = await uploadVideoToCloudinary(cloudinarySource);
     }
   } catch (error) {
     if (input.targets.instagram) results.instagram = { status: 'failed', error: `Cloudinary upload failed: ${(error as Error).message}` };

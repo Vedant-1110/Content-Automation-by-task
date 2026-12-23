@@ -26,7 +26,7 @@ export function Select({ label, options, error, id, className = '', ...props }: 
         id={selectId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
-        className={`h-10 w-full rounded-[var(--qs-radius-control)] border bg-[var(--qs-surface)] px-3 text-sm text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] ${
+        className={`h-10 w-full rounded-[var(--qs-radius-control)] border-2 bg-[var(--qs-surface)] px-3 text-sm text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] ${
           error ? 'border-[var(--qs-danger)]' : 'border-[var(--qs-input-border)]'
         } ${className}`}
         {...props}

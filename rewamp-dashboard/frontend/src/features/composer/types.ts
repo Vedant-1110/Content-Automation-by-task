@@ -1,4 +1,4 @@
-export type ComposerSectionId = 'idea' | 'script' | 'video' | 'thumbnail' | 'details';
+export type ComposerSectionId = 'idea' | 'personalize' | 'script' | 'video' | 'thumbnail' | 'details';
 
 export interface ComposerDraftState {
   id?: string;
@@ -14,6 +14,13 @@ export interface ComposerDraftState {
   language: string;
   tone: string;
   durationSec: number;
+  personalize?: {
+    keyTakeaway?: string;
+    personalAngle?: string;
+    painPoint?: string;
+    proofOrExample?: string;
+    cta?: string;
+  };
   videoUrl: string;
   videoName: string;
   videoSize?: number;

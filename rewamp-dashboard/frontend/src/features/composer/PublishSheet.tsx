@@ -55,8 +55,16 @@ export function PublishSheet({
     );
   };
 
-  const handleSubmit = async () => {
-    if (selectedIds.length === 0) {
+  const videoReady = Boolean(draft.videoUrl && !draft.videoUrl.startsWith('blob:'));
+
+  const handleSubmit = async (onlyPlatforms?: string[]) => {
+    const activeIds = onlyPlatforms
+      ? selectedIds.filter((id) => {
+          const acc = accounts.find((a) => a.id === id);
+          return acc && onlyPlatforms.includes(acc.platform.toUpperCase());
+        })
+      : selectedIds;
+    if (activeIds.length === 0) {
       setError('Select at least one connected account.');
       return;
     }
@@ -74,25 +82,59 @@ export function PublishSheet({
     setResults([]);
     try {
       const endpoint = mode === 'schedule' ? '/automation/schedule' : '/automation/upload';
+      const scheduleIso = mode === 'schedule' ? new Date(scheduleAt).toISOString() : undefined;
+      const activeAccounts = accounts.filter((a) => activeIds.includes(a.id));
+      const ytAcc = activeAccounts.find((a) => a.platform === 'YOUTUBE');
+      const igAcc = activeAccounts.find((a) => a.platform === 'INSTAGRAM');
+      const fbAcc = activeAccounts.find((a) => a.platform === 'FACEBOOK');
+
+      const targets: Record<string, unknown> = {};
+      if (ytAcc) {
+        targets.youtube = {
+          accountId: ytAcc.id,
+          privacyStatus: ytPrivacy,
+          madeForKids: ytMadeForKids ?? false,
+          synthetic: ytAlteredMedia,
+          tags: draft.hashtags,
+          ...(scheduleIso ? { scheduleAt: scheduleIso } : {}),
+        };
+      }
+      if (igAcc) {
+        targets.instagram = {
+          accountId: igAcc.id,
+          shareToFeed: true,
+          ...(scheduleIso ? { scheduleAt: scheduleIso } : {}),
+        };
+      }
+      if (fbAcc) {
+        targets.facebook = {
+          pageId: fbAcc.id,
+          publishType: 'video',
+          title: draft.title,
+          description: draft.caption,
+          ...(scheduleIso ? { scheduleAt: scheduleIso } : {}),
+        };
+      }
+
+      const resolvedVideoUrl =
+        draft.videoUrl && draft.videoUrl.startsWith('/')
+          ? `${window.location.origin}${draft.videoUrl}`
+          : draft.videoUrl || undefined;
+
       const payload = {
-        draftId: draft.id,
+        id: draft.id,
         title: draft.title,
+        description: draft.caption,
         caption: draft.caption,
         hashtags: draft.hashtags,
-        videoUrl: draft.videoUrl,
-        thumbnailUrl: draft.thumbnailUrl,
-        accountIds: selectedIds,
-        scheduleAt: mode === 'schedule' ? new Date(scheduleAt).toISOString() : undefined,
-        youtube: hasYouTube
-          ? {
-              privacyStatus: ytPrivacy,
-              madeForKids: ytMadeForKids,
-              containsSyntheticMedia: ytAlteredMedia,
-            }
-          : undefined,
+        videoUrl: resolvedVideoUrl,
+        thumbnail: draft.thumbnailUrl || undefined,
+        targets,
       };
       const res = await apiFetch<{
-        results?: Array<{ platform: string; ok: boolean; message?: string; error?: string }>;
+        results?:
+          | Array<{ platform: string; ok: boolean; message?: string; error?: string }>
+          | Record<string, { ok?: boolean; status?: string; message?: string; error?: string }>;
       }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -103,6 +145,14 @@ export function PublishSheet({
             platform: r.platform,
             ok: r.ok,
             message: r.message || r.error || (r.ok ? 'Published' : 'Failed'),
+          }))
+        );
+      } else if (res.results && typeof res.results === 'object') {
+        setResults(
+          Object.entries(res.results).map(([platform, r]) => ({
+            platform: platform.toUpperCase(),
+            ok: Boolean(r?.ok ?? !r?.error),
+            message: r?.message || r?.error || r?.status || (r?.ok ? 'Published' : 'Failed'),
           }))
         );
       } else {
@@ -140,8 +190,14 @@ export function PublishSheet({
           <Button
             variant="primary"
             loading={submitting}
-            disabled={submitting || selectedIds.length === 0}
-            onClick={handleSubmit}
+            disabled={
+              submitting ||
+              selectedIds.length === 0 ||
+              !videoReady ||
+              !draft.title.trim() ||
+              draft.title === 'Untitled post'
+            }
+            onClick={() => handleSubmit()}
           >
             {primaryLabel}
           </Button>
@@ -153,7 +209,21 @@ export function PublishSheet({
 
         {results.length > 0 && (
           <div className="space-y-2 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-raised)] p-3">
-            <p className="text-xs font-semibold text-[var(--qs-text)]">Results</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-[var(--qs-text)]">Results</p>
+              {results.some((r) => !r.ok) && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={submitting}
+                  onClick={() =>
+                    handleSubmit(results.filter((r) => !r.ok).map((r) => r.platform.toUpperCase()))
+                  }
+                >
+                  Retry failed
+                </Button>
+              )}
+            </div>
             {results.map((r, i) => (
               <div key={i} className="flex items-center justify-between text-xs">
                 <span className="font-medium">{r.platform}</span>
@@ -188,8 +258,22 @@ export function PublishSheet({
                         <span className="text-xs text-[var(--qs-text-secondary)]">{acc.platform}</span>
                       </span>
                       <StatusChip
-                        label={healthy ? 'Ready' : acc.status}
-                        tone={healthy ? 'success' : 'warning'}
+                        label={
+                          !healthy
+                            ? 'Reconnect Account'
+                            : !videoReady
+                              ? 'Video Not Uploaded'
+                              : !draft.title.trim() || draft.title === 'Untitled post'
+                                ? 'Title Required'
+                                : 'Ready'
+                        }
+                        tone={
+                          !healthy
+                            ? 'warning'
+                            : !videoReady || !draft.title.trim() || draft.title === 'Untitled post'
+                              ? 'warning'
+                              : 'success'
+                        }
                       />
                     </label>
                   </li>

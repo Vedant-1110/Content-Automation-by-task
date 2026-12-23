@@ -28,12 +28,17 @@ export function ScriptSection({
       const res = await apiFetch<{ script?: string; finalScript?: string }>('/automation/scripts', {
         method: 'POST',
         body: JSON.stringify({
-          topic: topicToUse,
-          niche: draft.nicheName,
-          language: draft.language,
-          tone: draft.tone,
-          durationSeconds: draft.durationSec,
-          referenceUrl: referenceUrl.trim() || undefined,
+          action: draft.script.trim() ? 'Regenerate' : 'Generate',
+          targetPlatform: 'unified',
+          brief: {
+            topic: topicToUse,
+            niche: draft.nicheName,
+            language: draft.language,
+            tone: draft.tone,
+            durationSeconds: draft.durationSec,
+            referenceUrl: referenceUrl.trim() || undefined,
+            personalization: draft.personalize,
+          },
         }),
       });
       const nextScript = res.finalScript || res.script || '';

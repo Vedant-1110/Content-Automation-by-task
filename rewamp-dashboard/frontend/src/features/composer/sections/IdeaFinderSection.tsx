@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '../../../components/ui';
+import { VideoAnalyticsHoverCard } from '../../../components/ui/VideoAnalyticsHoverCard';
 
 interface IdeaItem {
   id: string;
@@ -10,6 +11,15 @@ interface IdeaItem {
   reason?: string;
   url?: string;
   views?: number;
+  viewCount?: number;
+  likes?: number;
+  likeCount?: number;
+  comments?: number;
+  commentCount?: number;
+  engagementRate?: number;
+  trendScore?: number;
+  viewsPerDay?: number;
+  publishedAt?: string | null;
 }
 
 export function IdeaFinderSection({
@@ -37,7 +47,10 @@ export function IdeaFinderSection({
       const res = await apiFetch<{ items?: IdeaItem[]; recommendations?: IdeaItem[]; fetchedAt?: string }>(
         `/automation/discover/personalized?${params.toString()}`
       );
-      setIdeas(res.items || res.recommendations || []);
+      const list = (res.items || res.recommendations || []).slice().sort(
+        (a, b) => (b.viewCount ?? b.views ?? 0) - (a.viewCount ?? a.views ?? 0)
+      );
+      setIdeas(list);
       setLastFetched(res.fetchedAt || new Date().toLocaleTimeString());
     } catch (err) {
       setError((err as Error).message || 'Could not load ideas right now.');
@@ -133,22 +146,53 @@ export function IdeaFinderSection({
       ) : (
         <ul className="space-y-2">
           {ideas.map((item) => (
-            <li
-              key={item.id}
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3.5"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <StatusChip label={item.platform || 'Trend'} tone="accent" />
-                  <p className="text-sm font-medium text-[var(--qs-text)] truncate">{item.title}</p>
+            <li key={item.id}>
+              <VideoAnalyticsHoverCard
+                data={{
+                  title: item.title,
+                  platform: item.platform,
+                  viewCount: item.viewCount ?? item.views,
+                  likeCount: item.likeCount ?? item.likes,
+                  commentCount: item.commentCount ?? item.comments,
+                  engagementRate: item.engagementRate,
+                  trendScore: item.trendScore,
+                  viewsPerDay: item.viewsPerDay,
+                  publishedAt: item.publishedAt,
+                }}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3.5">
+                  <div className="min-w-0 space-y-1 flex-1">
+                    <div className="flex items-center gap-2">
+                      <StatusChip label={item.platform || 'Trend'} tone="accent" />
+                      {(() => {
+                        const videoUrl =
+                          item.url ||
+                          (item.platform?.toLowerCase() === 'youtube' && item.id
+                            ? `https://www.youtube.com/watch?v=${item.id}`
+                            : undefined);
+                        return videoUrl ? (
+                          <a
+                            href={videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm font-medium text-[var(--qs-text)] hover:text-[var(--qs-accent)] hover:underline truncate"
+                          >
+                            {item.title}
+                          </a>
+                        ) : (
+                          <p className="text-sm font-medium text-[var(--qs-text)] truncate">{item.title}</p>
+                        );
+                      })()}
+                    </div>
+                    {item.reason && (
+                      <p className="text-xs text-[var(--qs-text-secondary)]">{item.reason}</p>
+                    )}
+                  </div>
+                  <Button variant="primary" size="sm" onClick={() => onUseIdea(item.title)}>
+                    Use this idea
+                  </Button>
                 </div>
-                {item.reason && (
-                  <p className="text-xs text-[var(--qs-text-secondary)]">{item.reason}</p>
-                )}
-              </div>
-              <Button variant="primary" size="sm" onClick={() => onUseIdea(item.title)}>
-                Use this idea
-              </Button>
+              </VideoAnalyticsHoverCard>
             </li>
           ))}
         </ul>

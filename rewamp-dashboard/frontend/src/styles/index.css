@@ -1,6 +1,26 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --color-qs-bg: var(--qs-bg);
+  --color-qs-surface: var(--qs-surface);
+  --color-qs-raised: var(--qs-raised);
+  --color-qs-text: var(--qs-text);
+  --color-qs-text-secondary: var(--qs-text-secondary);
+  --color-qs-divider: var(--qs-divider);
+  --color-qs-input-border: var(--qs-input-border);
+  --color-qs-accent: var(--qs-accent);
+  --color-qs-accent-hover: var(--qs-accent-hover);
+  --color-qs-accent-soft: var(--qs-accent-soft);
+  --color-qs-accent-fg: var(--qs-accent-fg);
+  --color-qs-success: var(--qs-success);
+  --color-qs-success-bg: var(--qs-success-bg);
+  --color-qs-warning: var(--qs-warning);
+  --color-qs-warning-bg: var(--qs-warning-bg);
+  --color-qs-danger: var(--qs-danger);
+  --color-qs-danger-bg: var(--qs-danger-bg);
+}
+
 :root {
   font-family: "Inter Variable", Inter, sans-serif;
   --canvas: #f7f6f3;
@@ -311,49 +331,59 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
   animation: scoutingSlide 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Quiet Studio Design Tokens (Phase 1) */
+/* Soft Neo-Brutalist Minimalist Design System */
 :root {
-  --qs-bg: #FAFAF9;
+  --qs-bg: #FAFAFA;
   --qs-surface: #FFFFFF;
-  --qs-raised: #F4F4F5;
-  --qs-text: #18181B;
-  --qs-text-secondary: #52525B;
-  --qs-divider: #E4E4E7;
-  --qs-input-border: #8B8B93;
-  --qs-accent: #5146B8;
-  --qs-accent-hover: #4339A2;
-  --qs-accent-soft: #EEEBFA;
+  --qs-raised: #F0EDFF;
+  --qs-text: #171717;
+  --qs-text-secondary: #555555;
+  --qs-divider: #171717;
+  --qs-input-border: #171717;
+  --qs-accent: #5946C8;
+  --qs-accent-hover: #4736A8;
+  --qs-accent-soft: #E8E2FF;
   --qs-accent-fg: #FFFFFF;
-  --qs-success: #15803D;
-  --qs-success-bg: #DCFCE7;
-  --qs-warning: #B45309;
-  --qs-warning-bg: #FEF3C7;
-  --qs-danger: #B91C1C;
+  --qs-pastel-purple: #F0EDFF;
+  --qs-pastel-lavender: #E8E2FF;
+  --qs-pastel-green: #E5F7E9;
+  --qs-pastel-blue: #E8F3FF;
+  --qs-pastel-yellow: #FFF5D9;
+  --qs-success: #166534;
+  --qs-success-bg: #E5F7E9;
+  --qs-warning: #854D0E;
+  --qs-warning-bg: #FFF5D9;
+  --qs-danger: #991B1B;
   --qs-danger-bg: #FEE2E2;
-  --qs-radius-control: 8px;
-  --qs-radius-panel: 12px;
-  --qs-radius-chip: 6px;
+  --qs-radius-control: 4px;
+  --qs-radius-panel: 4px;
+  --qs-radius-chip: 3px;
 }
 
 :root[data-theme="dark"],
 .dark {
-  --qs-bg: #0F0F11;
-  --qs-surface: #18181B;
-  --qs-raised: #222226;
+  --qs-bg: #111113;
+  --qs-surface: #1A1A1E;
+  --qs-raised: #242429;
   --qs-text: #F4F4F5;
   --qs-text-secondary: #A1A1AA;
-  --qs-divider: #2E2E33;
-  --qs-input-border: #6B6B73;
-  --qs-accent: #A99AF9;
-  --qs-accent-hover: #C1B5FF;
-  --qs-accent-soft: #30284A;
-  --qs-accent-fg: #0F0F11;
+  --qs-divider: #3F3F46;
+  --qs-input-border: #52525B;
+  --qs-accent: #7C6AE6;
+  --qs-accent-hover: #8F7FF0;
+  --qs-accent-soft: #2D264D;
+  --qs-accent-fg: #FFFFFF;
+  --qs-pastel-purple: #262040;
+  --qs-pastel-lavender: #2D264D;
+  --qs-pastel-green: #163020;
+  --qs-pastel-blue: #172A3E;
+  --qs-pastel-yellow: #362B12;
   --qs-success: #4ADE80;
-  --qs-success-bg: #143322;
+  --qs-success-bg: #163020;
   --qs-warning: #FBBF24;
-  --qs-warning-bg: #3D2B10;
+  --qs-warning-bg: #362B12;
   --qs-danger: #F87171;
-  --qs-danger-bg: #3F1B1E;
+  --qs-danger-bg: #3B181B;
 }
 
 @media (prefers-reduced-motion: reduce) {

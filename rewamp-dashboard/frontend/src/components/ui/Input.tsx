@@ -20,7 +20,7 @@ export function Input({ label, error, hint, id, className = '', ...props }: Inpu
         id={inputId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
-        className={`h-10 w-full rounded-[var(--qs-radius-control)] border bg-[var(--qs-surface)] px-3 text-sm text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] ${
+        className={`h-10 w-full rounded-[var(--qs-radius-control)] border-2 bg-[var(--qs-surface)] px-3 text-sm text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] ${
           error ? 'border-[var(--qs-danger)]' : 'border-[var(--qs-input-border)]'
         } ${className}`}
         {...props}

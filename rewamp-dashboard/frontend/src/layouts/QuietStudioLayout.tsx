@@ -7,6 +7,7 @@ import {
   FolderKanban,
   Home,
   Inbox,
+  Layers,
   LogOut,
   Menu as MenuIcon,
   Moon,
@@ -24,6 +25,7 @@ const PRIMARY_NAV = [
   { to: '/dashboard/content', label: 'Content', icon: FolderKanban, end: false },
   { to: '/dashboard/inbox', label: 'Inbox', icon: Inbox, end: false },
   { to: '/dashboard/insights', label: 'Insights', icon: BarChart3, end: false },
+  { to: '/dashboard/settings?tab=niches', label: 'Niches', icon: Layers, end: false },
 ];
 
 export function QuietStudioLayout({ children }: { children: ReactNode }) {
@@ -42,9 +44,9 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-[var(--qs-bg)] text-[var(--qs-text)] flex flex-col sm:flex-row">
       {/* Desktop / Tablet Sidebar */}
       <aside
-        className={`hidden sm:flex flex-col shrink-0 border-r border-[var(--qs-divider)] bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
+        className={`hidden sm:flex flex-col shrink-0 border-r-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
       >
-        <div className="flex h-16 items-center justify-between px-3 border-b border-[var(--qs-divider)]">
+        <div className="flex h-16 items-center justify-between px-3 border-b-2 border-[var(--qs-divider)]">
           <Link to="/dashboard" className="flex items-center gap-2.5 min-w-0">
             <span className="brand-mark shrink-0" aria-hidden="true">
               <i />
@@ -71,7 +73,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
         <div className="p-3">
           <Link
             to="/dashboard/create"
-            className={`flex h-10 items-center justify-center gap-2 rounded-[var(--qs-radius-control)] bg-[var(--qs-accent)] text-[var(--qs-accent-fg)] hover:bg-[var(--qs-accent-hover)] font-medium text-sm transition-colors ${
+            className={`flex h-10 items-center justify-center gap-2 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-accent)] text-[var(--qs-accent-fg)] hover:bg-[var(--qs-accent-hover)] font-semibold text-sm transition-colors ${
               collapsed ? 'px-0' : 'px-3'
             }`}
             title="Create"
@@ -91,10 +93,10 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
                 end={item.end}
                 title={item.label}
                 className={({ isActive }) =>
-                  `flex h-10 items-center gap-3 rounded-[var(--qs-radius-control)] px-3 text-sm transition-colors ${
+                  `flex h-10 items-center gap-3 rounded-[var(--qs-radius-control)] px-3 text-sm transition-colors border-2 ${
                     isActive
-                      ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
-                      : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] font-medium'
+                      ? 'bg-[var(--qs-accent-soft)] border-[var(--qs-divider)] text-[var(--qs-text)] font-semibold'
+                      : 'border-transparent text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] font-medium'
                   }`
                 }
               >
@@ -105,7 +107,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-[var(--qs-divider)] p-2 space-y-1">
+        <div className="border-t-2 border-[var(--qs-divider)] p-2 space-y-1">
           <NavLink
             to="/dashboard/settings"
             title="Settings"

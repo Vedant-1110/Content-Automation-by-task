@@ -19,7 +19,7 @@ export function Tabs({ items, activeId, onChange, ariaLabel = 'Sections' }: Tabs
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex items-center gap-1 border-b border-[var(--qs-divider)] overflow-x-auto"
+      className="flex items-center gap-1 border-b-2 border-[var(--qs-divider)] overflow-x-auto"
     >
       {items.map((item) => {
         const active = item.id === activeId;

@@ -13,12 +13,26 @@ import {
 } from '../../components/ui';
 import { DmAutomationPage } from './DmAutomationPage';
 
+interface ConversationMessage {
+  id: string;
+  body?: string;
+  text?: string;
+  authorName?: string;
+  direction?: string;
+  publishedAt?: string;
+}
+
 interface Conversation {
   id: string;
   platform: string;
+  authorName?: string;
+  authorHandle?: string;
+  participantName?: string;
   senderName?: string;
   senderHandle?: string;
+  title?: string;
   lastMessage?: string;
+  messages?: ConversationMessage[];
   status: string;
   updatedAt: string;
 }
@@ -28,6 +42,19 @@ export function InboxPage() {
   const activeTab = searchParams.get('tab') || 'needs_you';
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [threadMessages, setThreadMessages] = useState<ConversationMessage[]>([]);
+  const [automationHistory, setAutomationHistory] = useState<
+    Array<{
+      id: string;
+      ruleName?: string;
+      keyword?: string;
+      platform?: string;
+      recipient?: string;
+      status?: string;
+      reason?: string;
+      createdAt?: string;
+    }>
+  >([]);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -51,7 +78,13 @@ export function InboxPage() {
   };
 
   useEffect(() => {
-    if (activeTab !== 'automations') {
+    if (activeTab === 'automations') {
+      apiFetch<{ history?: typeof automationHistory; logs?: typeof automationHistory }>(
+        '/inbox/comment-to-dm/history'
+      )
+        .then((res) => setAutomationHistory(res.history || res.logs || []))
+        .catch(() => setAutomationHistory([]));
+    } else {
       loadConversations();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -66,6 +99,16 @@ export function InboxPage() {
   });
 
   const selected = filtered.find((c) => c.id === selectedId) || filtered[0] || null;
+
+  useEffect(() => {
+    if (!selected?.id) {
+      setThreadMessages([]);
+      return;
+    }
+    apiFetch<{ messages?: ConversationMessage[] }>(`/inbox/conversations/${selected.id}/messages`)
+      .then((res) => setThreadMessages(res.messages || []))
+      .catch(() => setThreadMessages(selected.messages || []));
+  }, [selected?.id, selected?.messages]);
 
   const sendReply = async () => {
     if (!selected || !replyText.trim()) return;
@@ -108,7 +151,42 @@ export function InboxPage() {
       />
 
       {activeTab === 'automations' ? (
-        <DmAutomationPage />
+        <div className="space-y-6">
+          <DmAutomationPage />
+          <section className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-[var(--qs-text)]">Automation History</h2>
+            {automationHistory.length === 0 ? (
+              <p className="text-xs text-[var(--qs-text-secondary)]">
+                No automation executions recorded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--qs-divider)]">
+                {automationHistory.map((item) => (
+                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-medium text-[var(--qs-text)] truncate">
+                        {item.ruleName || item.keyword || 'Automation'} · {item.recipient || 'User'}
+                      </p>
+                      {item.reason && (
+                        <p className="text-[var(--qs-text-secondary)] truncate">{item.reason}</p>
+                      )}
+                    </div>
+                    <StatusChip
+                      label={item.status || 'Sent'}
+                      tone={
+                        (item.status || '').toLowerCase().includes('fail')
+                          ? 'danger'
+                          : (item.status || '').toLowerCase().includes('wait')
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       ) : (
         <>
           {error && <ErrorState message={error} onRetry={loadConversations} />}
@@ -141,12 +219,12 @@ export function InboxPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-[var(--qs-text)] truncate">
-                        {conv.senderName || conv.senderHandle || 'User'}
+                        {conv.authorName || conv.authorHandle || conv.participantName || conv.senderName || conv.senderHandle || 'User'}
                       </span>
                       <StatusChip label={conv.platform} tone="neutral" />
                     </div>
                     <p className="mt-1 text-xs text-[var(--qs-text-secondary)] line-clamp-1">
-                      {conv.lastMessage || 'No message preview'}
+                      {conv.messages?.[conv.messages.length - 1]?.body || conv.lastMessage || conv.title || 'No message preview'}
                     </p>
                   </button>
                 ))}
@@ -157,7 +235,7 @@ export function InboxPage() {
                   <div className="flex items-center justify-between border-b border-[var(--qs-divider)] pb-3">
                     <div>
                       <p className="text-sm font-semibold text-[var(--qs-text)]">
-                        {selected.senderName || selected.senderHandle || 'Conversation'}
+                        {selected.authorName || selected.authorHandle || selected.participantName || selected.senderName || selected.senderHandle || 'Conversation'}
                       </p>
                       <p className="text-xs text-[var(--qs-text-secondary)]">
                         {selected.platform} · {selected.status}
@@ -173,10 +251,26 @@ export function InboxPage() {
                     </Button>
                   </div>
 
-                  <div className="flex-1 py-4 text-sm text-[var(--qs-text)]">
-                    <div className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md">
-                      {selected.lastMessage || 'No message content'}
-                    </div>
+                  <div className="flex-1 py-4 space-y-2 text-sm text-[var(--qs-text)] max-h-[360px] overflow-y-auto">
+                    {threadMessages.length > 0 ? (
+                      threadMessages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md"
+                        >
+                          {msg.authorName && (
+                            <p className="text-xs font-semibold text-[var(--qs-text-secondary)] mb-1">
+                              {msg.authorName}
+                            </p>
+                          )}
+                          <p>{msg.body || msg.text || ''}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md">
+                        {selected.lastMessage || selected.title || 'No message content'}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex gap-2 border-t border-[var(--qs-divider)] pt-3">

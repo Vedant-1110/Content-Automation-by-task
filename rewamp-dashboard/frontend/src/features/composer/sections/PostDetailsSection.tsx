@@ -23,8 +23,8 @@ export function PostDetailsSection({
     draft.scriptVersion > draft.detailsGeneratedForVersion;
 
   const generateDetails = async () => {
-    const context = draft.script.trim() || draft.topic.trim();
-    if (!context) {
+    const context = draft.script.trim() || draft.topic.trim() || draft.title.trim();
+    if (!context || context === 'Untitled post') {
       setError('Add a topic or script first so we can draft your title and caption.');
       return;
     }
@@ -36,20 +36,45 @@ export function PostDetailsSection({
         caption?: string;
         description?: string;
         hashtags?: string[];
+        youtube?: { title?: string; description?: string; tags?: string[] };
+        instagram?: { caption?: string; hashtags?: string[] };
+        facebook?: { caption?: string; hashtags?: string[] };
       }>('/automation/metadata', {
         method: 'POST',
         body: JSON.stringify({
-          topic: draft.topic,
-          script: draft.script,
-          niche: draft.nicheName,
-          language: draft.language,
-          tone: draft.tone,
+          brief: {
+            topic: draft.topic || draft.title,
+            script: draft.script,
+            niche: draft.nicheName,
+            language: draft.language,
+            tone: draft.tone,
+            personalization: draft.personalize,
+          },
         }),
       });
+      const nextTitle = res.title || res.youtube?.title || draft.title;
+      const nextCaption =
+        res.caption ||
+        res.description ||
+        res.instagram?.caption ||
+        res.facebook?.caption ||
+        res.youtube?.description ||
+        draft.caption;
+      const rawTags =
+        (Array.isArray(res.hashtags) && res.hashtags.length ? res.hashtags : null) ||
+        (Array.isArray(res.instagram?.hashtags) && res.instagram!.hashtags!.length
+          ? res.instagram!.hashtags
+          : null) ||
+        (Array.isArray(res.facebook?.hashtags) && res.facebook!.hashtags!.length
+          ? res.facebook!.hashtags
+          : null) ||
+        (Array.isArray(res.youtube?.tags) && res.youtube!.tags!.length ? res.youtube!.tags : null) ||
+        draft.hashtags;
+
       onChange({
-        title: res.title || draft.title,
-        caption: res.caption || res.description || draft.caption,
-        hashtags: Array.isArray(res.hashtags) ? res.hashtags : draft.hashtags,
+        title: nextTitle,
+        caption: nextCaption,
+        hashtags: rawTags.map((t) => String(t).replace(/^#/, '')),
         detailsGeneratedForVersion: draft.scriptVersion,
       });
     } catch (err) {
@@ -62,8 +87,8 @@ export function PostDetailsSection({
   useEffect(() => {
     if (
       !autoTriggeredRef.current &&
-      !draft.caption.trim() &&
-      (draft.script.trim() || draft.topic.trim())
+      (!draft.caption.trim() || draft.hashtags.length === 0) &&
+      (draft.script.trim() || draft.topic.trim() || (draft.title.trim() && draft.title !== 'Untitled post'))
     ) {
       autoTriggeredRef.current = true;
       generateDetails();

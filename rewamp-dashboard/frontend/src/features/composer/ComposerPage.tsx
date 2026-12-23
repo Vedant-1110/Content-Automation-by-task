@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Circle, AlertCircle, Eye } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getStoredToken } from '../../lib/api';
 import { Button, Sheet, StatusChip } from '../../components/ui';
 import {
   DEFAULT_COMPOSER_STATE,
@@ -9,6 +9,7 @@ import {
   type ComposerSectionId,
 } from './types';
 import { IdeaFinderSection } from './sections/IdeaFinderSection';
+import { PersonalizeSection } from './sections/PersonalizeSection';
 import { ScriptSection } from './sections/ScriptSection';
 import { VideoSection } from './sections/VideoSection';
 import { ThumbnailSection } from './sections/ThumbnailSection';
@@ -17,6 +18,7 @@ import { PublishSheet } from './PublishSheet';
 
 const SECTIONS: Array<{ id: ComposerSectionId; label: string }> = [
   { id: 'idea', label: 'Idea' },
+  { id: 'personalize', label: 'Personalize' },
   { id: 'script', label: 'Script' },
   { id: 'video', label: 'Video' },
   { id: 'thumbnail', label: 'Thumbnail' },
@@ -55,38 +57,86 @@ export function ComposerPage() {
   const [dirty, setDirty] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const hydratedRef = useRef(!id);
+  const saveSeqRef = useRef(0);
   const [publishOpen, setPublishOpen] = useState(false);
   const [previewOpenMobile, setPreviewOpenMobile] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [nicheProfiles, setNicheProfiles] = useState<
+    Array<{ id: string; profileName: string; category?: string; isActiveProfile?: boolean }>
+  >([]);
   const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ profiles?: Array<{ id: string; profileName: string; category?: string; isActiveProfile?: boolean }> }>(
+      '/niche-brief/profiles'
+    )
+      .then((res) => {
+        const list = res.profiles || [];
+        setNicheProfiles(list);
+        const active = list.find((p) => p.isActiveProfile) || list[0];
+        if (active && draft.nicheName === 'Default Niche') {
+          setDraft((prev) => ({ ...prev, nicheName: active.profileName || active.category || prev.nicheName }));
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Restore existing draft when :id is present
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
-    apiFetch<{ draft?: Record<string, unknown>; body?: string; title?: string }>(`/automation/${id}`)
+    apiFetch<Record<string, unknown>>(`/automation/${id}`)
       .then((res) => {
         if (cancelled) return;
-        const rawBody = res.body ? JSON.parse(res.body) : res.draft || res;
+        const container = (res.draft as Record<string, unknown>) || res;
+        const rawSource = container.liteBody ?? container.body ?? container;
+        const rawBody: Record<string, unknown> =
+          typeof rawSource === 'string'
+            ? (JSON.parse(rawSource) as Record<string, unknown>)
+            : ((rawSource as Record<string, unknown>) || {});
         setDraft((prev) => ({
           ...prev,
           id,
-          title: (rawBody.title as string) || res.title || prev.title,
+          title: (rawBody.title as string) || (container.title as string) || prev.title,
           topic: (rawBody.topic as string) || prev.topic,
-          script: (rawBody.script as string) || (rawBody.finalScript as string) || prev.script,
-          videoUrl: (rawBody.videoUrl as string) || prev.videoUrl,
+          script:
+            (rawBody.script as string) ||
+            (rawBody.finalScript as string) ||
+            (rawBody.unifiedScript as string) ||
+            prev.script,
+          personalize: (rawBody.personalize as ComposerDraftState['personalize']) || prev.personalize,
+          nicheName: (rawBody.nicheName as string) || prev.nicheName,
+          language: (rawBody.language as string) || prev.language,
+          tone: (rawBody.tone as string) || prev.tone,
+          durationSec: (rawBody.durationSec as number) || prev.durationSec,
+          videoUrl:
+            typeof rawBody.videoUrl === 'string' && !rawBody.videoUrl.startsWith('blob:')
+              ? rawBody.videoUrl
+              : prev.videoUrl,
           videoName: (rawBody.videoName as string) || prev.videoName,
-          thumbnailUrl: (rawBody.thumbnail as string) || (rawBody.thumbnailUrl as string) || prev.thumbnailUrl,
+          videoSize: (rawBody.videoSize as number) || prev.videoSize,
+          thumbnailUrl:
+            (rawBody.thumbnail as string) || (rawBody.thumbnailUrl as string) || prev.thumbnailUrl,
           caption: (rawBody.caption as string) || prev.caption,
           hashtags: Array.isArray(rawBody.hashtags) ? (rawBody.hashtags as string[]) : prev.hashtags,
+          platformOverrides:
+            (rawBody.platformOverrides as ComposerDraftState['platformOverrides']) ||
+            prev.platformOverrides,
+          selectedPlatforms: Array.isArray(rawBody.selectedPlatforms)
+            ? (rawBody.selectedPlatforms as ComposerDraftState['selectedPlatforms'])
+            : prev.selectedPlatforms,
           lastOpenSection: (rawBody.lastOpenSection as ComposerSectionId) || prev.lastOpenSection,
         }));
         if (rawBody.lastOpenSection) {
           setActiveSection(rawBody.lastOpenSection as ComposerSectionId);
         }
+        hydratedRef.current = true;
       })
       .catch(() => {
-        // Keep current state if draft load fails
+        hydratedRef.current = true;
       });
     return () => {
       cancelled = true;
@@ -94,24 +144,30 @@ export function ComposerPage() {
   }, [id]);
 
   const persistDraft = useCallback(async (current: ComposerDraftState) => {
+    if (!hydratedRef.current) return;
+    const persistentVideoUrl =
+      current.videoUrl && !current.videoUrl.startsWith('blob:') ? current.videoUrl : '';
     const hasContent =
       Boolean(current.topic.trim()) ||
       Boolean(current.script.trim()) ||
-      Boolean(current.videoUrl) ||
+      Boolean(persistentVideoUrl) ||
       Boolean(current.thumbnailUrl) ||
       Boolean(current.caption.trim());
     if (!hasContent) return;
 
+    const seq = ++saveSeqRef.current;
     setSaveState('saving');
     try {
+      const payloadToSave = { ...current, videoUrl: persistentVideoUrl };
       const res = await apiFetch<{ id?: string; draft?: { id: string } }>('/automation/drafts', {
         method: 'POST',
         body: JSON.stringify({
           id: current.id,
           title: current.title || 'Untitled post',
-          body: JSON.stringify(current),
+          body: JSON.stringify(payloadToSave),
         }),
       });
+      if (seq !== saveSeqRef.current) return;
       const savedId = res.id || res.draft?.id;
       if (savedId && !current.id) {
         setDraft((prev) => ({ ...prev, id: savedId }));
@@ -119,7 +175,7 @@ export function ComposerPage() {
       setSaveState('saved');
       setDirty(false);
     } catch {
-      setSaveState('error');
+      if (seq === saveSeqRef.current) setSaveState('error');
     }
   }, []);
 
@@ -140,6 +196,19 @@ export function ComposerPage() {
     };
   }, [dirty, draft, persistDraft]);
 
+  // Flush unsaved draft when navigating away
+  const latestDraftRef = useRef(draft);
+  const latestDirtyRef = useRef(dirty);
+  latestDraftRef.current = draft;
+  latestDirtyRef.current = dirty;
+  useEffect(() => {
+    return () => {
+      if (latestDirtyRef.current) {
+        persistDraft(latestDraftRef.current);
+      }
+    };
+  }, [persistDraft]);
+
   // Warn before leaving only while unsaved or uploading
   useEffect(() => {
     if (!dirty && !uploading) return;
@@ -158,14 +227,67 @@ export function ComposerPage() {
   };
 
   const handleSelectVideo = (file: File) => {
-    const objectUrl = URL.createObjectURL(file);
-    updateDraft({ videoUrl: objectUrl, videoName: file.name, videoSize: file.size });
+    const localPreviewUrl = URL.createObjectURL(file);
+    setDraft((prev) => ({
+      ...prev,
+      videoUrl: localPreviewUrl,
+      videoName: file.name,
+      videoSize: file.size,
+    }));
     setUploading(true);
-    setUploadProgress(25);
-    window.setTimeout(() => {
-      setUploadProgress(100);
+    setUploadProgress(0);
+    setUploadError(null);
+
+    const formData = new FormData();
+    formData.append('videoFile', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/automation/drafts/video', true);
+    xhr.withCredentials = true;
+    const token = getStoredToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable) {
+        setUploadProgress(Math.round((evt.loaded / evt.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
       setUploading(false);
-    }, 600);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText) as {
+            videoUrl: string;
+            videoName?: string;
+            videoSize?: number;
+          };
+          URL.revokeObjectURL(localPreviewUrl);
+          setUploadProgress(100);
+          setDraft((prev) => {
+            const next = {
+              ...prev,
+              videoUrl: data.videoUrl,
+              videoName: data.videoName || file.name,
+              videoSize: data.videoSize || file.size,
+            };
+            persistDraft(next);
+            return next;
+          });
+        } catch {
+          setUploadError('Invalid response from video upload.');
+        }
+      } else {
+        setUploadError(`Video upload failed (${xhr.status}).`);
+      }
+    };
+
+    xhr.onerror = () => {
+      setUploading(false);
+      setUploadError('Network error while uploading video.');
+    };
+
+    xhr.send(formData);
   };
 
   const sectionStatus = useMemo(() => {
@@ -178,8 +300,17 @@ export function ComposerPage() {
       typeof draft.detailsGeneratedForVersion === 'number' &&
       draft.scriptVersion > draft.detailsGeneratedForVersion;
 
+    const hasPersonalize = Boolean(
+      draft.personalize?.keyTakeaway?.trim() ||
+        draft.personalize?.personalAngle?.trim() ||
+        draft.personalize?.painPoint?.trim() ||
+        draft.personalize?.proofOrExample?.trim() ||
+        draft.personalize?.cta?.trim()
+    );
+
     return {
       idea: draft.topic.trim() ? 'done' : 'empty',
+      personalize: hasPersonalize ? 'done' : 'empty',
       script: draft.script.trim() ? 'done' : 'empty',
       video: draft.videoUrl ? 'done' : 'empty',
       thumbnail: thumbStale ? 'needs_update' : draft.thumbnailUrl ? 'done' : 'empty',
@@ -218,9 +349,11 @@ export function ComposerPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {saveState === 'saving' && <StatusChip label="Saving..." tone="neutral" />}
-          {saveState === 'saved' && <StatusChip label="Saved" tone="success" />}
-          {saveState === 'error' && (
+          {uploading && <StatusChip label={`Uploading video ${uploadProgress}%`} tone="accent" />}
+          {uploadError && <StatusChip label={uploadError} tone="danger" />}
+          {!uploading && saveState === 'saving' && <StatusChip label="Saving..." tone="neutral" />}
+          {!uploading && saveState === 'saved' && <StatusChip label="Saved" tone="success" />}
+          {!uploading && saveState === 'error' && (
             <button
               type="button"
               onClick={() => persistDraft(draft)}
@@ -229,6 +362,14 @@ export function ComposerPage() {
               Not saved. Retry
             </button>
           )}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={uploading || saveState === 'saving'}
+            onClick={() => persistDraft(draft)}
+          >
+            Save draft
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -261,24 +402,42 @@ export function ComposerPage() {
       </div>
 
       {contextOpen && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3 text-sm">
-          <input
-            aria-label="Niche"
-            value={draft.nicheName}
-            onChange={(e) => updateDraft({ nicheName: e.target.value })}
-            className="h-9 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3 text-sm">
+          {nicheProfiles.length > 0 ? (
+            <select
+              aria-label="Niche Brief"
+              value={draft.nicheName}
+              onChange={(e) => updateDraft({ nicheName: e.target.value })}
+              className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+            >
+              {nicheProfiles.map((p) => {
+                const label = p.profileName || p.category || 'Niche Brief';
+                return (
+                  <option key={p.id} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <input
+              aria-label="Niche"
+              value={draft.nicheName}
+              onChange={(e) => updateDraft({ nicheName: e.target.value })}
+              className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+            />
+          )}
           <input
             aria-label="Language"
             value={draft.language}
             onChange={(e) => updateDraft({ language: e.target.value })}
-            className="h-9 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+            className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
           />
           <input
             aria-label="Tone"
             value={draft.tone}
             onChange={(e) => updateDraft({ tone: e.target.value })}
-            className="h-9 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+            className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
           />
         </div>
       )}
@@ -319,9 +478,12 @@ export function ComposerPage() {
               nicheName={draft.nicheName}
               onUseIdea={(topic) => {
                 updateDraft({ topic, title: topic.slice(0, 80) });
-                switchSection('script');
+                switchSection('personalize');
               }}
             />
+          )}
+          {activeSection === 'personalize' && (
+            <PersonalizeSection draft={draft} onChange={updateDraft} />
           )}
           {activeSection === 'script' && (
             <ScriptSection draft={draft} onChange={updateDraft} />
@@ -341,6 +503,32 @@ export function ComposerPage() {
           {activeSection === 'details' && (
             <PostDetailsSection draft={draft} onChange={updateDraft} />
           )}
+
+          {/* Previous / Next Step Navigation */}
+          <div className="mt-6 flex items-center justify-between border-t-2 border-[var(--qs-divider)] pt-4">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={SECTIONS.findIndex((s) => s.id === activeSection) === 0}
+              onClick={() => {
+                const idx = SECTIONS.findIndex((s) => s.id === activeSection);
+                if (idx > 0) switchSection(SECTIONS[idx - 1].id);
+              }}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={SECTIONS.findIndex((s) => s.id === activeSection) === SECTIONS.length - 1}
+              onClick={() => {
+                const idx = SECTIONS.findIndex((s) => s.id === activeSection);
+                if (idx < SECTIONS.length - 1) switchSection(SECTIONS[idx + 1].id);
+              }}
+            >
+              Next
+            </Button>
+          </div>
         </section>
 
         {/* Right Rail Preview & Blockers */}

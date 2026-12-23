@@ -10,9 +10,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-[var(--qs-divider)]">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b-2 border-[var(--qs-divider)]">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--qs-text)]">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--qs-text)]">{title}</h1>
         {subtitle && (
           <p className="mt-1 text-sm text-[var(--qs-text-secondary)]">{subtitle}</p>
         )}
