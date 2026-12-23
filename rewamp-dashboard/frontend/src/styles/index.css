@@ -394,3 +394,18 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Soft Neo-Brutalist Trend Discovery Consistency */
+.qs-trends :is(input, select) {
+  border: 2px solid var(--qs-input-border) !important;
+  border-radius: var(--qs-radius-control) !important;
+  background-color: var(--qs-surface) !important;
+  color: var(--qs-text) !important;
+}
+
+.qs-trends :is(.rounded-xl, .rounded-2xl) {
+  border-width: 2px !important;
+  border-color: var(--qs-divider) !important;
+  border-radius: var(--qs-radius-panel) !important;
+  box-shadow: none !important;
+}

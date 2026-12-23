@@ -4,6 +4,7 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Compass,
   FolderKanban,
   Home,
   Inbox,
@@ -22,6 +23,7 @@ import { Sheet } from '../components/ui/Sheet';
 
 const PRIMARY_NAV = [
   { to: '/dashboard', label: 'Home', icon: Home, end: true },
+  { to: '/dashboard/trends', label: 'Discover', icon: Compass, end: false },
   { to: '/dashboard/content', label: 'Content', icon: FolderKanban, end: false },
   { to: '/dashboard/inbox', label: 'Inbox', icon: Inbox, end: false },
   { to: '/dashboard/insights', label: 'Insights', icon: BarChart3, end: false },

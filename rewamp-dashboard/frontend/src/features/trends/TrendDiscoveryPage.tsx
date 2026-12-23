@@ -7,6 +7,7 @@ import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
 import { TrendingFeedPanel } from './TrendingFeedPanel';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
+import { Button, PageHeader, Tabs } from '../../components/ui';
 
 interface GoogleTrendTopic {
   query: string;
@@ -35,6 +36,7 @@ interface TrendVideo {
 
 export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutomation?: boolean }) {
   const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('feed');
   const [regionCode, setRegionCode] = useState('IN');
   const [period, setPeriod] = useState('7d');
   const [format, setFormat] = useState('all');
@@ -126,19 +128,36 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {!youtubeAutomation && <TrendingFeedPanel />}
-      <TrendingReelsPanel />
-      <TrendingFacebookVideosPanel />
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-          <TrendingUp className="h-6 w-6 text-indigo-600" />
-          {youtubeAutomation ? 'YouTube Content Automation' : 'Trend Discovery'}
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          {youtubeAutomation ? 'Find top-performing reference videos, generate original content, then continue to Script Studio for thumbnails and approved publishing.' : 'Real-time YouTube popular videos and keyword search powered by YouTube Data API v3.'}
-        </p>
-      </div>
+    <div className="qs-trends space-y-4">
+      <PageHeader
+        title={youtubeAutomation ? 'YouTube Content Automation' : 'Discover'}
+        subtitle={
+          youtubeAutomation
+            ? 'Find top-performing reference videos, generate original content, then continue to Script Studio.'
+            : 'Find trending videos, reels, and topics across YouTube, Instagram, Facebook, and Google.'
+        }
+      />
+
+      {!youtubeAutomation && (
+        <Tabs
+          activeId={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { id: 'feed', label: 'Unified Feed' },
+            { id: 'youtube', label: 'YouTube' },
+            { id: 'instagram', label: 'Instagram Reels' },
+            { id: 'facebook', label: 'Facebook Videos' },
+            { id: 'google', label: 'Google Trends' },
+          ]}
+        />
+      )}
+
+      {!youtubeAutomation && activeTab === 'feed' && <TrendingFeedPanel />}
+      {!youtubeAutomation && activeTab === 'instagram' && <TrendingReelsPanel />}
+      {!youtubeAutomation && activeTab === 'facebook' && <TrendingFacebookVideosPanel />}
+
+      {(youtubeAutomation || activeTab === 'youtube') && (
+        <>
 
       <form onSubmit={handleSearch} className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[240px]">
@@ -174,7 +193,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         <button
           type="submit"
           disabled={loading}
-          className="px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+          className="h-10 px-4 text-sm font-semibold rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-accent)] hover:bg-[var(--qs-accent-hover)] text-[var(--qs-accent-fg)] disabled:opacity-50"
         >
           {loading ? 'Scouting...' : 'Search Trends'}
         </button>
@@ -271,7 +290,10 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       )}
 
       {/* Google Trends (SerpApi) Section */}
-      {!youtubeAutomation && <>
+      </>
+      )}
+
+      {!youtubeAutomation && activeTab === 'google' && <>
       <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>

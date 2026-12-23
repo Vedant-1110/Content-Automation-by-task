@@ -73,8 +73,8 @@ export function VideoAnalyticsHoverCard({
   const maxBar = Math.max(1, views, likes * 10, comments * 50);
   const bars = [
     { label: 'Views', value: views, pct: Math.min(100, Math.round((views / maxBar) * 100)) },
-    { label: 'Likes (x10)', value: likes, pct: Math.min(100, Math.round(((likes * 10) / maxBar) * 100)) },
-    { label: 'Comments (x50)', value: comments, pct: Math.min(100, Math.round(((comments * 50) / maxBar) * 100)) },
+    { label: 'Likes', value: likes, pct: Math.min(100, Math.round((likes / maxBar) * 100)) },
+    { label: 'Comments', value: comments, pct: Math.min(100, Math.round((comments / maxBar) * 100)) },
   ];
 
   return (
