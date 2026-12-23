@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '../../../components/ui';
@@ -37,25 +37,44 @@ export function IdeaFinderSection({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFetched, setLastFetched] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   const fetchIdeas = async () => {
+    const seq = ++searchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ country, platform });
-      if (query.trim()) params.set('query', query.trim());
-      const res = await apiFetch<{ items?: IdeaItem[]; recommendations?: IdeaItem[]; fetchedAt?: string }>(
-        `/automation/discover/personalized?${params.toString()}`
-      );
-      const list = (res.items || res.recommendations || []).slice().sort(
-        (a, b) => (b.viewCount ?? b.views ?? 0) - (a.viewCount ?? a.views ?? 0)
-      );
+      const trimmed = query.trim();
+      let list: IdeaItem[] = [];
+      let fetchedAt = new Date().toLocaleTimeString();
+
+      if (trimmed) {
+        const params = new URLSearchParams({ q: trimmed, country, platform });
+        const res = await apiFetch<{ items?: IdeaItem[]; fetchedAt?: string }>(
+          `/automation/discover/search?${params.toString()}`
+        );
+        list = res.items || [];
+        if (res.fetchedAt) fetchedAt = new Date(res.fetchedAt).toLocaleTimeString();
+      } else {
+        const params = new URLSearchParams({ country, platform });
+        const res = await apiFetch<{ items?: IdeaItem[]; recommendations?: IdeaItem[]; fetchedAt?: string }>(
+          `/automation/discover/personalized?${params.toString()}`
+        );
+        list = (res.items || res.recommendations || []).slice().sort(
+          (a, b) => (b.viewCount ?? b.views ?? 0) - (a.viewCount ?? a.views ?? 0)
+        );
+        if (res.fetchedAt) fetchedAt = res.fetchedAt;
+      }
+
+      if (seq !== searchSeqRef.current) return;
       setIdeas(list);
-      setLastFetched(res.fetchedAt || new Date().toLocaleTimeString());
+      setLastFetched(fetchedAt);
     } catch (err) {
-      setError((err as Error).message || 'Could not load ideas right now.');
+      if (seq === searchSeqRef.current) {
+        setError((err as Error).message || 'Could not load ideas right now.');
+      }
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) setLoading(false);
     }
   };
 
@@ -136,7 +155,11 @@ export function IdeaFinderSection({
         </div>
       ) : ideas.length === 0 ? (
         <EmptyState
-          message="Click Find ideas to load personalized topics from your niche."
+          message={
+            query.trim()
+              ? `No relevant trends found for "${query.trim()}". Try a broader keyword or change country.`
+              : 'Click Find ideas to load personalized topics from your niche.'
+          }
           action={
             <Button variant="secondary" size="sm" onClick={fetchIdeas}>
               Find ideas

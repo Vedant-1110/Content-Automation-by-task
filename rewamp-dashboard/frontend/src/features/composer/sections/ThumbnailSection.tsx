@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pencil, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { Check, Copy, Pencil, Sparkles, Upload, Wand2 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, ErrorState } from '../../../components/ui';
 import type { ComposerDraftState } from '../types';
@@ -29,9 +29,13 @@ export function ThumbnailSection({
 }) {
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [addUserFace, setAddUserFace] = useState(false);
+  const [userFaceImage, setUserFaceImage] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const faceInputRef = useRef<HTMLInputElement>(null);
 
   const scriptChanged =
     Boolean(draft.thumbnailUrl) &&
@@ -48,18 +52,23 @@ export function ThumbnailSection({
     setGeneratingPrompt(true);
     setError(null);
     try {
+      const faceNote = addUserFace
+        ? '\n\nVisual requirement: Feature the creator\'s actual face from their profile/user image as a main, prominent, realistic visual element—describe their facial expression, pose, positioning, lighting, and composition based on the topic while preserving their recognizable facial identity.'
+        : '';
       const res = await apiFetch<{ prompt?: string; error?: string }>('/automation/thumbnail', {
         method: 'POST',
         body: JSON.stringify({
           mode: 'script_prompt',
           thumbMode: 'custom_only',
           aspectRatio: '16:9',
+          includeUserFace: addUserFace,
           prompt: draft.thumbnailPrompt?.trim() || undefined,
           brief: {
             title: draft.title,
             topic: draft.topic.trim() || draft.title.trim(),
-            script: context,
+            script: `${context}${faceNote}`,
             niche: draft.nicheName,
+            includeUserFace: addUserFace,
           },
         }),
       });
@@ -164,27 +173,159 @@ export function ThumbnailSection({
         <p className="text-xs text-[var(--qs-text-secondary)]">
           Describe your cover prompt or auto-draft one from your topic, personalization, and video, then generate with Cloudflare FLUX.
         </p>
+        {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Thumbnail Prompt Box */}
-      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-2.5">
+      <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label
-            htmlFor="composer-thumbnail-prompt"
-            className="text-xs font-medium text-[var(--qs-text)]"
-          >
-            Thumbnail Prompt
-          </label>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={generatingPrompt}
-            icon={<Wand2 className="h-3.5 w-3.5" />}
-            onClick={generatePromptFromContext}
-          >
-            Generate prompt from brief
-          </Button>
-        </div>
+          <div className="flex items-center gap-4">
+            <label
+              htmlFor="composer-thumbnail-prompt"
+              className="text-xs font-medium text-[var(--qs-text)]"
+            >
+              Thumbnail Prompt
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--qs-text)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={addUserFace}
+                onChange={(e) => setAddUserFace(e.target.checked)}
+                className="h-4 w-4 rounded border-2 border-[var(--qs-input-border)] accent-[var(--qs-accent)]"
+              />
+              Add user face
+            </label>
+            {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+          <div className="flex items-center gap-2">
+            {draft.thumbnailPrompt?.trim() && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  navigator.clipboard.writeText(draft.thumbnailPrompt || '');
+                  setCopiedPrompt(true);
+                  window.setTimeout(() => setCopiedPrompt(false), 2000);
+                }}
+              >
+                {copiedPrompt ? 'Copied!' : 'Copy'}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={generatingPrompt}
+              icon={<Wand2 className="h-3.5 w-3.5" />}
+              onClick={generatePromptFromContext}
+            >
+              Generate prompt from brief
+            </Button>
+          </div>
+          {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
         <textarea
           id="composer-thumbnail-prompt"
           rows={3}
@@ -193,9 +334,44 @@ export function ThumbnailSection({
           placeholder="Describe the thumbnail visual scene (e.g. dramatic studio portrait with glowing indigo rim light and clean space for text)..."
           className="w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] bg-[var(--qs-bg)] px-3 py-2 text-sm text-[var(--qs-text)] placeholder:text-[var(--qs-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]"
         />
-        <p className="text-[11px] text-[var(--qs-text-tertiary)]">
-          Generating a prompt uses only lightweight text tokens. Cloudflare FLUX image credits are only used when you click Generate with AI.
+        <p className="text-[11px] text-[var(--qs-text-secondary)]">
+          Tip: Check &ldquo;Add user face&rdquo; and upload your face photo along with the generated prompt so your thumbnail is generated using your actual face.
         </p>
+        {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {scriptChanged && (
@@ -204,7 +380,42 @@ export function ThumbnailSection({
           <Button variant="secondary" size="sm" onClick={generateThumbnail} loading={generating}>
             Update thumbnail
           </Button>
-        </div>
+          {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
       )}
 
       {error && <ErrorState message={error} onRetry={generateThumbnail} />}
@@ -238,7 +449,42 @@ export function ThumbnailSection({
           >
             Upload image
           </Button>
-        </div>
+          {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
       ) : (
         <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-3">
           <img
@@ -262,15 +508,155 @@ export function ThumbnailSection({
               <Button variant="primary" size="sm" loading={generating} onClick={generateThumbnail}>
                 Regenerate
               </Button>
+              {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
             </div>
           </div>
+        )}
+      </div>
+            {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
 
           {showEditor && (
             <div className="border-t border-[var(--qs-divider)] pt-3 text-xs text-[var(--qs-text-secondary)]">
               Advanced layer &amp; filter controls are available in the full editor; your current cover is preserved non-destructively.
+              {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
             </div>
+          </div>
+        )}
+      </div>
           )}
-        </div>
+          {addUserFace && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)] px-3 py-2 text-xs">
+            <span className="text-[var(--qs-text)]">
+              Upload your face photo so the generated thumbnail uses your actual face.
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={faceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') setUserFaceImage(reader.result);
+                  };
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              {userFaceImage && (
+                <img
+                  src={userFaceImage}
+                  alt="Your face"
+                  className="h-7 w-7 rounded object-cover border border-[var(--qs-divider)]"
+                />
+              )}
+              <Button variant="secondary" size="sm" onClick={() => faceInputRef.current?.click()}>
+                {userFaceImage ? 'Change face photo' : 'Upload face photo'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
       )}
     </div>
   );

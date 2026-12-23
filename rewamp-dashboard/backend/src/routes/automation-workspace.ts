@@ -163,6 +163,110 @@ export function summarizePublishFailure(results: Record<string, unknown>): strin
   return failedEntries.length ? failedEntries.join(' · ') : undefined;
 }
 
+const KEYWORD_SYNONYMS: Record<string, string[]> = {
+  'ai tools': ['ai', 'artificial intelligence', 'chatgpt', 'gpt', 'gemini', 'claude', 'ai agent', 'automation', 'llm', 'copilot', 'midjourney', 'sora'],
+  'artificial intelligence': ['ai', 'chatgpt', 'gemini', 'claude', 'machine learning', 'ai tools', 'ai agent', 'automation'],
+  'personal finance': ['finance', 'sip', 'mutual fund', 'investing', 'stock market', 'budgeting', 'wealth', 'tax', 'money'],
+  'digital marketing': ['marketing', 'seo', 'social media', 'ads', 'meta ads', 'google ads', 'content strategy', 'branding'],
+  'cricket': ['cricket', 'ipl', 't20', 'odi', 'test match', 'bcci', 'virat', 'rohit'],
+  'fitness': ['fitness', 'workout', 'gym', 'exercise', 'fat loss', 'muscle', 'diet', 'nutrition'],
+};
+
+const ideaSearchCache = new Map<string, { expiresAt: number; items: unknown[] }>();
+
+function expandKeywordTerms(query: string): string[] {
+  const norm = query.toLowerCase().trim();
+  const baseTerms = norm.split(/\s+/).filter((w) => w.length >= 2);
+  const synonyms = KEYWORD_SYNONYMS[norm] || [];
+  return Array.from(new Set([norm, ...baseTerms, ...synonyms]));
+}
+
+function scoreRelevance(text: string, terms: string[], fullQuery: string): number {
+  const lower = text.toLowerCase();
+  if (lower.includes(fullQuery.toLowerCase())) return 95;
+  let hits = 0;
+  for (const t of terms) {
+    if (lower.includes(t)) hits += 1;
+  }
+  if (hits === 0) return 0;
+  if (hits >= 3) return 88;
+  if (hits === 2) return 76;
+  return 64;
+}
+
+router.get('/discover/search', async (req: AuthRequest, res: Response) => {
+  try {
+    const query = String(req.query.q || '').trim();
+    const country = String(req.query.country || 'IN').toUpperCase();
+    const platform = String(req.query.platform || 'all').toLowerCase();
+    if (!query) {
+      res.status(400).json({ error: 'Search keyword (q) is required.' });
+      return;
+    }
+
+    const cacheKey = `trends:${query.toLowerCase()}:${country}:${platform}:7days`;
+    const cached = ideaSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({ items: cached.items, cached: true, fetchedAt: new Date().toISOString() });
+      return;
+    }
+
+    const terms = expandKeywordTerms(query);
+    const ytResults =
+      platform === 'all' || platform === 'youtube'
+        ? await searchYouTubeTrends({ query, regionCode: country, maxResults: 20 })
+        : [];
+
+    const now = Date.now();
+    const scored = ytResults
+      .map((v) => {
+        const text = `${v.title || ''} ${v.channelTitle || ''}`;
+        const relevanceScore = scoreRelevance(text, terms, query);
+        if (relevanceScore < 60) return null;
+
+        const views = Number(v.viewCount || 0);
+        const likes = Number(v.likeCount || 0);
+        const comments = Number(v.commentCount || 0);
+        const publishedMs = v.publishedAt ? new Date(v.publishedAt).getTime() : now;
+        const ageHours = Math.max(1, (now - publishedMs) / (1000 * 60 * 60));
+        const freshnessScore = ageHours <= 72 ? 100 : ageHours <= 168 ? 75 : 40;
+        const velocityScore = Math.min(100, Math.log10(Math.max(10, views / Math.max(1, ageHours / 24))) * 20);
+        const engagementScore = views > 0 ? Math.min(100, ((likes + comments * 2) / views) * 1000) : 0;
+
+        const finalScore =
+          relevanceScore * 0.5 +
+          velocityScore * 0.2 +
+          freshnessScore * 0.15 +
+          engagementScore * 0.1 +
+          100 * 0.05;
+
+        return {
+          id: v.id,
+          title: v.title,
+          platform: 'YouTube',
+          url: v.url || `https://www.youtube.com/watch?v=${v.id}`,
+          viewCount: views,
+          likeCount: likes,
+          commentCount: comments,
+          engagementRate: v.engagementRate,
+          viewsPerDay: v.viewsPerDay,
+          publishedAt: v.publishedAt,
+          relevanceScore,
+          trendScore: Math.round(finalScore),
+          reason: `Relevance ${relevanceScore}% · ${views.toLocaleString()} views`,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort((a, b) => b.trendScore - a.trendScore)
+      .slice(0, 12);
+
+    ideaSearchCache.set(cacheKey, { expiresAt: Date.now() + 24 * 60 * 60 * 1000, items: scored });
+    res.json({ items: scored, cached: false, fetchedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Keyword trend search failed.' });
+  }
+});
+
 router.get('/discover/personalized', async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id;

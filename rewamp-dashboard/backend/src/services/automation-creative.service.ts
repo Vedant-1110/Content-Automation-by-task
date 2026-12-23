@@ -367,12 +367,19 @@ export async function generateAutomationScripts(
         .join('')
     : ' IMPORTANT: Do NOT invent any personal stories, client testimonials, or unverified statistics.';
 
+  const targetWordCount = Number(input.brief.targetWordCount || 0);
+  const durationSeconds = Number(input.brief.durationSeconds || 0);
+  const durationInstruction =
+    targetWordCount > 0 && durationSeconds > 0
+      ? ` STRICT LENGTH: Target ${targetWordCount} spoken words (for ${durationSeconds} seconds). Do NOT exceed ${Math.round(targetWordCount * 1.1)} spoken words (excluding [VISUAL] cues and timestamps).`
+      : '';
+
   if (target === 'unified') {
     const unified = z
       .object({ script: z.string().min(1) })
       .parse(
         await geminiJson(
-          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction}${countryInstruction}${personalizationInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
+          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
             ' Context JSON: ' +
             mergedContext
         )

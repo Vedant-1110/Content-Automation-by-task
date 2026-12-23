@@ -255,6 +255,38 @@ export async function listWorkspaceDmThreads(params: {
   return { accounts: allAccounts, threads, warnings };
 }
 
+export type MessagingEligibility =
+  | 'ACTIVE'
+  | 'AWAITING_CUSTOMER_REPLY'
+  | 'EXPIRED'
+  | 'UNKNOWN';
+
+export function computeMessagingEligibility(
+  messages: Array<{ direction?: string; isFromMe?: boolean; createdAt?: string | Date }>
+): { eligibility: MessagingEligibility; lastIncomingAt: string | null; windowExpiresAt: string | null } {
+  const incoming = messages
+    .filter((m) => m.direction === 'INBOUND' || m.direction === 'INCOMING' || m.isFromMe === false)
+    .map((m) => (m.createdAt ? new Date(m.createdAt).getTime() : 0))
+    .filter((ms) => ms > 0)
+    .sort((a, b) => b - a);
+
+  if (incoming.length === 0) {
+    return {
+      eligibility: messages.length > 0 ? 'AWAITING_CUSTOMER_REPLY' : 'UNKNOWN',
+      lastIncomingAt: null,
+      windowExpiresAt: null,
+    };
+  }
+
+  const latestMs = incoming[0];
+  const expiresMs = latestMs + 24 * 60 * 60 * 1000;
+  return {
+    eligibility: Date.now() <= expiresMs ? 'ACTIVE' : 'EXPIRED',
+    lastIncomingAt: new Date(latestMs).toISOString(),
+    windowExpiresAt: new Date(expiresMs).toISOString(),
+  };
+}
+
 export async function sendWorkspaceDmReply(params: {
   workspaceId: string;
   accountId: string;
@@ -293,10 +325,25 @@ export async function sendWorkspaceDmReply(params: {
 
   const data = (await res.json().catch(() => ({}))) as {
     message_id?: string;
-    error?: { message?: string; code?: number };
+    error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string };
   };
 
   if (!res.ok || data.error) {
+    console.error('[DM Reply Error]', {
+      platform: account.platform,
+      endpoint,
+      recipientId: params.recipientId,
+      status: res.status,
+      code: data.error?.code,
+      subcode: data.error?.error_subcode,
+      fbtrace_id: data.error?.fbtrace_id,
+      message: data.error?.message,
+    });
+    if (data.error?.code === 10 || /outside of allowed window/i.test(data.error?.message || '')) {
+      throw new Error(
+        `Messaging window closed (#10${data.error?.error_subcode ? `/${data.error.error_subcode}` : ''}): ${data.error?.message || 'Meta requires the recipient to send a message within the last 24 hours before you can send another DM.'}`
+      );
+    }
     throw new Error(
       data.error?.message
         ? `Meta Messaging API (${res.status}): ${data.error.message}`

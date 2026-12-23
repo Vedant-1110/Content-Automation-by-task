@@ -12,7 +12,17 @@ export interface ComposerDraftState {
   detailsGeneratedForVersion?: number;
   nicheName: string;
   language: string;
+  customLanguage?: string;
+  languageScriptStyle?: 'mixed' | 'devanagari' | 'roman';
+  languageMix?: '70_30' | '50_50' | '30_70';
   tone: string;
+  customTone?: string;
+  scriptFormat?: string;
+  customScriptFormat?: string;
+  speakingSpeed?: 'slow' | 'normal' | 'fast' | 'custom';
+  customWpm?: number;
+  scriptView?: 'clean' | 'production';
+  productionScript?: string;
   durationSec: number;
   personalize?: {
     keyTakeaway?: string;

@@ -12,6 +12,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import { DmAutomationPage } from './DmAutomationPage';
+import { DirectMessagesPanel } from './DirectMessagesPanel';
 
 interface ConversationMessage {
   id: string;
@@ -31,7 +32,9 @@ interface Conversation {
   senderName?: string;
   senderHandle?: string;
   title?: string;
+  snippet?: string;
   lastMessage?: string;
+  latestMessage?: { body?: string; text?: string; publishedAt?: string };
   messages?: ConversationMessage[];
   status: string;
   updatedAt: string;
@@ -146,11 +149,14 @@ export function InboxPage() {
         items={[
           { id: 'needs_you', label: 'Needs you' },
           { id: 'all', label: 'All' },
+          { id: 'dms', label: 'Direct Messages' },
           { id: 'automations', label: 'Automations' },
         ]}
       />
 
-      {activeTab === 'automations' ? (
+      {activeTab === 'dms' ? (
+        <DirectMessagesPanel />
+      ) : activeTab === 'automations' ? (
         <div className="space-y-6">
           <DmAutomationPage />
           <section className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-3">
@@ -224,7 +230,22 @@ export function InboxPage() {
                       <StatusChip label={conv.platform} tone="neutral" />
                     </div>
                     <p className="mt-1 text-xs text-[var(--qs-text-secondary)] line-clamp-1">
-                      {conv.messages?.[conv.messages.length - 1]?.body || conv.lastMessage || conv.title || 'No message preview'}
+                      {conv.snippet ||
+                        conv.latestMessage?.body ||
+                        conv.latestMessage?.text ||
+                        conv.messages?.[conv.messages.length - 1]?.body ||
+                        conv.messages?.[0]?.body ||
+                        conv.lastMessage ||
+                        conv.title ||
+                        'Comment / Message'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--qs-text-secondary)] opacity-80">
+                      {new Date(conv.updatedAt).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </p>
                   </button>
                 ))}
@@ -259,9 +280,21 @@ export function InboxPage() {
                           className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md"
                         >
                           {msg.authorName && (
-                            <p className="text-xs font-semibold text-[var(--qs-text-secondary)] mb-1">
-                              {msg.authorName}
-                            </p>
+                            <div className="flex items-center justify-between gap-3 mb-1">
+                              <p className="text-xs font-semibold text-[var(--qs-text-secondary)]">
+                                {msg.authorName}
+                              </p>
+                              {msg.publishedAt && (
+                                <span className="text-[11px] text-[var(--qs-text-secondary)]">
+                                  {new Date(msg.publishedAt).toLocaleString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
+                            </div>
                           )}
                           <p>{msg.body || msg.text || ''}</p>
                         </div>

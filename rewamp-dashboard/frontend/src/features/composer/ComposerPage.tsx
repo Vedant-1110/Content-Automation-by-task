@@ -407,9 +407,7 @@ export function ComposerPage() {
       {/* Context Line */}
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--qs-text-secondary)]">
         <span>
-          Niche: <strong className="text-[var(--qs-text)]">{draft.nicheName}</strong> · Language:{' '}
-          <strong className="text-[var(--qs-text)]">{draft.language}</strong> · Tone:{' '}
-          <strong className="text-[var(--qs-text)]">{draft.tone}</strong>
+          Niche: <strong className="text-[var(--qs-text)]">{draft.nicheName}</strong>
         </span>
         <button
           type="button"
@@ -421,13 +419,13 @@ export function ComposerPage() {
       </div>
 
       {contextOpen && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3 text-sm">
+        <div className="max-w-sm rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3 text-sm">
           {nicheProfiles.length > 0 ? (
             <select
               aria-label="Niche Brief"
               value={draft.nicheName}
               onChange={(e) => updateDraft({ nicheName: e.target.value })}
-              className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+              className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
             >
               {nicheProfiles.map((p) => {
                 const label = p.profileName || p.category || 'Niche Brief';
@@ -443,21 +441,9 @@ export function ComposerPage() {
               aria-label="Niche"
               value={draft.nicheName}
               onChange={(e) => updateDraft({ nicheName: e.target.value })}
-              className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
+              className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
             />
           )}
-          <input
-            aria-label="Language"
-            value={draft.language}
-            onChange={(e) => updateDraft({ language: e.target.value })}
-            className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
-          />
-          <input
-            aria-label="Tone"
-            value={draft.tone}
-            onChange={(e) => updateDraft({ tone: e.target.value })}
-            className="h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
-          />
         </div>
       )}
 
