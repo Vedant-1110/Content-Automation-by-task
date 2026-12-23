@@ -27,6 +27,7 @@ import {
   processMetaCommentEvent,
   saveAutomationRule,
 } from '../services/comment-to-dm.service.js';
+import { lastWebhookEventAt, lastWebhookVerifiedAt } from './meta-webhook.routes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -67,6 +68,15 @@ router.post('/automations/upload-resource', resourceUpload.single('file'), async
       fs.promises.unlink(uploaded.path).catch(() => {});
     }
   }
+});
+
+router.get('/webhook-status', (_req: AuthRequest, res: Response): void => {
+  res.json({
+    webhookConnected: Boolean(lastWebhookVerifiedAt || lastWebhookEventAt),
+    lastWebhookVerifiedAt,
+    lastWebhookEventAt,
+    callbackPath: '/api/webhooks/meta',
+  });
 });
 
 router.get('/automations/history', async (req: AuthRequest, res: Response): Promise<void> => {

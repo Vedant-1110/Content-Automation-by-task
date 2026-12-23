@@ -1,0 +1,347 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Calendar as CalendarIcon, List, Plus, Trash2, Copy } from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Menu,
+  PageHeader,
+  Sheet,
+  Skeleton,
+  StatusChip,
+  Tabs,
+  type StatusTone,
+} from '../../components/ui';
+import { ProductionCalendar } from '../strategy/ProductionCalendar';
+
+interface ContentItem {
+  id: string;
+  title: string;
+  status: string;
+  platforms?: string[];
+  thumbnailUrl?: string | null;
+  updatedAt: string;
+  scheduledAt?: string | null;
+  error?: string | null;
+}
+
+const STATUS_TONE: Record<string, StatusTone> = {
+  DRAFT: 'neutral',
+  SCHEDULED: 'accent',
+  PUBLISHING: 'accent',
+  PUBLISHED: 'success',
+  PARTLY_PUBLISHED: 'warning',
+  FAILED: 'danger',
+};
+
+export function ContentPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'calendar' ? 'calendar' : 'list';
+  const [statusFilter, setStatusFilter] = useState(
+    (searchParams.get('status') || 'all').toLowerCase()
+  );
+  const [search, setSearch] = useState('');
+  const [items, setItems] = useState<ContentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTimes, setBulkTimes] = useState<Record<string, string>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+
+  const loadItems = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ history?: ContentItem[]; items?: ContentItem[]; drafts?: ContentItem[] }>(
+        '/automation/history'
+      );
+      const list = res.history || res.items || res.drafts || [];
+      setItems(list);
+    } catch (err) {
+      setError((err as Error).message || 'Could not load content.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadItems();
+  }, []);
+
+  const filtered = useMemo(() => {
+    return items.filter((item) => {
+      const st = (item.status || 'DRAFT').toUpperCase();
+      if (statusFilter === 'draft' && st !== 'DRAFT') return false;
+      if (statusFilter === 'scheduled' && st !== 'SCHEDULED') return false;
+      if (statusFilter === 'published' && st !== 'PUBLISHED') return false;
+      if (statusFilter === 'failed' && st !== 'FAILED' && st !== 'PARTLY_PUBLISHED') return false;
+      if (search.trim() && !item.title.toLowerCase().includes(search.trim().toLowerCase())) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, statusFilter, search]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const openBulkSchedule = () => {
+    const base = new Date();
+    base.setHours(base.getHours() + 2, 0, 0, 0);
+    const nextTimes: Record<string, string> = {};
+    selectedIds.forEach((id, idx) => {
+      const slot = new Date(base.getTime() + idx * 24 * 60 * 60 * 1000);
+      nextTimes[id] = slot.toISOString().slice(0, 16);
+    });
+    setBulkTimes(nextTimes);
+    setBulkMsg(null);
+    setBulkOpen(true);
+  };
+
+  const submitBulkSchedule = async () => {
+    setBulkBusy(true);
+    setBulkMsg(null);
+    let okCount = 0;
+    for (const id of selectedIds) {
+      const at = bulkTimes[id];
+      if (!at) continue;
+      try {
+        await apiFetch('/automation/schedule', {
+          method: 'POST',
+          body: JSON.stringify({ draftId: id, scheduleAt: new Date(at).toISOString() }),
+        });
+        okCount += 1;
+      } catch {
+        // continue remaining
+      }
+    }
+    setBulkBusy(false);
+    setBulkMsg(`Scheduled ${okCount} of ${selectedIds.length} posts.`);
+    setSelectedIds([]);
+    loadItems();
+  };
+
+  const deleteItem = async (id: string) => {
+    try {
+      await apiFetch(`/automation/${id}`, { method: 'DELETE' });
+      setItems((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      setError((err as Error).message || 'Could not delete post.');
+    }
+  };
+
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Content"
+        subtitle={activeTab === 'calendar' ? `Timezone: ${timezone}` : undefined}
+        action={
+          <Button
+            variant="primary"
+            icon={<Plus className="h-4 w-4" />}
+            onClick={() => navigate('/dashboard/create')}
+          >
+            Create
+          </Button>
+        }
+      />
+
+      <Tabs
+        activeId={activeTab}
+        onChange={(id) => setSearchParams({ tab: id })}
+        items={[
+          { id: 'list', label: 'List', icon: <List className="h-4 w-4" /> },
+          { id: 'calendar', label: 'Calendar', icon: <CalendarIcon className="h-4 w-4" /> },
+        ]}
+      />
+
+      {activeTab === 'calendar' ? (
+        <ProductionCalendar />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'draft', label: 'Drafts' },
+                { id: 'scheduled', label: 'Scheduled' },
+                { id: 'published', label: 'Published' },
+                { id: 'failed', label: 'Failed' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`rounded-[var(--qs-radius-chip)] px-3 py-1.5 text-xs font-medium transition-colors ${
+                    statusFilter === f.id
+                      ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
+                      : 'bg-[var(--qs-surface)] text-[var(--qs-text-secondary)] border border-[var(--qs-divider)] hover:text-[var(--qs-text)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="search"
+              aria-label="Search content"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search posts..."
+              className="h-9 w-full sm:w-64 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+            />
+          </div>
+
+          {selectedIds.length > 0 && (
+            <div className="flex items-center justify-between rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-accent-soft)] px-4 py-2.5 text-sm">
+              <span className="font-medium text-[var(--qs-accent)]">
+                {selectedIds.length} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
+                  Clear
+                </Button>
+                <Button variant="primary" size="sm" onClick={openBulkSchedule}>
+                  Schedule selected
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {error && <ErrorState message={error} onRetry={loadItems} />}
+
+          {loading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              message="No posts match this filter yet."
+              action={
+                <Button variant="primary" size="sm" onClick={() => navigate('/dashboard/create')}>
+                  Create post
+                </Button>
+              }
+            />
+          ) : (
+            <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)]">
+              {filtered.map((item) => {
+                const st = (item.status || 'DRAFT').toUpperCase();
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--qs-raised)]/50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.title}`}
+                        checked={selectedIds.includes(item.id)}
+                        onChange={() => toggleSelect(item.id)}
+                      />
+                      <Link
+                        to={`/dashboard/composer/${item.id}`}
+                        className="min-w-0 flex-1 flex items-center gap-3"
+                      >
+                        {item.thumbnailUrl ? (
+                          <img
+                            src={item.thumbnailUrl}
+                            alt=""
+                            className="h-10 w-16 rounded-[var(--qs-radius-chip)] object-cover bg-[var(--qs-raised)] shrink-0"
+                          />
+                        ) : (
+                          <div className="h-10 w-16 rounded-[var(--qs-radius-chip)] bg-[var(--qs-raised)] shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[var(--qs-text)] truncate">
+                            {item.title || 'Untitled post'}
+                          </p>
+                          <p className="text-xs text-[var(--qs-text-secondary)]">
+                            {new Date(item.scheduledAt || item.updatedAt).toLocaleDateString()}
+                            {item.error ? ` · ${item.error}` : ''}
+                          </p>
+                        </div>
+                      </Link>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <StatusChip label={st.replace('_', ' ')} tone={STATUS_TONE[st] || 'neutral'} />
+                      <Menu
+                        items={[
+                          {
+                            id: 'open',
+                            label: 'Open in Composer',
+                            icon: <Copy className="h-3.5 w-3.5" />,
+                            onClick: () => navigate(`/dashboard/composer/${item.id}`),
+                          },
+                          {
+                            id: 'delete',
+                            label: 'Delete',
+                            destructive: true,
+                            icon: <Trash2 className="h-3.5 w-3.5" />,
+                            onClick: () => deleteItem(item.id),
+                          },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <Sheet
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        title="Schedule selected posts"
+        description={`Adjust each slot (${timezone}) and confirm once.`}
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" onClick={() => setBulkOpen(false)} disabled={bulkBusy}>
+              Close
+            </Button>
+            <Button variant="primary" loading={bulkBusy} onClick={submitBulkSchedule}>
+              Confirm schedule
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {bulkMsg && <StatusChip label={bulkMsg} tone="success" />}
+          {selectedIds.map((id) => {
+            const post = items.find((i) => i.id === id);
+            return (
+              <div
+                key={id}
+                className="rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] p-3 space-y-2"
+              >
+                <p className="text-sm font-medium truncate">{post?.title || id}</p>
+                <input
+                  type="datetime-local"
+                  value={bulkTimes[id] || ''}
+                  onChange={(e) =>
+                    setBulkTimes((prev) => ({ ...prev, [id]: e.target.value }))
+                  }
+                  className="h-9 w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-sm"
+                />
+              </div>
+            );
+          })}
+        </div>
+      </Sheet>
+    </div>
+  );
+}

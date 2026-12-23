@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Send, CheckCircle2 } from 'lucide-react';
+import { apiFetch } from '../../lib/api';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Skeleton,
+  StatusChip,
+  Tabs,
+} from '../../components/ui';
+import { DmAutomationPage } from './DmAutomationPage';
+
+interface Conversation {
+  id: string;
+  platform: string;
+  senderName?: string;
+  senderHandle?: string;
+  lastMessage?: string;
+  status: string;
+  updatedAt: string;
+}
+
+export function InboxPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'needs_you';
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadConversations = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ conversations?: Conversation[] }>('/inbox/conversations');
+      const list = res.conversations || [];
+      setConversations(list);
+      if (list.length > 0 && !selectedId) {
+        setSelectedId(list[0].id);
+      }
+    } catch (err) {
+      setError((err as Error).message || 'Could not load inbox.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'automations') {
+      loadConversations();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  const filtered = conversations.filter((c) => {
+    if (activeTab === 'needs_you') {
+      const st = (c.status || '').toUpperCase();
+      return st === 'UNREAD' || st === 'PENDING' || st === 'FAILED';
+    }
+    return true;
+  });
+
+  const selected = filtered.find((c) => c.id === selectedId) || filtered[0] || null;
+
+  const sendReply = async () => {
+    if (!selected || !replyText.trim()) return;
+    setSending(true);
+    try {
+      await apiFetch(`/inbox/conversations/${selected.id}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({ message: replyText.trim() }),
+      });
+      setReplyText('');
+      loadConversations();
+    } catch (err) {
+      setError((err as Error).message || 'Could not send reply.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const markDone = async (id: string) => {
+    try {
+      await apiFetch(`/inbox/conversations/${id}/resolve`, { method: 'POST' });
+      loadConversations();
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Inbox" />
+
+      <Tabs
+        activeId={activeTab}
+        onChange={(id) => setSearchParams({ tab: id })}
+        items={[
+          { id: 'needs_you', label: 'Needs you' },
+          { id: 'all', label: 'All' },
+          { id: 'automations', label: 'Automations' },
+        ]}
+      />
+
+      {activeTab === 'automations' ? (
+        <DmAutomationPage />
+      ) : (
+        <>
+          {error && <ErrorState message={error} onRetry={loadConversations} />}
+          {loading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              message={
+                activeTab === 'needs_you'
+                  ? 'Everything is caught up. No conversations need your attention.'
+                  : 'No conversations yet.'
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4">
+              <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] max-h-[540px] overflow-y-auto">
+                {filtered.map((conv) => (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => setSelectedId(conv.id)}
+                    className={`w-full text-left px-4 py-3 transition-colors ${
+                      selected?.id === conv.id
+                        ? 'bg-[var(--qs-accent-soft)]'
+                        : 'hover:bg-[var(--qs-raised)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-[var(--qs-text)] truncate">
+                        {conv.senderName || conv.senderHandle || 'User'}
+                      </span>
+                      <StatusChip label={conv.platform} tone="neutral" />
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--qs-text-secondary)] line-clamp-1">
+                      {conv.lastMessage || 'No message preview'}
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {selected && (
+                <div className="flex flex-col justify-between rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 min-h-[360px]">
+                  <div className="flex items-center justify-between border-b border-[var(--qs-divider)] pb-3">
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--qs-text)]">
+                        {selected.senderName || selected.senderHandle || 'Conversation'}
+                      </p>
+                      <p className="text-xs text-[var(--qs-text-secondary)]">
+                        {selected.platform} · {selected.status}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                      onClick={() => markDone(selected.id)}
+                    >
+                      Mark done
+                    </Button>
+                  </div>
+
+                  <div className="flex-1 py-4 text-sm text-[var(--qs-text)]">
+                    <div className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md">
+                      {selected.lastMessage || 'No message content'}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 border-t border-[var(--qs-divider)] pt-3">
+                    <input
+                      type="text"
+                      aria-label="Reply message"
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Write a reply..."
+                      className="h-10 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+                    />
+                    <Button
+                      variant="primary"
+                      loading={sending}
+                      icon={<Send className="h-4 w-4" />}
+                      onClick={sendReply}
+                    >
+                      Send
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

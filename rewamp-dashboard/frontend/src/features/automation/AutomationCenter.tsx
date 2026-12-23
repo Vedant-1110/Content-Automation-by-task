@@ -159,6 +159,16 @@ export function AutomationCenter() {
   const [nicheBrief, setNicheBrief] = useState<NicheBriefData | null>(null);
   const [suggestedTopics, setSuggestedTopics] = useState<string[]>([]);
   const [hasPreferences, setHasPreferences] = useState<boolean | null>(null);
+  const [scriptGenMode, setScriptGenMode] = useState<'quick' | 'personalized'>('quick');
+  const [perspective, setPerspective] = useState('Explain it simply');
+  const [personalExperience, setPersonalExperience] = useState('');
+  const [coreTakeaway, setCoreTakeaway] = useState('');
+  const [hookStyle, setHookStyle] = useState('Let AI decide');
+  const [ctaChoice, setCtaChoice] = useState('Follow for more');
+  const [commentKeyword, setCommentKeyword] = useState('');
+  const [adaptiveAnswer, setAdaptiveAnswer] = useState('');
+  const [scriptFeedback, setScriptFeedback] = useState('');
+  const [dmRules, setDmRules] = useState<Array<{ id: string; name: string; keywords: string[]; resourceLink?: string }>>([]);
   const [selectedPillar, setSelectedPillar] = useState('');
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
@@ -250,11 +260,12 @@ export function AutomationCenter() {
   const busy = Boolean(loader);
 
   const load = async () => {
-    const [workspace, historyRes, briefRes, igPromptsRes] = await Promise.all([
+    const [workspace, historyRes, briefRes, igPromptsRes, dmRulesRes] = await Promise.all([
       apiFetch<{ accounts: Account[] }>('/automation/workspace'),
       apiFetch<{ items: HistoryItem[] }>('/automation/history'),
       apiFetch<{ current: NicheBriefData | null }>('/niche-brief').catch(() => ({ current: null })),
       apiFetch<{ prompts: TrainedPrompt[] }>('/instagram/prompts').catch(() => ({ prompts: [] })),
+      apiFetch<{ rules: Array<{ id: string; name: string; keywords: string[]; resourceLink?: string }> }>('/inbox/automations').catch(() => ({ rules: [] })),
     ]);
 
     setAccounts(workspace.accounts);
@@ -264,6 +275,7 @@ export function AutomationCenter() {
       setAudience((prev) => prev || briefRes.current?.persona || '');
     }
     setTrainedPrompts(igPromptsRes.prompts || []);
+    setDmRules(dmRulesRes.rules || []);
 
     const defaults = {
       youtube: workspace.accounts.find((a) => a.platform === 'YOUTUBE')?.id || '',
@@ -619,6 +631,27 @@ export function AutomationCenter() {
             instructions,
             nicheBrief,
             selectedPillar,
+            personalization:
+              scriptGenMode === 'personalized'
+                ? {
+                    mode: 'personalized',
+                    perspective,
+                    personalExperience,
+                    coreTakeaway,
+                    hookStyle,
+                    ctaChoice,
+                    commentKeyword: ctaChoice === 'Comment a keyword' ? commentKeyword : '',
+                    adaptiveQuestion:
+                      (nicheBrief?.category || topic || '').toLowerCase().includes('tech') ||
+                      (topic || '').toLowerCase().includes('ai')
+                        ? 'Have you personally tested this tool or technology?'
+                        : (nicheBrief?.category || topic || '').toLowerCase().includes('fin')
+                          ? 'Which financial misunderstanding do you want to correct?'
+                          : 'What do beginners find most confusing about this topic?',
+                    adaptiveAnswer,
+                    feedback: scriptFeedback,
+                  }
+                : { mode: 'quick', feedback: scriptFeedback },
             refs: selectedRefs,
           },
         }),
@@ -1004,6 +1037,27 @@ export function AutomationCenter() {
             duration: effectiveDuration,
             nicheBrief,
             selectedPillar,
+            personalization:
+              scriptGenMode === 'personalized'
+                ? {
+                    mode: 'personalized',
+                    perspective,
+                    personalExperience,
+                    coreTakeaway,
+                    hookStyle,
+                    ctaChoice,
+                    commentKeyword: ctaChoice === 'Comment a keyword' ? commentKeyword : '',
+                    adaptiveQuestion:
+                      (nicheBrief?.category || topic || '').toLowerCase().includes('tech') ||
+                      (topic || '').toLowerCase().includes('ai')
+                        ? 'Have you personally tested this tool or technology?'
+                        : (nicheBrief?.category || topic || '').toLowerCase().includes('fin')
+                          ? 'Which financial misunderstanding do you want to correct?'
+                          : 'What do beginners find most confusing about this topic?',
+                    adaptiveAnswer,
+                    feedback: scriptFeedback,
+                  }
+                : { mode: 'quick', feedback: scriptFeedback },
             refs: selectedRefs,
           },
         }),
@@ -2073,12 +2127,140 @@ export function AutomationCenter() {
                   : 'Generate from My Preferences'}
               </span>
             </div>
-            <span className="text-xs text-slate-500">
-              {selectedRefs.length > 0
-                ? 'Synthesizing insights from selected references + your Niche Brief'
-                : 'Using your Niche Brief, topic, country & language (no reference video required)'}
-            </span>
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900 text-xs">
+              <button
+                type="button"
+                onClick={() => setScriptGenMode('quick')}
+                className={`px-3 py-1 rounded-md font-medium ${scriptGenMode === 'quick' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+              >
+                Quick Generate
+              </button>
+              <button
+                type="button"
+                onClick={() => setScriptGenMode('personalized')}
+                className={`px-3 py-1 rounded-md font-medium ${scriptGenMode === 'personalized' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+              >
+                Personalized Generate
+              </button>
+            </div>
           </div>
+
+          {scriptGenMode === 'personalized' && (
+            <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/30 dark:bg-indigo-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Personalize Your Script (Optional · 20–40s)
+                </h3>
+                <span className="text-xs text-slate-500">
+                  {nicheBrief?.category || 'General'} · {language} · {tone}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-medium mb-1">1. Your Perspective</label>
+                  <select className="input w-full text-xs" value={perspective} onChange={(e) => setPerspective(e.target.value)}>
+                    <option>Explain it simply</option>
+                    <option>I agree — here&apos;s why</option>
+                    <option>Bust a common myth</option>
+                    <option>Highlight an overlooked risk</option>
+                    <option>Provide a practical solution</option>
+                    <option>Share my personal opinion</option>
+                    <option>Let AI suggest an angle</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">2. Real Experience (Optional)</label>
+                  <input
+                    className="input w-full text-xs"
+                    placeholder="e.g. I tested this for a week and noticed..."
+                    value={personalExperience}
+                    onChange={(e) => setPersonalExperience(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">3. Core Takeaway</label>
+                  <input
+                    className="input w-full text-xs"
+                    placeholder="What should viewers learn? (or leave blank for AI)"
+                    value={coreTakeaway}
+                    onChange={(e) => setCoreTakeaway(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">4. Hook Style</label>
+                  <select className="input w-full text-xs" value={hookStyle} onChange={(e) => setHookStyle(e.target.value)}>
+                    <option>Let AI decide</option>
+                    <option>Relatable question</option>
+                    <option>Surprising verified fact</option>
+                    <option>Bold opinion</option>
+                    <option>Common mistake</option>
+                    <option>Personal story</option>
+                    <option>Direct educational opening</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">5. Ending &amp; CTA</label>
+                  <select className="input w-full text-xs" value={ctaChoice} onChange={(e) => setCtaChoice(e.target.value)}>
+                    <option>Follow for more</option>
+                    <option>Save this video</option>
+                    <option>Share with friends</option>
+                    <option>Comment a keyword</option>
+                    <option>Visit link in bio</option>
+                    <option>No CTA</option>
+                  </select>
+                  {ctaChoice === 'Comment a keyword' && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 items-center">
+                      <input
+                        className="input text-xs flex-1"
+                        placeholder="Keyword (e.g. PPT)"
+                        value={commentKeyword}
+                        onChange={(e) => setCommentKeyword(e.target.value)}
+                      />
+                      {dmRules.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setCommentKeyword(r.keywords[0] || '')}
+                          className="px-2 py-1 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[11px]"
+                        >
+                          Use: {r.keywords[0]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">
+                    6.{' '}
+                    {(nicheBrief?.category || topic || '').toLowerCase().includes('tech') || (topic || '').toLowerCase().includes('ai')
+                      ? 'Have you personally tested this tool or technology?'
+                      : (nicheBrief?.category || topic || '').toLowerCase().includes('fin')
+                        ? 'Which financial misunderstanding do you want to correct?'
+                        : 'What do beginners find most confusing about this topic?'}
+                  </label>
+                  <input
+                    className="input w-full text-xs"
+                    placeholder="Optional insight..."
+                    value={adaptiveAnswer}
+                    onChange={(e) => setAdaptiveAnswer(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-500">
+                <span>Feedback on last script:</span>
+                {['Sounds like me', 'Too formal', 'Too generic', 'Too promotional'].map((fb) => (
+                  <button
+                    key={fb}
+                    type="button"
+                    onClick={() => setScriptFeedback(scriptFeedback === fb ? '' : fb)}
+                    className={`px-2 py-0.5 rounded-full border ${scriptFeedback === fb ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-200 dark:border-slate-700'}`}
+                  >
+                    {fb}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {/* Niche Brief Integrated Panel */}
           <NicheBriefStudioPanel
             brief={nicheBrief}

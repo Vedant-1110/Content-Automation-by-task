@@ -5,6 +5,8 @@ import {
 } from '../services/comment-to-dm.service.js';
 
 const router = Router();
+export let lastWebhookEventAt: string | null = null;
+export let lastWebhookVerifiedAt: string | null = null;
 
 // Meta Webhook Verification (GET)
 router.get('/', (req: Request, res: Response) => {
@@ -14,6 +16,7 @@ router.get('/', (req: Request, res: Response) => {
   const expectedToken = process.env.META_WEBHOOK_VERIFY_TOKEN?.trim();
 
   if (mode === 'subscribe' && (!expectedToken || token === expectedToken) && typeof challenge === 'string') {
+    lastWebhookVerifiedAt = new Date().toISOString();
     res.status(200).send(challenge);
     return;
   }
@@ -22,6 +25,7 @@ router.get('/', (req: Request, res: Response) => {
 
 // Meta Webhook Event Receiver (POST)
 router.post('/', (req: Request, res: Response) => {
+  lastWebhookEventAt = new Date().toISOString();
   const appSecret = process.env.META_APP_SECRET?.trim() || process.env.FACEBOOK_APP_SECRET?.trim() || '';
   const signature = req.header('x-hub-signature-256');
   if (appSecret && signature) {

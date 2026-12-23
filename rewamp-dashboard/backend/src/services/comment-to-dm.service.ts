@@ -139,19 +139,68 @@ export async function processMetaCommentEvent(event: {
     if (first) processedCommentIds.delete(first);
   }
 
-  const account = await prisma.socialAccount.findFirst({
+  const accounts = await prisma.socialAccount.findMany({
     where: { externalId: event.accountExternalId, platform: event.platform },
+    orderBy: { updatedAt: 'desc' },
   });
+  const account = accounts.find((a) => Boolean(a.accessTokenEncrypted)) || accounts[0];
   if (!account || !account.accessTokenEncrypted) {
     return { matched: false, dmSent: false, duplicate: false, reason: 'Connected account or token not found' };
   }
+
+  // Save incoming comment to Smart Inbox (InboxConversation + InboxMessage) automatically
+  try {
+    const now = new Date();
+    const conv = await prisma.inboxConversation.upsert({
+      where: {
+        socialAccountId_externalThreadId: {
+          socialAccountId: account.id,
+          externalThreadId: event.commentId,
+        },
+      },
+      create: {
+        socialAccountId: account.id,
+        externalThreadId: event.commentId,
+        platform: event.platform,
+        authorName: event.commenterName || 'Social User',
+        lastMessageText: event.commentText,
+        lastMessageAt: now,
+        status: 'UNREAD',
+        unreadCount: 1,
+      },
+      update: {
+        lastMessageText: event.commentText,
+        lastMessageAt: now,
+      },
+    });
+    await prisma.inboxMessage.upsert({
+      where: {
+        conversationId_externalId: {
+          conversationId: conv.id,
+          externalId: event.commentId,
+        },
+      },
+      create: {
+        conversationId: conv.id,
+        externalId: event.commentId,
+        authorName: event.commenterName || 'Social User',
+        isFromOwner: false,
+        text: event.commentText,
+        publishedAt: now,
+      },
+      update: { text: event.commentText },
+    });
+  } catch (err) {
+    console.warn('[CommentToDM] Smart Inbox upsert warning:', (err as Error).message);
+  }
+  const matchingAccountIds = new Set(accounts.map((a) => a.id));
 
   const rules = await listAutomationRules(account.workspaceId);
   const matchingRule = rules.find(
     (r) =>
       r.enabled &&
       r.platform === event.platform &&
-      r.socialAccountId === account.id &&
+      matchingAccountIds.has(r.socialAccountId) &&
       (!r.postId || r.postId === event.postId) &&
       matchCommentKeyword(event.commentText, r.keywords, r.matchType)
   );

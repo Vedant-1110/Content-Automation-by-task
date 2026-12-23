@@ -1,0 +1,50 @@
+export type ComposerSectionId = 'idea' | 'script' | 'video' | 'thumbnail' | 'details';
+
+export interface ComposerDraftState {
+  id?: string;
+  title: string;
+  topic: string;
+  treatedAsScript?: boolean;
+  script: string;
+  scriptPrevious?: string;
+  scriptVersion: number;
+  thumbnailGeneratedForVersion?: number;
+  detailsGeneratedForVersion?: number;
+  nicheName: string;
+  language: string;
+  tone: string;
+  durationSec: number;
+  videoUrl: string;
+  videoName: string;
+  videoSize?: number;
+  thumbnailUrl: string;
+  caption: string;
+  hashtags: string[];
+  platformOverrides: {
+    youtube?: { title?: string; description?: string; privacy?: string };
+    instagram?: { caption?: string; shareToFeed?: boolean };
+    facebook?: { caption?: string };
+  };
+  selectedPlatforms: ('youtube' | 'instagram' | 'facebook')[];
+  lastOpenSection: ComposerSectionId;
+  updatedAt?: string;
+}
+
+export const DEFAULT_COMPOSER_STATE: ComposerDraftState = {
+  title: 'Untitled post',
+  topic: '',
+  script: '',
+  scriptVersion: 0,
+  nicheName: 'Default Niche',
+  language: 'English',
+  tone: 'Conversational',
+  durationSec: 60,
+  videoUrl: '',
+  videoName: '',
+  thumbnailUrl: '',
+  caption: '',
+  hashtags: [],
+  platformOverrides: {},
+  selectedPlatforms: ['youtube', 'instagram'],
+  lastOpenSection: 'script',
+};

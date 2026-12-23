@@ -17,7 +17,16 @@ import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import Overview from '../features/overview/Overview';
 import { AccountSettingsPage } from '../features/settings/AccountSettingsPage';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import { QuietStudioLayout } from '../layouts/QuietStudioLayout';
+import { useQuietStudioUi } from '../lib/uiFlag';
 import { StrategyCenterPage } from '../features/strategy/StrategyCenterPage';
+import { CreatePage } from '../features/composer/CreatePage';
+import { ComposerPage } from '../features/composer/ComposerPage';
+import { ContentPage } from '../features/content/ContentPage';
+import { HomePage } from '../features/overview/HomePage';
+import { InboxPage } from '../features/inbox/InboxPage';
+import { InsightsPage } from '../features/strategy/InsightsPage';
+import { SettingsPage } from '../features/settings/SettingsPage';
 
 function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
   const { session } = useDashboard();
@@ -43,6 +52,7 @@ function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; al
 
 export function AppRoutes() {
   const { session } = useDashboard();
+  const [quietStudioUi] = useQuietStudioUi();
 
   return (
     <Routes>
@@ -127,33 +137,63 @@ export function AppRoutes() {
         path="/dashboard/*"
         element={
           <RequireAuth allowedRoles={['STRATEGIST', 'USER', 'ADMIN']}>
-            <DashboardLayout>
-              <Routes>
-                <Route index element={<Overview />} />
-                <Route path="accounts" element={<ConnectedAccountsPage />} />
-                <Route path="inbox" element={<SmartInboxPage />} />
-                <Route path="trends" element={<TrendDiscoveryPage />} />
-                <Route path="automation" element={<AutomationCenter />} />
-                <Route path="youtube" element={<Navigate to="/dashboard/automation?platform=youtube" replace />} />
-                <Route path="youtube/history" element={<YoutubeWorkspace />} />
-                <Route path="youtube/history/:contentId" element={<YoutubeWorkspace />} />
-                <Route path="youtube/drafts" element={<YoutubeWorkspace />} />
-                <Route path="onboarding" element={<OnboardingPage />} />
-                <Route path="niche-brief" element={<NicheBriefPage />} />
-                <Route path="strategy" element={<StrategyCenterPage />} />
-                <Route path="studio" element={<ContentStudioPage />} />
-                <Route path="instagram" element={<InstagramWorkspace />} />
-                <Route path="facebook" element={<Navigate to="/dashboard/automation?platform=facebook" replace />} />
-                <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
-                <Route path="calendar" element={<StrategyCenterPage defaultTab="calendar" />} />
-                <Route path="analytics" element={<StrategyCenterPage defaultTab="profile" />} />
-                <Route
-                  path="settings"
-                  element={<AccountSettingsPage />}
-                />
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
-              </Routes>
-            </DashboardLayout>
+            {quietStudioUi ? (
+              <QuietStudioLayout>
+                <Routes>
+                  <Route index element={<HomePage />} />
+                  <Route path="create" element={<CreatePage />} />
+                  <Route path="composer" element={<ComposerPage />} />
+                  <Route path="composer/:id" element={<ComposerPage />} />
+                  <Route path="content" element={<ContentPage />} />
+                  <Route path="inbox" element={<InboxPage />} />
+                  <Route path="insights" element={<InsightsPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                  {/* Legacy route redirects & fallbacks */}
+                  <Route path="automation" element={<Navigate to="/dashboard/create" replace />} />
+                  <Route path="trends" element={<TrendDiscoveryPage />} />
+                  <Route path="niche-brief" element={<Navigate to="/dashboard/settings?tab=niches" replace />} />
+                  <Route path="strategy" element={<Navigate to="/dashboard/insights?tab=strategy" replace />} />
+                  <Route path="calendar" element={<Navigate to="/dashboard/content?tab=calendar" replace />} />
+                  <Route path="analytics" element={<Navigate to="/dashboard/insights?tab=performance" replace />} />
+                  <Route path="accounts" element={<Navigate to="/dashboard/settings?tab=accounts" replace />} />
+                  <Route path="studio" element={<Navigate to="/dashboard/create" replace />} />
+                  <Route path="youtube" element={<Navigate to="/dashboard/create?platform=youtube" replace />} />
+                  <Route path="youtube/history" element={<Navigate to="/dashboard/content" replace />} />
+                  <Route path="youtube/history/:contentId" element={<YoutubeWorkspace />} />
+                  <Route path="youtube/drafts" element={<Navigate to="/dashboard/content" replace />} />
+                  <Route path="onboarding" element={<OnboardingPage />} />
+                  <Route path="instagram" element={<InstagramWorkspace />} />
+                  <Route path="facebook" element={<Navigate to="/dashboard/create?platform=facebook" replace />} />
+                  <Route path="instagram-upload" element={<Navigate to="/dashboard/create?platform=instagram" replace />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+              </QuietStudioLayout>
+            ) : (
+              <DashboardLayout>
+                <Routes>
+                  <Route index element={<Overview />} />
+                  <Route path="accounts" element={<ConnectedAccountsPage />} />
+                  <Route path="inbox" element={<SmartInboxPage />} />
+                  <Route path="trends" element={<TrendDiscoveryPage />} />
+                  <Route path="automation" element={<AutomationCenter />} />
+                  <Route path="youtube" element={<Navigate to="/dashboard/automation?platform=youtube" replace />} />
+                  <Route path="youtube/history" element={<YoutubeWorkspace />} />
+                  <Route path="youtube/history/:contentId" element={<YoutubeWorkspace />} />
+                  <Route path="youtube/drafts" element={<YoutubeWorkspace />} />
+                  <Route path="onboarding" element={<OnboardingPage />} />
+                  <Route path="niche-brief" element={<NicheBriefPage />} />
+                  <Route path="strategy" element={<StrategyCenterPage />} />
+                  <Route path="studio" element={<ContentStudioPage />} />
+                  <Route path="instagram" element={<InstagramWorkspace />} />
+                  <Route path="facebook" element={<Navigate to="/dashboard/automation?platform=facebook" replace />} />
+                  <Route path="instagram-upload" element={<InstagramReelUploadPage />} />
+                  <Route path="calendar" element={<StrategyCenterPage defaultTab="calendar" />} />
+                  <Route path="analytics" element={<StrategyCenterPage defaultTab="profile" />} />
+                  <Route path="settings" element={<AccountSettingsPage />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+              </DashboardLayout>
+            )}
           </RequireAuth>
         }
       />
