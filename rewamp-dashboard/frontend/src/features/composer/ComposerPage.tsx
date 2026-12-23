@@ -119,7 +119,22 @@ export function ComposerPage() {
           videoName: (rawBody.videoName as string) || prev.videoName,
           videoSize: (rawBody.videoSize as number) || prev.videoSize,
           thumbnailUrl:
-            (rawBody.thumbnail as string) || (rawBody.thumbnailUrl as string) || prev.thumbnailUrl,
+            (rawBody.thumbnailUrl as string) || (rawBody.thumbnail as string) || prev.thumbnailUrl,
+          thumbnailPrompt: (rawBody.thumbnailPrompt as string) || prev.thumbnailPrompt,
+          scriptVersion:
+            typeof rawBody.scriptVersion === 'number' ? rawBody.scriptVersion : prev.scriptVersion,
+          thumbnailGeneratedForVersion:
+            typeof rawBody.thumbnailGeneratedForVersion === 'number'
+              ? rawBody.thumbnailGeneratedForVersion
+              : prev.thumbnailGeneratedForVersion,
+          detailsGeneratedForVersion:
+            typeof rawBody.detailsGeneratedForVersion === 'number'
+              ? rawBody.detailsGeneratedForVersion
+              : prev.detailsGeneratedForVersion,
+          treatedAsScript:
+            typeof rawBody.treatedAsScript === 'boolean'
+              ? rawBody.treatedAsScript
+              : prev.treatedAsScript,
           caption: (rawBody.caption as string) || prev.caption,
           hashtags: Array.isArray(rawBody.hashtags) ? (rawBody.hashtags as string[]) : prev.hashtags,
           platformOverrides:
@@ -158,13 +173,17 @@ export function ComposerPage() {
     const seq = ++saveSeqRef.current;
     setSaveState('saving');
     try {
-      const payloadToSave = { ...current, videoUrl: persistentVideoUrl };
+      const payloadToSave = {
+        ...current,
+        videoUrl: persistentVideoUrl,
+        thumbnail: current.thumbnailUrl || undefined,
+      };
       const res = await apiFetch<{ id?: string; draft?: { id: string } }>('/automation/drafts', {
         method: 'POST',
         body: JSON.stringify({
+          ...payloadToSave,
           id: current.id,
           title: current.title || 'Untitled post',
-          body: JSON.stringify(payloadToSave),
         }),
       });
       if (seq !== saveSeqRef.current) return;
@@ -520,13 +539,16 @@ export function ComposerPage() {
             <Button
               variant="primary"
               size="sm"
-              disabled={SECTIONS.findIndex((s) => s.id === activeSection) === SECTIONS.length - 1}
               onClick={() => {
                 const idx = SECTIONS.findIndex((s) => s.id === activeSection);
-                if (idx < SECTIONS.length - 1) switchSection(SECTIONS[idx + 1].id);
+                if (idx < SECTIONS.length - 1) {
+                  switchSection(SECTIONS[idx + 1].id);
+                } else {
+                  setPublishOpen(true);
+                }
               }}
             >
-              Next
+              {activeSection === 'details' ? 'Next: Publish' : 'Next'}
             </Button>
           </div>
         </section>

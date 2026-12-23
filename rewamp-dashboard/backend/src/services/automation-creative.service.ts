@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import ffmpeg from 'ffmpeg-static';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
+import { queryTrendingItems } from './trendingRead.service.js';
 import { geminiJson } from '../utils/gemini.js';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
 import {
@@ -438,9 +439,25 @@ export async function generateAutomationMetadata(
   brief: Record<string, unknown>,
   loadContext = loadCreatorContext
 ) {
-  const ctx = await loadContext(scope);
+  const topicText = String(brief.topic || brief.title || '').trim();
+  const [ctx, trendingMatch] = await Promise.all([
+    loadContext(scope),
+    topicText
+      ? queryTrendingItems({ keyword: topicText, sort: 'score', limit: 6 }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const trendingHashtags = Array.from(
+    new Set(
+      (trendingMatch?.items || [])
+        .flatMap((item) => item.hashtags || [])
+        .map((h) => h.replace(/^#/, '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 12);
+
   const contextStr = JSON.stringify({
     ...brief,
+    trendingHashtagsFromDb: trendingHashtags,
     creatorProfile: {
       brand: ctx.brand,
       preferences: ctx.preferences,
@@ -469,12 +486,12 @@ Return JSON with:
 - "youtubeTitle": Best YouTube video title (under 100 chars)
 - "youtubeDescription": Complete SEO-friendly YouTube description with summary, timestamps/chapters, and CTA
 - "youtubeTags": Comma-separated YouTube tags
-- "instagramCaption": Engaging Instagram Reel caption with hook, key value, and CTA
-- "instagramHashtags": Space-separated Instagram hashtags starting with #
+- "instagramCaption": Engaging Instagram Reel caption with hook, key value from personalization/topic, and CTA
+- "instagramHashtags": 6-10 space-separated trending and topic-relevant Instagram hashtags starting with # (prioritize relevant tags from trendingHashtagsFromDb when provided)
 - "instagramFirstComment": Conversation-starting pinned/first comment
 - "facebookTitle": Punchy Facebook video/post headline
 - "facebookDescription": Engaging Facebook Page video/post copy encouraging shares and comments
-- "facebookHashtags": Space-separated Facebook hashtags starting with #
+- "facebookHashtags": 4-6 space-separated trending and topic-relevant Facebook hashtags starting with #
 Context JSON: ` + contextStr
     )
   );

@@ -32,6 +32,15 @@ export function PostDetailsSection({
     setError(null);
     try {
       const res = await apiFetch<{
+        titles?: string[];
+        youtubeTitle?: string;
+        youtubeDescription?: string;
+        youtubeTags?: string;
+        instagramCaption?: string;
+        instagramHashtags?: string;
+        facebookTitle?: string;
+        facebookDescription?: string;
+        facebookHashtags?: string;
         title?: string;
         caption?: string;
         description?: string;
@@ -52,29 +61,62 @@ export function PostDetailsSection({
           },
         }),
       });
-      const nextTitle = res.title || res.youtube?.title || draft.title;
+      const nextTitle =
+        res.youtubeTitle ||
+        res.facebookTitle ||
+        res.titles?.[0] ||
+        res.title ||
+        res.youtube?.title ||
+        draft.title;
+
       const nextCaption =
+        res.instagramCaption ||
+        res.facebookDescription ||
+        res.youtubeDescription ||
         res.caption ||
         res.description ||
         res.instagram?.caption ||
         res.facebook?.caption ||
         res.youtube?.description ||
         draft.caption;
-      const rawTags =
-        (Array.isArray(res.hashtags) && res.hashtags.length ? res.hashtags : null) ||
-        (Array.isArray(res.instagram?.hashtags) && res.instagram!.hashtags!.length
-          ? res.instagram!.hashtags
-          : null) ||
-        (Array.isArray(res.facebook?.hashtags) && res.facebook!.hashtags!.length
-          ? res.facebook!.hashtags
-          : null) ||
-        (Array.isArray(res.youtube?.tags) && res.youtube!.tags!.length ? res.youtube!.tags : null) ||
-        draft.hashtags;
+
+      const splitTagString = (raw?: string) =>
+        (raw || '')
+          .split(/[\s,]+/)
+          .map((t) => t.replace(/^#/, '').trim())
+          .filter(Boolean);
+
+      const mergedTags = Array.from(
+        new Set([
+          ...splitTagString(res.instagramHashtags),
+          ...splitTagString(res.facebookHashtags),
+          ...(Array.isArray(res.hashtags) ? res.hashtags : []),
+          ...(Array.isArray(res.instagram?.hashtags) ? res.instagram!.hashtags! : []),
+          ...(Array.isArray(res.facebook?.hashtags) ? res.facebook!.hashtags! : []),
+          ...splitTagString(res.youtubeTags),
+        ].map((t) => String(t).replace(/^#/, '').trim()).filter(Boolean))
+      ).slice(0, 12);
 
       onChange({
         title: nextTitle,
         caption: nextCaption,
-        hashtags: rawTags.map((t) => String(t).replace(/^#/, '')),
+        hashtags: mergedTags.length ? mergedTags : draft.hashtags,
+        platformOverrides: {
+          ...draft.platformOverrides,
+          youtube: {
+            ...draft.platformOverrides.youtube,
+            title: res.youtubeTitle || nextTitle,
+            description: res.youtubeDescription || nextCaption,
+          },
+          instagram: {
+            ...draft.platformOverrides.instagram,
+            caption: res.instagramCaption || nextCaption,
+          },
+          facebook: {
+            ...draft.platformOverrides.facebook,
+            caption: res.facebookDescription || nextCaption,
+          },
+        },
         detailsGeneratedForVersion: draft.scriptVersion,
       });
     } catch (err) {

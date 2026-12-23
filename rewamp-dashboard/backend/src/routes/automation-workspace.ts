@@ -97,8 +97,12 @@ const draftSchema = z.object({
   hashtags: z.array(z.string()).default([]),
   facebookHashtags: z.array(z.string()).default([]),
   video: z.string().optional(),
-  videoUrl: z.string().url().optional(),
+  videoUrl: z.string().optional(),
+  videoName: z.string().optional(),
+  videoSize: z.number().optional(),
   thumbnail: z.string().optional(),
+  thumbnailUrl: z.string().optional(),
+  thumbnailPrompt: z.string().optional(),
   thumbnails: z.object({
     youtube: z.string().optional(),
     instagram: z.string().optional(),
@@ -106,7 +110,7 @@ const draftSchema = z.object({
   }).optional(),
   selectedRefs: z.array(z.unknown()).default([]),
   targets: z.record(z.string(), z.unknown()).default({}),
-});
+}).passthrough();
 
 function dataUriToBuffer(dataUri: string) {
   const match = dataUri.match(/^data:(video\/[\w.+-]+);base64,(.+)$/);
@@ -533,7 +537,16 @@ router.post('/drafts/video', videoUpload.single('videoFile'), async (req: AuthRe
 });
 
 router.post('/drafts', async (req: AuthRequest, res: Response) => {
-  const parsed = draftSchema.safeParse(req.body);
+  let rawPayload = req.body as Record<string, unknown>;
+  if (typeof rawPayload?.body === 'string') {
+    try {
+      const inner = JSON.parse(rawPayload.body) as Record<string, unknown>;
+      rawPayload = { ...inner, id: rawPayload.id ?? inner.id, title: rawPayload.title ?? inner.title };
+    } catch {
+      // keep rawPayload as-is if body is not JSON
+    }
+  }
+  const parsed = draftSchema.safeParse(rawPayload);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid draft.' }); return; }
   const input = parsed.data;
   const id = input.id || crypto.randomUUID();
