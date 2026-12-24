@@ -30,6 +30,8 @@ export interface ComposerDraftState {
     painPoint?: string;
     proofOrExample?: string;
     cta?: string;
+    requiredKeywords?: string;
+    restrictedKeywords?: string;
   };
   videoUrl: string;
   videoName: string;

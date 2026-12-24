@@ -122,8 +122,6 @@ export function ScriptSection({
       ? draft.customScriptFormat || 'Auto — AI Recommended'
       : draft.scriptFormat || 'Auto — AI Recommended';
 
-  const viewMode = draft.scriptView || 'clean';
-
   const spokenStats = useMemo(() => {
     const clean = stripStageDirections(draft.script || '');
     const words = clean ? clean.split(/\s+/).length : 0;
@@ -179,9 +177,6 @@ export function ScriptSection({
       setGenerating(false);
     }
   };
-
-  const displayedScript =
-    viewMode === 'clean' ? stripStageDirections(draft.script) : draft.script;
 
   return (
     <div className="space-y-4">
@@ -437,35 +432,11 @@ export function ScriptSection({
           <label htmlFor="composer-script" className="text-[13px] font-medium text-[var(--qs-text)]">
             Script {spokenStats.words > 0 ? `(${spokenStats.words} spoken words · ~${formatDuration(spokenStats.estSec)})` : `(Target: ~${targetWordCount} words)`}
           </label>
-          <div className="inline-flex rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] overflow-hidden text-xs">
-            <button
-              type="button"
-              onClick={() => onChange({ scriptView: 'clean' })}
-              className={`px-2.5 py-1 font-medium ${
-                viewMode === 'clean'
-                  ? 'bg-[var(--qs-accent)] text-[var(--qs-accent-fg)]'
-                  : 'bg-[var(--qs-surface)] text-[var(--qs-text-secondary)]'
-              }`}
-            >
-              Clean Script
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange({ scriptView: 'production' })}
-              className={`px-2.5 py-1 font-medium ${
-                viewMode === 'production'
-                  ? 'bg-[var(--qs-accent)] text-[var(--qs-accent-fg)]'
-                  : 'bg-[var(--qs-surface)] text-[var(--qs-text-secondary)]'
-              }`}
-            >
-              Production Script
-            </button>
-          </div>
         </div>
         <textarea
           id="composer-script"
           rows={10}
-          value={displayedScript}
+          value={draft.script}
           onChange={(e) =>
             onChange({
               script: e.target.value,

@@ -367,6 +367,58 @@ export async function generateAutomationScripts(
         .join('')
     : ' IMPORTANT: Do NOT invent any personal stories, client testimonials, or unverified statistics.';
 
+  const explicitTopic = String(input.brief.topic || '').trim();
+  const explicitNiche = String(input.brief.niche || '').trim();
+  const topicDriftGuard = explicitTopic
+    ? ` STRICT TOPIC & NICHE: The script MUST be 100% about "${explicitTopic}"${explicitNiche ? ` in the "${explicitNiche}" niche` : ''}. Never drift into unrelated topics (such as finance, investing, or wealth) from older profiles.`
+    : '';
+
+  const q5Personalize = (input.brief.personalization || {}) as {
+    keyTakeaway?: string;
+    personalAngle?: string;
+    painPoint?: string;
+    proofOrExample?: string;
+    cta?: string;
+    requiredKeywords?: string;
+    restrictedKeywords?: string;
+  };
+  const personalStory = typeof q5Personalize.personalAngle === 'string' ? q5Personalize.personalAngle.trim() : '';
+  const keyTakeaway = typeof q5Personalize.keyTakeaway === 'string' ? q5Personalize.keyTakeaway.trim() : '';
+  const painPoint = typeof q5Personalize.painPoint === 'string' ? q5Personalize.painPoint.trim() : '';
+  const proofOrExample = typeof q5Personalize.proofOrExample === 'string' ? q5Personalize.proofOrExample.trim() : '';
+  const storyInstruction = personalStory
+    ? ` PRIMARY STORY SOURCE (MUST PRESERVE): Build the script's narrative around this exact user-provided story: "${personalStory}". Preserve its characters, goals, conflict, turning point, and narrative perspective — do NOT replace it with an unrelated story or invent fake first-person experiences.`
+    : '';
+  const extraPersonalize = [
+    keyTakeaway ? ` Key takeaway: ${keyTakeaway}.` : '',
+    painPoint ? ` Pain point: ${painPoint}.` : '',
+    proofOrExample ? ` Proof/example: ${proofOrExample}.` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  const explicitCta = typeof q5Personalize.cta === 'string' ? q5Personalize.cta.trim() : '';
+  const reqKw = typeof q5Personalize.requiredKeywords === 'string' ? q5Personalize.requiredKeywords.trim() : '';
+  const restKw = typeof q5Personalize.restrictedKeywords === 'string' ? q5Personalize.restrictedKeywords.trim() : '';
+  const vocabInstruction = [
+    reqKw ? ` REQUIRED SPOKEN KEYWORDS/PHRASES (must appear naturally in the spoken dialogue, not just visual cues): ${reqKw}.` : '',
+    restKw ? ` RESTRICTED WORDS (must NOT appear anywhere in the script): ${restKw}.` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  const strictCtaInstruction = explicitCta
+    ? ` STRICT CTA: End the script with a Call to Action strictly based on the creator's Question 5 answer: "${explicitCta}". Preserve its exact intended action and any specified keyword; do NOT invent unrelated comment keywords or override it with generic defaults.`
+    : '';
+  const explicitLanguage = String(input.brief.language || '').trim();
+  const explicitTone = String(input.brief.tone || '').trim();
+  const languageInstruction = explicitLanguage
+    ? explicitLanguage.toLowerCase() === 'english'
+      ? ' STRICT LANGUAGE: Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Hinglish, or Romanized Hindi words or sentences anywhere in the script.'
+      : ` STRICT LANGUAGE: Write 100% in ${explicitLanguage}${input.brief.languageScriptStyle ? ` (${String(input.brief.languageScriptStyle)})` : ''}.`
+    : '';
+  const toneInstruction = explicitTone
+    ? ` STRICT TONE: Deliver the entire script in a "${explicitTone}" tone.`
+    : '';
+
   const targetWordCount = Number(input.brief.targetWordCount || 0);
   const durationSeconds = Number(input.brief.durationSeconds || 0);
   const durationInstruction =
@@ -375,15 +427,27 @@ export async function generateAutomationScripts(
       : '';
 
   if (target === 'unified') {
-    const unified = z
+    const promptText =
+      `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (never override the current topic/niche with unrelated profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
+      ' Context JSON: ' +
+      mergedContext;
+
+    let unified = z
       .object({ script: z.string().min(1) })
-      .parse(
-        await geminiJson(
-          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (only fold in Niche Brief pillars if aligned with the selected references/brief — never override selected famous videos with unrelated test/profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
-            ' Context JSON: ' +
-            mergedContext
-        )
-      );
+      .parse(await geminiJson(promptText));
+
+    if (
+      explicitLanguage.toLowerCase() === 'english' &&
+      /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(unified.script)
+    ) {
+      unified = z
+        .object({ script: z.string().min(1) })
+        .parse(
+          await geminiJson(
+            `REWRITE STRICTLY IN 100% ENGLISH. Remove all Hindi/Hinglish words while keeping the exact same topic, tone, CTA, and duration. Return JSON { "script": string }. Draft:\n${unified.script}`
+          )
+        );
+    }
 
     return {
       targetPlatform: 'unified',

@@ -62,6 +62,22 @@ export function PersonalizeSection({
         placeholder="Your closing call-to-action"
         hint='Example: "Comment SIP and I will send you my free beginner checklist."'
       />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <Input
+          label="Required keywords or exact phrases (optional)"
+          value={p.requiredKeywords || ''}
+          onChange={(e) => updateP('requiredKeywords', e.target.value)}
+          placeholder="e.g. compounding, SIP, start early"
+          hint="Must appear naturally in the spoken script."
+        />
+        <Input
+          label="Words or phrases to avoid (optional)"
+          value={p.restrictedKeywords || ''}
+          onChange={(e) => updateP('restrictedKeywords', e.target.value)}
+          placeholder="e.g. guaranteed returns, get rich quick"
+          hint="Excluded from the generated script."
+        />
+      </div>
     </div>
   );
 }

@@ -18,7 +18,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
-import { Menu, Sheet } from '../components/ui';
+import { Sheet } from '../components/ui';
 
 const PRIMARY_NAV = [
   { to: '/dashboard', label: 'Home', icon: Home, end: true },
@@ -182,33 +182,28 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           </button>
 
           <div
-            className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2 px-2'} pt-1`}
+            className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5 px-3'} py-1.5`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
-                {userInitials}
-              </span>
-              {!collapsed && (
-                <span className="text-xs font-medium text-[var(--qs-text)] truncate">
-                  {userName || 'Account'}
-                </span>
-              )}
-            </div>
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
+              {userInitials}
+            </span>
             {!collapsed && (
-              <Menu
-                label="Account menu"
-                items={[
-                  {
-                    id: 'logout',
-                    label: 'Log out',
-                    icon: <LogOut className="h-3.5 w-3.5" />,
-                    destructive: true,
-                    onClick: () => logout(),
-                  },
-                ]}
-              />
+              <span className="text-xs font-medium text-[var(--qs-text)] truncate">
+                {userName || 'Account'}
+              </span>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => logout()}
+            aria-label="Sign out"
+            title="Sign out"
+            className={`flex h-10 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm text-[var(--qs-text-secondary)] hover:bg-[var(--qs-danger-bg)] hover:text-[var(--qs-danger)] transition-colors`}
+          >
+            <LogOut className="h-[18px] w-[18px] shrink-0" />
+            {!collapsed && <span>Sign out</span>}
+          </button>
         </div>
       </aside>
 
@@ -309,6 +304,17 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
               Admin
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setMoreOpen(false);
+              logout();
+            }}
+            className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm font-medium text-[var(--qs-danger)] hover:bg-[var(--qs-danger-bg)]"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </button>
         </div>
       </Sheet>
     </div>
