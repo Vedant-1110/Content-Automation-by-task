@@ -2,6 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
 import { fetchInstagramHashtagReelsViaApify } from '../trending/connectors/instagram.connector.js';
+import { fetchMetaInstagramHashtagTrends } from '../services/meta-instagram-trends.service.js';
 import { redactProviderSecrets } from '../trending/types.js';
 import {
   cancelScheduledInstagramReel,
@@ -87,9 +88,54 @@ function scoreReel(likes = 0, comments = 0, views = 0) {
 
 router.get('/trending-reels', requireAuth, instagramLimiter, async (req, res) => {
   try {
-    const rawNiche = String(req.query.niche || 'finance').toLowerCase().replace(/[^a-z0-9_]/g, '');
-    const hashtag = NICHE_HASHTAGS[rawNiche] || rawNiche || 'finance';
+    const rawNiche = String(req.query.niche || '').trim();
+    const explicitQ = String(req.query.hashtag || req.query.q || '').trim();
+    const hashtag = explicitQ || NICHE_HASHTAGS[rawNiche.toLowerCase()] || rawNiche || 'trending';
     const mode = req.query.mode === 'recent' ? 'recent_media' : 'top_media';
+    const providerMode = (process.env.IG_TREND_PROVIDER_MODE || 'meta_only').toLowerCase();
+    const workspaceId = (req as { user?: { workspaceId?: string } }).user?.workspaceId;
+
+    if (providerMode !== 'apify_only' && workspaceId) {
+      try {
+        const metaResult = await fetchMetaInstagramHashtagTrends({
+          workspaceId,
+          explicitQuery: explicitQ || undefined,
+          niche: rawNiche || undefined,
+          limit: 20,
+        });
+        if (metaResult.items.length > 0 || providerMode === 'meta_only') {
+          res.json({
+            ok: true,
+            hashtag: metaResult.hashtagsSearched[0] || hashtag,
+            hashtagsSearched: metaResult.hashtagsSearched,
+            mode,
+            isLive: true,
+            cached: metaResult.cached,
+            provider: 'META_GRAPH_API',
+            reels: metaResult.items.map((item) => ({
+              id: item.id,
+              media_type: item.mediaType,
+              permalink: item.permalink,
+              caption: item.caption,
+              like_count: item.likeCount,
+              comments_count: item.commentCount,
+              view_count: item.viewCount,
+              timestamp: item.publishedAt,
+              fetched_at: item.fetchedAt,
+              provider: 'META_GRAPH_API',
+            })),
+          });
+          return;
+        }
+      } catch (metaErr) {
+        console.warn('[IG Trends] Meta Graph API fallback:', (metaErr as Error).message);
+        if (providerMode === 'meta_only') {
+          res.status(502).json({ error: (metaErr as Error).message || 'Meta Instagram trend discovery failed.' });
+          return;
+        }
+      }
+    }
+
     const token = process.env.APIFY_API_TOKEN?.trim();
     if (!token) {
       res.json({ ok: true, hashtag, mode, isLive: false, provider: 'unconfigured', reels: [] });

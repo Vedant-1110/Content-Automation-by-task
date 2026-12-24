@@ -27,7 +27,7 @@ export function TrendingReelsPanel() {
   const [custom, setCustom] = useState('');
   const [mode, setMode] = useState<'top' | 'recent'>('top');
   const [reels, setReels] = useState<Reel[]>([]);
-  const [isLive, setIsLive] = useState(false);
+  const [provider, setProvider] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -45,7 +45,7 @@ export function TrendingReelsPanel() {
       if (!response.ok || !data.ok) {
         throw new Error(data.error || 'Failed to load trending reels');
       }
-      setIsLive(Boolean(data.isLive));
+      setProvider(data.provider || (data.isLive ? 'META_GRAPH_API' : 'unconfigured'));
       setReels(data.reels || []);
       setHasLoaded(true);
     } catch (err) {
@@ -72,9 +72,11 @@ export function TrendingReelsPanel() {
             ? 'SCOUTING REELS...'
             : !hasLoaded
               ? 'READY TO SEARCH'
-              : isLive
-                ? 'LIVE: Apify'
-                : 'APIFY NOT CONFIGURED'}
+              : provider === 'META_GRAPH_API'
+                ? 'LIVE: Meta Graph API'
+                : provider === 'APIFY'
+                  ? 'LIVE: Apify'
+                  : 'META GRAPH API'}
         </span>
       </div>
 

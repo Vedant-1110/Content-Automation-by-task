@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { prisma } from '../utils/prisma.js';
+import { decryptSecret } from '../utils/crypto.js';
 import {
   generateFacebookPostCopy,
   generateFacebookReplySuggestion,
@@ -88,6 +89,18 @@ router.get('/trending-videos', async (req: AuthRequest, res: Response): Promise<
     const format = req.query.format === 'all' ? 'all' : 'videos';
     const country = String(req.query.country || 'IN').toUpperCase();
     const cacheOnly = req.query.cacheOnly === '1';
+    const providerMode = (process.env.FB_TREND_PROVIDER_MODE || 'meta_only').toLowerCase();
+
+    if (providerMode === 'meta_only') {
+      res.status(403).json({
+        ok: false,
+        provider: 'META_GRAPH_API',
+        error:
+          'Public Facebook content discovery requires Meta Page Public Content Access approval. Your own Page videos are not shown as public trends.',
+      });
+      return;
+    }
+
     const result = await fetchFacebookTrendsViaApify({ query: niche, mode, format, country, cacheOnly });
     res.json(result);
   } catch (err) {
