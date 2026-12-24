@@ -72,8 +72,8 @@ export function OnboardingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900">
-      <div className="border-b border-zinc-200 bg-white">
+    <div className="qs-auth min-h-screen bg-[var(--qs-bg)] text-[var(--qs-text)]">
+      <div className="border-b-2 border-[var(--qs-divider)] bg-[var(--qs-surface)]">
         <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>

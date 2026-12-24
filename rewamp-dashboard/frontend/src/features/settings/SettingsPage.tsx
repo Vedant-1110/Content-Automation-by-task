@@ -1,6 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
 import { useDashboard } from '../../providers/dashboard';
-import { setUiMode } from '../../lib/uiFlag';
 import { Button, PageHeader, Tabs } from '../../components/ui';
 import { AccountSettingsPage } from './AccountSettingsPage';
 import { NicheBriefPage } from '../niche-brief/NicheBriefPage';
@@ -40,17 +39,6 @@ export function SettingsPage() {
             </div>
             <Button variant="secondary" size="sm" onClick={toggleTheme}>
               Switch to {theme === 'dark' ? 'Light' : 'Dark'}
-            </Button>
-          </div>
-          <div className="flex items-center justify-between border-t border-[var(--qs-divider)] pt-4">
-            <div>
-              <p className="text-sm font-medium text-[var(--qs-text)]">Interface mode</p>
-              <p className="text-xs text-[var(--qs-text-secondary)]">
-                Switch back to the Classic UI at any time.
-              </p>
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => setUiMode('classic')}>
-              Use Classic UI
             </Button>
           </div>
         </div>

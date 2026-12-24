@@ -81,8 +81,8 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-8">
+    <div className="qs-auth min-h-screen flex items-center justify-center bg-[var(--qs-bg)] text-[var(--qs-text)] px-4">
+      <div className="w-full max-w-md bg-[var(--qs-surface)] border-2 border-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] p-8">
         <div className="flex items-center gap-2.5 mb-6">
           <div className="h-9 w-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white">
             <Sparkles className="h-5 w-5" />

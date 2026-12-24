@@ -18,8 +18,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useDashboard } from '../providers/dashboard';
-import { setUiMode } from '../lib/uiFlag';
-import { Sheet } from '../components/ui/Sheet';
+import { Menu, Sheet } from '../components/ui';
 
 const PRIMARY_NAV = [
   { to: '/dashboard', label: 'Home', icon: Home, end: true },
@@ -32,7 +31,24 @@ const PRIMARY_NAV = [
 
 export function QuietStudioLayout({ children }: { children: ReactNode }) {
   const { session, theme, toggleTheme, logout } = useDashboard();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rewamp_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      const next = !c;
+      try {
+        localStorage.setItem('rewamp_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [moreOpen, setMoreOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -41,14 +57,20 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
   const userName = session.status === 'authenticated' ? session.user.name || session.user.email : '';
 
   const sidebarWidth = collapsed ? 'w-16' : 'w-[232px]';
+  const userInitials = (userName || 'U')
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <div className="min-h-dvh bg-[var(--qs-bg)] text-[var(--qs-text)] flex flex-col sm:flex-row">
       {/* Desktop / Tablet Sidebar */}
       <aside
-        className={`hidden sm:flex flex-col shrink-0 border-r-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
+        className={`hidden sm:flex flex-col shrink-0 border-r border-black/10 dark:border-white/10 bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
       >
-        <div className="flex h-16 items-center justify-between px-3 border-b-2 border-[var(--qs-divider)]">
+        <div className="flex h-16 items-center justify-between px-3">
           <Link to="/dashboard" className="flex items-center gap-2.5 min-w-0">
             <span className="brand-mark shrink-0" aria-hidden="true">
               <i />
@@ -63,7 +85,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           </Link>
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={toggleCollapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
@@ -72,10 +94,10 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <div className="p-3">
+        <div className="px-3 pb-3">
           <Link
             to="/dashboard/create"
-            className={`flex h-10 items-center justify-center gap-2 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-accent)] text-[var(--qs-accent-fg)] hover:bg-[var(--qs-accent-hover)] font-semibold text-sm transition-colors ${
+            className={`flex h-10 items-center justify-center gap-2 rounded-lg bg-[var(--qs-accent)] text-[var(--qs-accent-fg)] hover:bg-[var(--qs-accent-hover)] font-semibold text-sm transition-colors ${
               collapsed ? 'px-0' : 'px-3'
             }`}
             title="Create"
@@ -95,33 +117,33 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
                 end={item.end}
                 title={item.label}
                 className={({ isActive }) =>
-                  `flex h-10 items-center gap-3 rounded-[var(--qs-radius-control)] px-3 text-sm transition-colors border-2 ${
+                  `flex h-10 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
                     isActive
-                      ? 'bg-[var(--qs-accent-soft)] border-[var(--qs-divider)] text-[var(--qs-text)] font-semibold'
-                      : 'border-transparent text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] font-medium'
+                      ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
+                      : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
                   }`
                 }
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-[18px] w-[18px] shrink-0" />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </NavLink>
             );
           })}
         </nav>
 
-        <div className="border-t-2 border-[var(--qs-divider)] p-2 space-y-1">
+        <div className="border-t border-black/10 dark:border-white/10 p-2 space-y-1">
           <NavLink
             to="/dashboard/settings"
             title="Settings"
             className={({ isActive }) =>
-              `flex h-10 items-center gap-3 rounded-[var(--qs-radius-control)] px-3 text-sm transition-colors ${
+              `flex h-10 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
                 isActive
-                  ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
-                  : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] font-medium'
+                  ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
+                  : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
               }`
             }
           >
-            <Settings className="h-4 w-4 shrink-0" />
+            <Settings className="h-[18px] w-[18px] shrink-0" />
             {!collapsed && <span>Settings</span>}
           </NavLink>
 
@@ -130,46 +152,62 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
               to="/admin"
               title="Admin"
               className={({ isActive }) =>
-                `flex h-10 items-center gap-3 rounded-[var(--qs-radius-control)] px-3 text-sm transition-colors ${
+                `flex h-10 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
                   isActive
-                    ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
-                    : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] font-medium'
+                    ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
+                    : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
                 }`
               }
             >
-              <Shield className="h-4 w-4 shrink-0" />
+              <Shield className="h-[18px] w-[18px] shrink-0" />
               {!collapsed && <span>Admin</span>}
             </NavLink>
           )}
 
-          <div className="flex items-center justify-between gap-1 px-2 pt-1">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            {!collapsed && (
-              <button
-                type="button"
-                onClick={() => setUiMode('classic')}
-                className="text-xs text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)] px-2 py-1 rounded-[var(--qs-radius-control)] hover:bg-[var(--qs-raised)]"
-              >
-                Classic UI
-              </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={`Appearance: ${theme === 'dark' ? 'Dark' : 'Light'}`}
+            className={`flex h-10 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] transition-colors`}
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-[18px] w-[18px] shrink-0" />
+            ) : (
+              <Moon className="h-[18px] w-[18px] shrink-0" />
             )}
-            <button
-              type="button"
-              onClick={() => logout()}
-              aria-label="Sign out"
-              title={`Sign out${userName ? ` (${userName})` : ''}`}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            {!collapsed && (
+              <span className="truncate">Appearance: {theme === 'dark' ? 'Dark' : 'Light'}</span>
+            )}
+          </button>
+
+          <div
+            className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2 px-2'} pt-1`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
+                {userInitials}
+              </span>
+              {!collapsed && (
+                <span className="text-xs font-medium text-[var(--qs-text)] truncate">
+                  {userName || 'Account'}
+                </span>
+              )}
+            </div>
+            {!collapsed && (
+              <Menu
+                label="Account menu"
+                items={[
+                  {
+                    id: 'logout',
+                    label: 'Log out',
+                    icon: <LogOut className="h-3.5 w-3.5" />,
+                    destructive: true,
+                    onClick: () => logout(),
+                  },
+                ]}
+              />
+            )}
           </div>
         </div>
       </aside>
@@ -271,16 +309,6 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
               Admin
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setMoreOpen(false);
-              setUiMode('classic');
-            }}
-            className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
-          >
-            Switch to Classic UI
-          </button>
         </div>
       </Sheet>
     </div>
