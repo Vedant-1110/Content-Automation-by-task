@@ -26,11 +26,30 @@ export const youtubeConnector: TrendConnector = {
     const query = target.query?.trim() || undefined;
     const categoryId = target.category?.trim() || undefined;
 
-    const rawItems = await searchYouTubeTrends({
-      query,
-      regionCode: region,
-      videoCategoryId: categoryId,
-      maxResults: 25,
+    const [chartItems, freshItems] = await Promise.all([
+      searchYouTubeTrends({
+        query,
+        regionCode: region,
+        videoCategoryId: categoryId,
+        maxResults: query ? 25 : 50,
+      }),
+      !query
+        ? searchYouTubeTrends({
+            query: 'trending',
+            regionCode: region,
+            videoCategoryId: categoryId,
+            publishedAfter: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            maxResults: 25,
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const seenIds = new Set<string>();
+    const rawItems = [...chartItems, ...freshItems].filter((v) => {
+      const id = String(v.id || '');
+      if (!id || seenIds.has(id)) return false;
+      seenIds.add(id);
+      return true;
     });
 
     const items = rawItems

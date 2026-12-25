@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Calendar as CalendarIcon, List, Plus, Trash2, Copy, RotateCw } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { ApiError, apiFetch } from '../../lib/api';
 import { PlatformBadges, type PlatformPublishResult } from './PlatformBadges';
 import {
   Button,
@@ -47,6 +47,8 @@ export function ContentPage() {
   );
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<ContentItem[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -55,25 +57,66 @@ export function ContentPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const loadItems = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{ history?: ContentItem[]; items?: ContentItem[]; drafts?: ContentItem[] }>(
-        '/automation/history'
-      );
-      const list = res.history || res.items || res.drafts || [];
-      setItems(list);
-    } catch (err) {
-      setError((err as Error).message || 'Could not load content.');
-    } finally {
-      setLoading(false);
+  const formatErrorMessage = (err: unknown): string => {
+    if (err instanceof ApiError) {
+      if (err.status === 401 || err.status === 403) {
+        return 'Your session expired. Please sign in again.';
+      }
+      if (err.status === 408) {
+        return 'Request timed out. Please try again.';
+      }
     }
+    return (err as Error)?.message || 'Could not load content.';
   };
 
+  const loadItems = useCallback(async (opts?: { forceRefresh?: boolean; offset?: number }) => {
+    const offset = opts?.offset ?? 0;
+    const force = Boolean(opts?.forceRefresh);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (offset > 0) {
+      setLoadingMore(true);
+    } else if (items.length === 0) {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      const qs = new URLSearchParams({
+        limit: '25',
+        offset: String(offset),
+        ...(force ? { refresh: '1' } : {}),
+      });
+      const res = await apiFetch<{
+        history?: ContentItem[];
+        items?: ContentItem[];
+        drafts?: ContentItem[];
+        hasMore?: boolean;
+      }>(`/automation/history?${qs.toString()}`, {
+        signal: controller.signal,
+        ...(force ? { skipCache: true } : {}),
+      });
+      const list = res.history || res.items || res.drafts || [];
+      setItems((prev) => (offset > 0 ? [...prev, ...list] : list));
+      setHasMore(Boolean(res.hasMore));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(formatErrorMessage(err));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }, [items.length]);
+
   useEffect(() => {
-    loadItems();
+    void loadItems();
+    return () => abortRef.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const filtered = useMemo(() => {
@@ -234,15 +277,15 @@ export function ContentPage() {
             </div>
           )}
 
-          {error && <ErrorState message={error} onRetry={loadItems} />}
+          {error && <ErrorState message={error} onRetry={() => void loadItems({ forceRefresh: true })} />}
 
-          {loading ? (
+          {loading && items.length === 0 ? (
             <div className="space-y-2">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
             </div>
-          ) : filtered.length === 0 ? (
+          ) : !error && filtered.length === 0 ? (
             <EmptyState
               message="No posts match this filter yet."
               action={
@@ -251,8 +294,9 @@ export function ContentPage() {
                 </Button>
               }
             />
-          ) : (
-            <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)]">
+          ) : filtered.length > 0 ? (
+            <div className="space-y-3">
+              <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)]">
               {filtered.map((item) => {
                 const st = (item.status || 'DRAFT').toUpperCase();
                 return (
@@ -331,8 +375,21 @@ export function ContentPage() {
                   </div>
                 );
               })}
+              </div>
+              {hasMore && (
+                <div className="flex justify-center">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={loadingMore}
+                    onClick={() => void loadItems({ offset: items.length })}
+                  >
+                    Load more
+                  </Button>
+                </div>
+              )}
             </div>
-          )}
+          ) : null}
         </div>
       )}
 

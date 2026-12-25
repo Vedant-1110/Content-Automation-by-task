@@ -8,6 +8,7 @@ import {
   queryTrendingKeywords,
 } from '../services/trendingRead.service.js';
 import { DEFAULT_TRENDING_REGION, redactProviderSecrets } from '../trending/types.js';
+import { runAllTrendingIngestion } from '../trending/autoRefresh.js';
 
 const router = Router();
 
@@ -57,6 +58,16 @@ router.get('/keywords', async (req: AuthRequest, res: Response) => {
   });
 
   res.json({ ok: true, ...result });
+});
+
+router.post('/refresh', async (_req: AuthRequest, res: Response) => {
+  try {
+    const summary = await runAllTrendingIngestion('manual');
+    res.json({ ok: true, ...summary });
+  } catch (err) {
+    const safeMsg = redactProviderSecrets((err as Error).message || 'Failed to refresh trends');
+    res.status(502).json({ ok: false, error: safeMsg });
+  }
 });
 
 router.get('/health', async (_req: AuthRequest, res: Response) => {

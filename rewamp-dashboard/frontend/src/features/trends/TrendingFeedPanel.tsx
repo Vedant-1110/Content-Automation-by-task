@@ -60,10 +60,11 @@ export function TrendingFeedPanel() {
   const limit = 9;
 
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feed, setFeed] = useState<FeedResponse | null>(null);
 
-  const loadFeed = useCallback(async (targetPage = page) => {
+  const loadFeed = useCallback(async (targetPage = page, skipCache = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -77,7 +78,10 @@ export function TrendingFeedPanel() {
       if (category.trim()) params.set('category', category.trim());
       if (keyword.trim()) params.set('keyword', keyword.trim());
 
-      const res = await apiFetch<FeedResponse>(`/trends/feed?${params.toString()}`);
+      const res = await apiFetch<FeedResponse>(
+        `/trends/feed?${params.toString()}`,
+        skipCache ? { skipCache: true } : {}
+      );
       setFeed(res);
     } catch (err) {
       setError((err as Error).message);
@@ -86,14 +90,29 @@ export function TrendingFeedPanel() {
     }
   }, [category, keyword, limit, page, region, source, sort]);
 
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      await apiFetch('/trends/refresh', { method: 'POST', timeoutMs: 120000 });
+      setPage(1);
+      await loadFeed(1, true);
+    } catch (err) {
+      setError((err as Error).message || 'Could not refresh trending feed.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     void loadFeed(page);
-  }, [page, source, region, sort, loadFeed]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, source, region, sort]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(1);
-    void loadFeed(1);
+    void loadFeed(1, true);
   };
 
   return (
@@ -119,12 +138,12 @@ export function TrendingFeedPanel() {
           </span>
           <button
             type="button"
-            onClick={() => void loadFeed(page)}
-            disabled={loading}
+            onClick={() => void handleManualRefresh()}
+            disabled={loading || refreshing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -221,6 +240,13 @@ export function TrendingFeedPanel() {
           Filter Feed
         </button>
       </form>
+
+      {/* Empty state */}
+      {!loading && feed && feed.items.length === 0 && (
+        <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+          No trending items matched this filter. Try another category/keyword or click Refresh.
+        </div>
+      )}
 
       {/* Grid */}
       {feed && feed.items.length > 0 && (

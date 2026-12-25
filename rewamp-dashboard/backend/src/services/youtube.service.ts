@@ -497,8 +497,15 @@ export async function searchYouTubeTrends(opts: {
         maxResults,
       })
     );
-    const ranked = rankTrendVideos((res.data.items || []).map(mapYouTubeTrendItem));
-    return ranked.filter((v) => {
+    const rawItems = (res.data.items || []).map(mapYouTubeTrendItem);
+    const scoreById = new Map(rankTrendVideos(rawItems).map((r) => [r.id, r]));
+    const chartOrdered = rawItems.map((item) => scoreById.get(item.id) || {
+      ...item,
+      engagementRate: 0,
+      viewsPerDay: 0,
+      trendScore: 0,
+    });
+    return chartOrdered.filter((v) => {
       const [h, m, s] = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration || '')?.slice(1).map((n) => Number(n || 0)) || [];
       const seconds = h * 3600 + m * 60 + s;
       return opts.format === 'shorts' ? seconds <= 180 : opts.format === 'long' ? seconds > 180 : true;

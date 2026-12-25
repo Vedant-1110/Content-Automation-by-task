@@ -53,9 +53,17 @@ export function InboxPage() {
       matchedKeyword?: string;
       keyword?: string;
       platform?: string;
+      accountId?: string;
       accountName?: string;
       commenterName?: string;
       commentText?: string;
+      dmMessage?: string;
+      resourceName?: string;
+      resourceLink?: string;
+      dmStatus?: string;
+      dmError?: string;
+      publicReplyStatus?: string;
+      publicReplyError?: string;
       recipient?: string;
       status?: string;
       lastError?: string;
@@ -64,6 +72,7 @@ export function InboxPage() {
       createdAt?: string;
     }>
   >([]);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -86,16 +95,21 @@ export function InboxPage() {
     }
   };
 
+  const loadAutomationHistory = () => {
+    apiFetch<{
+      executions?: typeof automationHistory;
+      history?: typeof automationHistory;
+      logs?: typeof automationHistory;
+    }>('/inbox/automations/history')
+      .then((res) => setAutomationHistory(res.executions || res.history || res.logs || []))
+      .catch(() => setAutomationHistory([]));
+  };
+
   useEffect(() => {
-    if (activeTab === 'automations') {
-      apiFetch<{
-        executions?: typeof automationHistory;
-        history?: typeof automationHistory;
-        logs?: typeof automationHistory;
-      }>('/inbox/automations/history')
-        .then((res) => setAutomationHistory(res.executions || res.history || res.logs || []))
-        .catch(() => setAutomationHistory([]));
-    } else {
+    if (activeTab === 'automations' || activeTab === 'dms') {
+      loadAutomationHistory();
+    }
+    if (activeTab !== 'automations') {
       loadConversations();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,10 +177,25 @@ export function InboxPage() {
       />
 
       {activeTab === 'dms' ? (
-        <DirectMessagesPanel />
+        <DirectMessagesPanel
+          executions={automationHistory.map((item) => ({
+            id: item.id,
+            ruleName: item.ruleName || 'Automation',
+            platform: item.platform || 'INSTAGRAM',
+            accountId: item.accountId,
+            accountName: item.accountName || '',
+            commenterName: item.commenterName || 'User',
+            commentText: item.commentText || '',
+            dmMessage: item.dmMessage || '',
+            resourceLink: item.resourceLink || '',
+            status: item.dmStatus || item.status || 'SENT',
+            lastError: item.dmError || item.lastError,
+            at: item.at || item.createdAt || new Date().toISOString(),
+          }))}
+        />
       ) : activeTab === 'automations' ? (
         <div className="space-y-6">
-          <DmAutomationPage />
+          <DmAutomationPage onRuleChange={loadAutomationHistory} />
           <section className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-3">
             <h2 className="text-sm font-semibold text-[var(--qs-text)]">Automation History</h2>
             {automationHistory.length === 0 ? (
@@ -178,17 +207,31 @@ export function InboxPage() {
                 {automationHistory.map((item) => {
                   const who = item.commenterName || item.recipient || 'User';
                   const rule = item.ruleName || item.matchedKeyword || item.keyword || 'Automation';
-                  const detail = item.lastError || item.reason || item.commentText;
+                  const kw = item.matchedKeyword || item.keyword;
+                  const errText = [item.dmError, item.publicReplyError].filter(Boolean).join(' · ') || item.lastError || item.reason;
                   const time = item.at || item.createdAt;
+                  const dmSt = (item.dmStatus || item.status || 'SENT').toUpperCase();
+                  const replySt = (item.publicReplyStatus || 'SKIPPED').toUpperCase();
+                  const canRetry = dmSt === 'FAILED' || replySt === 'FAILED';
+                  const chipTone = (s: string) =>
+                    s === 'FAILED' ? 'danger' : s === 'PENDING' ? 'warning' : s === 'SKIPPED' ? 'neutral' : 'success';
+
                   return (
-                    <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-medium text-[var(--qs-text)] truncate">
-                          {rule} · {who}
-                          {item.platform ? ` (${item.platform})` : ''}
+                    <div key={item.id} className="py-3 flex flex-wrap items-start justify-between gap-3 text-xs">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="font-medium text-[var(--qs-text)]">
+                          {rule} · @{who}
+                          {item.platform ? ` (${item.platform}${item.accountName ? ` · ${item.accountName}` : ''})` : ''}
                         </p>
-                        {detail && (
-                          <p className="text-[var(--qs-text-secondary)] truncate">{detail}</p>
+                        {item.commentText && (
+                          <p className="text-[var(--qs-text-secondary)]">
+                            Comment: &ldquo;{item.commentText}&rdquo;
+                            {kw ? ` · Matched: ${kw}` : ''}
+                            {item.resourceName ? ` · Resource: ${item.resourceName}` : ''}
+                          </p>
+                        )}
+                        {errText && (
+                          <p className="text-rose-600 font-medium">{errText}</p>
                         )}
                         {time && (
                           <p className="text-[11px] text-[var(--qs-text-secondary)]">
@@ -196,16 +239,28 @@ export function InboxPage() {
                           </p>
                         )}
                       </div>
-                      <StatusChip
-                        label={item.status || 'Sent'}
-                        tone={
-                          (item.status || '').toLowerCase().includes('fail')
-                            ? 'danger'
-                            : (item.status || '').toLowerCase().includes('wait')
-                              ? 'warning'
-                              : 'success'
-                        }
-                      />
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <StatusChip label={`DM: ${dmSt}`} tone={chipTone(dmSt)} />
+                        <StatusChip label={`Reply: ${replySt}`} tone={chipTone(replySt)} />
+                        {canRetry && (
+                          <button
+                            type="button"
+                            disabled={retryingId === item.id}
+                            onClick={async () => {
+                              setRetryingId(item.id);
+                              try {
+                                await apiFetch(`/inbox/automations/history/${item.id}/retry`, { method: 'POST' });
+                                loadAutomationHistory();
+                              } finally {
+                                setRetryingId(null);
+                              }
+                            }}
+                            className="rounded-md border border-[var(--qs-divider)] px-2 py-1 text-[11px] font-medium text-[var(--qs-text)] hover:bg-[var(--qs-raised)] disabled:opacity-50"
+                          >
+                            {retryingId === item.id ? 'Retrying…' : 'Retry failed'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

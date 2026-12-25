@@ -2,17 +2,22 @@ import crypto from 'node:crypto';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret } from '../utils/crypto.js';
 
+export type ActionDeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
+
 export interface CommentAutomationRule {
   id: string;
   workspaceId: string;
   name: string;
   platform: 'INSTAGRAM' | 'FACEBOOK';
   socialAccountId: string;
-  postId?: string; // optional: specific post/reel ID, or empty for all posts
+  postId?: string; // optional: specific post/reel ID, or empty for all eligible posts
   keywords: string[];
   matchType: 'exact' | 'contains';
+  enablePrivateDm: boolean;
   dmMessage: string;
+  resourceName?: string;
   resourceLink?: string;
+  enablePublicReply: boolean;
   publicReply?: string;
   enabled: boolean;
   stats: {
@@ -64,6 +69,44 @@ export function matchCommentKeyword(
   });
 }
 
+function normalizeRule(raw: Partial<CommentAutomationRule>): CommentAutomationRule | null {
+  if (!raw || !raw.id || !raw.name || !raw.platform || !raw.socialAccountId) return null;
+  const dmMessage = String(raw.dmMessage || '');
+  const publicReply = raw.publicReply ? String(raw.publicReply) : '';
+  return {
+    id: raw.id,
+    workspaceId: String(raw.workspaceId || ''),
+    name: raw.name,
+    platform: raw.platform,
+    socialAccountId: raw.socialAccountId,
+    postId: raw.postId || undefined,
+    keywords: Array.isArray(raw.keywords) ? raw.keywords : [],
+    matchType: raw.matchType === 'exact' ? 'exact' : 'contains',
+    enablePrivateDm:
+      typeof raw.enablePrivateDm === 'boolean' ? raw.enablePrivateDm : Boolean(dmMessage.trim()),
+    dmMessage,
+    resourceName: raw.resourceName || undefined,
+    resourceLink: raw.resourceLink || undefined,
+    enablePublicReply:
+      typeof raw.enablePublicReply === 'boolean'
+        ? raw.enablePublicReply
+        : Boolean(publicReply.trim()),
+    publicReply: publicReply || undefined,
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+    stats: {
+      totalMatches: raw.stats?.totalMatches || 0,
+      dmsSent: raw.stats?.dmsSent || 0,
+      dmFailed: raw.stats?.dmFailed || 0,
+      duplicatesPrevented: raw.stats?.duplicatesPrevented || 0,
+      publicRepliesSent: raw.stats?.publicRepliesSent || 0,
+      lastExecutedAt: raw.stats?.lastExecutedAt,
+      lastError: raw.stats?.lastError,
+    },
+    createdAt: raw.createdAt || new Date().toISOString(),
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
 export async function listAutomationRules(workspaceId: string): Promise<CommentAutomationRule[]> {
   const rows = await prisma.contentDraft.findMany({
     where: { workspaceId, title: { startsWith: '__COMMENT_RULE__:' } },
@@ -72,7 +115,7 @@ export async function listAutomationRules(workspaceId: string): Promise<CommentA
   return rows
     .map((r) => {
       try {
-        return JSON.parse(r.body) as CommentAutomationRule;
+        return normalizeRule(JSON.parse(r.body) as Partial<CommentAutomationRule>);
       } catch {
         return null;
       }
@@ -112,26 +155,191 @@ export async function deleteAutomationRule(workspaceId: string, ruleId: string):
   });
 }
 
+function buildDmText(rule: Pick<CommentAutomationRule, 'dmMessage' | 'resourceName' | 'resourceLink'>): string {
+  const msg = rule.dmMessage.trim();
+  const link = rule.resourceLink?.trim();
+  const resName = rule.resourceName?.trim();
+  const resourceLine = link ? (resName ? `${resName}: ${link}` : link) : '';
+  return [msg, resourceLine].filter(Boolean).join('\n\n');
+}
+
+async function sendMetaPrivateReply(params: {
+  accountExternalId: string;
+  commentId: string;
+  text: string;
+  token: string;
+}): Promise<{ ok: boolean; messageId: string; error: string }> {
+  try {
+    const msgRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(params.accountExternalId)}/messages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: { comment_id: params.commentId },
+          message: { text: params.text },
+          access_token: params.token,
+        }),
+      }
+    );
+    if (msgRes.ok) {
+      const okBody = (await msgRes.json().catch(() => ({}))) as { message_id?: string };
+      return { ok: true, messageId: okBody.message_id || '', error: '' };
+    }
+    const errBody = (await msgRes.json().catch(() => ({}))) as {
+      error?: { message?: string; code?: number };
+    };
+    const error = errBody.error?.message
+      ? `Meta API (${msgRes.status}${errBody.error.code ? `/#${errBody.error.code}` : ''}): ${errBody.error.message}`
+      : `Meta API failed (${msgRes.status})`;
+    return { ok: false, messageId: '', error };
+  } catch (err) {
+    return { ok: false, messageId: '', error: (err as Error).message || 'Network error' };
+  }
+}
+
+async function sendMetaPublicReply(params: {
+  platform: 'INSTAGRAM' | 'FACEBOOK';
+  commentId: string;
+  message: string;
+  token: string;
+}): Promise<{ ok: boolean; replyId: string; error: string }> {
+  const replyEndpoint =
+    params.platform === 'INSTAGRAM'
+      ? `https://graph.facebook.com/v21.0/${encodeURIComponent(params.commentId)}/replies`
+      : `https://graph.facebook.com/v21.0/${encodeURIComponent(params.commentId)}/comments`;
+  try {
+    const res = await fetch(replyEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: params.message, access_token: params.token }),
+    });
+    if (res.ok) {
+      const okBody = (await res.json().catch(() => ({}))) as { id?: string };
+      return { ok: true, replyId: okBody.id || '', error: '' };
+    }
+    const errBody = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string; code?: number };
+    };
+    const error = errBody.error?.message
+      ? `Meta Reply API (${res.status}${errBody.error.code ? `/#${errBody.error.code}` : ''}): ${errBody.error.message}`
+      : `Meta Reply API failed (${res.status})`;
+    return { ok: false, replyId: '', error };
+  } catch (err) {
+    return { ok: false, replyId: '', error: (err as Error).message || 'Network error' };
+  }
+}
+
+async function recordOutgoingInboxMessage(params: {
+  socialAccountId: string;
+  commentId: string;
+  accountName: string;
+  externalId: string;
+  text: string;
+  status: 'SENT' | 'FAILED';
+}): Promise<void> {
+  try {
+    const conv = await prisma.inboxConversation.findUnique({
+      where: {
+        socialAccountId_externalThreadId: {
+          socialAccountId: params.socialAccountId,
+          externalThreadId: params.commentId,
+        },
+      },
+      select: { id: true },
+    });
+    if (!conv || !params.externalId) return;
+    await prisma.inboxMessage.upsert({
+      where: {
+        conversationId_externalId: {
+          conversationId: conv.id,
+          externalId: params.externalId,
+        },
+      },
+      create: {
+        conversationId: conv.id,
+        externalId: params.externalId,
+        authorName: params.accountName,
+        isFromOwner: true,
+        text: params.text,
+        publishedAt: new Date(),
+        replyStatus: params.status,
+      },
+      update: {
+        text: params.text,
+        replyStatus: params.status,
+      },
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+function computeOverallStatus(
+  dmStatus: ActionDeliveryStatus,
+  publicReplyStatus: ActionDeliveryStatus
+): string {
+  if (dmStatus === 'FAILED' && publicReplyStatus === 'FAILED') return 'FAILED';
+  if (dmStatus === 'FAILED' && publicReplyStatus === 'SENT') return 'PARTIAL';
+  if (dmStatus === 'SENT' && publicReplyStatus === 'FAILED') return 'PARTIAL';
+  if (dmStatus === 'FAILED') return 'FAILED';
+  if (publicReplyStatus === 'FAILED') return 'FAILED';
+  if (dmStatus === 'SENT' || publicReplyStatus === 'SENT') return 'SENT';
+  return 'SKIPPED';
+}
+
 export async function processMetaCommentEvent(event: {
   platform: 'INSTAGRAM' | 'FACEBOOK';
   accountExternalId: string;
   commentId: string;
   postId?: string;
   commentText: string;
+  commenterId?: string;
   commenterName?: string;
-}): Promise<{ matched: boolean; dmSent: boolean; duplicate: boolean; reason?: string }> {
+}): Promise<{
+  matched: boolean;
+  dmSent: boolean;
+  publicReplySent: boolean;
+  duplicate: boolean;
+  reason?: string;
+}> {
+  // Ignore comments generated by the connected creator account to prevent reply loops
+  if (event.commenterId && event.commenterId === event.accountExternalId) {
+    return {
+      matched: false,
+      dmSent: false,
+      publicReplySent: false,
+      duplicate: false,
+      reason: 'Ignored self-comment from connected account',
+    };
+  }
+
   const dedupKey = `${event.platform}:${event.commentId}`;
   if (processedCommentIds.has(dedupKey)) {
-    return { matched: false, dmSent: false, duplicate: true, reason: 'Duplicate webhook event' };
+    return {
+      matched: false,
+      dmSent: false,
+      publicReplySent: false,
+      duplicate: true,
+      reason: 'Duplicate webhook event',
+    };
   }
   const execTitle = `__COMMENT_EXEC__:${dedupKey}`;
-  const existingExec = await prisma.contentDraft.findFirst({
-    where: { title: execTitle },
-    select: { id: true },
-  }).catch(() => null);
+  const existingExec = await prisma.contentDraft
+    .findFirst({
+      where: { title: execTitle },
+      select: { id: true },
+    })
+    .catch(() => null);
   if (existingExec) {
     processedCommentIds.add(dedupKey);
-    return { matched: false, dmSent: false, duplicate: true, reason: 'Already processed in DB' };
+    return {
+      matched: false,
+      dmSent: false,
+      publicReplySent: false,
+      duplicate: true,
+      reason: 'Already processed in DB',
+    };
   }
   processedCommentIds.add(dedupKey);
   if (processedCommentIds.size > 5000) {
@@ -145,7 +353,13 @@ export async function processMetaCommentEvent(event: {
   });
   const account = accounts.find((a) => Boolean(a.accessTokenEncrypted)) || accounts[0];
   if (!account || !account.accessTokenEncrypted) {
-    return { matched: false, dmSent: false, duplicate: false, reason: 'Connected account or token not found' };
+    return {
+      matched: false,
+      dmSent: false,
+      publicReplySent: false,
+      duplicate: false,
+      reason: 'Connected account or token not found',
+    };
   }
 
   // Save incoming comment to Smart Inbox (InboxConversation + InboxMessage) automatically
@@ -206,95 +420,269 @@ export async function processMetaCommentEvent(event: {
   );
 
   if (!matchingRule) {
-    return { matched: false, dmSent: false, duplicate: false, reason: 'No matching rule' };
+    return {
+      matched: false,
+      dmSent: false,
+      publicReplySent: false,
+      duplicate: false,
+      reason: 'No matching rule',
+    };
   }
 
   const token = decryptSecret(account.accessTokenEncrypted);
-  const fullDm = [matchingRule.dmMessage.trim(), matchingRule.resourceLink?.trim()].filter(Boolean).join('\n\n');
-  let dmSent = false;
-  let lastError = '';
-  let messageId = '';
+  const wantsDm = matchingRule.enablePrivateDm && Boolean(matchingRule.dmMessage?.trim());
+  const wantsPublicReply =
+    matchingRule.enablePublicReply && Boolean(matchingRule.publicReply?.trim());
 
-  try {
-    const msgRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(account.externalId)}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        recipient: { comment_id: event.commentId },
-        message: { text: fullDm },
-        access_token: token,
-      }),
+  let dmStatus: ActionDeliveryStatus = wantsDm ? 'PENDING' : 'SKIPPED';
+  let dmError = '';
+  let messageId = '';
+  let publicReplyStatus: ActionDeliveryStatus = wantsPublicReply ? 'PENDING' : 'SKIPPED';
+  let publicReplyError = '';
+  let publicReplyId = '';
+
+  const fullDm = buildDmText(matchingRule);
+
+  if (wantsDm) {
+    const dmResult = await sendMetaPrivateReply({
+      accountExternalId: account.externalId,
+      commentId: event.commentId,
+      text: fullDm,
+      token,
     });
-    dmSent = msgRes.ok;
-    if (msgRes.ok) {
-      const okBody = (await msgRes.json().catch(() => ({}))) as { message_id?: string };
-      messageId = okBody.message_id || '';
+    dmStatus = dmResult.ok ? 'SENT' : 'FAILED';
+    dmError = dmResult.error;
+    messageId = dmResult.messageId;
+    if (!dmResult.ok) {
+      console.error('[CommentToDM] Private reply failed:', dmError);
     } else {
-      const errBody = (await msgRes.json().catch(() => ({}))) as { error?: { message?: string; code?: number } };
-      lastError = errBody.error?.message
-        ? `Meta API (${msgRes.status}${errBody.error.code ? `/#${errBody.error.code}` : ''}): ${errBody.error.message}`
-        : `Meta API failed (${msgRes.status})`;
-      console.error('[CommentToDM] Private reply failed:', lastError);
+      await recordOutgoingInboxMessage({
+        socialAccountId: account.id,
+        commentId: event.commentId,
+        accountName: account.name,
+        externalId: messageId || `dm_${event.commentId}`,
+        text: `[Auto DM] ${fullDm}`,
+        status: 'SENT',
+      });
     }
-  } catch (err) {
-    dmSent = false;
-    lastError = (err as Error).message || 'Network error';
   }
+
+  // Only send public reply if DM succeeded (when DM was enabled), or if DM was not enabled.
+  if (wantsPublicReply) {
+    if (wantsDm && dmStatus !== 'SENT') {
+      publicReplyStatus = 'SKIPPED';
+      publicReplyError = 'Skipped public reply because private DM delivery failed.';
+    } else {
+      const replyResult = await sendMetaPublicReply({
+        platform: event.platform,
+        commentId: event.commentId,
+        message: matchingRule.publicReply!.trim(),
+        token,
+      });
+      publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
+      publicReplyError = replyResult.error;
+      publicReplyId = replyResult.replyId;
+      if (replyResult.ok) {
+        await recordOutgoingInboxMessage({
+          socialAccountId: account.id,
+          commentId: event.commentId,
+          accountName: account.name,
+          externalId: publicReplyId || `reply_${event.commentId}`,
+          text: `[Auto Reply] ${matchingRule.publicReply!.trim()}`,
+          status: 'SENT',
+        });
+      }
+    }
+  }
+
+  const dmSent = dmStatus === 'SENT';
+  const publicReplySent = publicReplyStatus === 'SENT';
+  const overallStatus = computeOverallStatus(dmStatus, publicReplyStatus);
+  const combinedError = [dmError, publicReplyError].filter(Boolean).join(' · ');
 
   // Persist DB execution marker to prevent duplicates across restarts & power Automation History / Direct Messages
-  await prisma.contentDraft.create({
-    data: {
-      workspaceId: account.workspaceId,
-      userId: account.userId,
-      title: execTitle,
-      body: JSON.stringify({
-        ruleId: matchingRule.id,
-        ruleName: matchingRule.name,
+  await prisma.contentDraft
+    .create({
+      data: {
+        workspaceId: account.workspaceId,
+        userId: account.userId,
+        title: execTitle,
+        body: JSON.stringify({
+          ruleId: matchingRule.id,
+          ruleName: matchingRule.name,
+          platform: event.platform,
+          accountId: account.id,
+          accountName: account.name,
+          commentId: event.commentId,
+          postId: event.postId || '',
+          commenterName: event.commenterName || 'Instagram/Facebook User',
+          commentText: event.commentText,
+          matchedKeyword: matchingRule.keywords.join(', '),
+          dmMessage: matchingRule.dmMessage,
+          resourceName: matchingRule.resourceName || '',
+          resourceLink: matchingRule.resourceLink || '',
+          publicReply: matchingRule.publicReply || '',
+          enablePrivateDm: wantsDm,
+          enablePublicReply: wantsPublicReply,
+          messageId,
+          publicReplyId,
+          dmSent,
+          dmStatus,
+          dmError,
+          publicReplySent,
+          publicReplyStatus,
+          publicReplyError,
+          status: overallStatus,
+          lastError: combinedError,
+          at: new Date().toISOString(),
+        }),
         platform: event.platform,
-        accountId: account.id,
-        accountName: account.name,
-        commentId: event.commentId,
-        postId: event.postId || '',
-        commenterName: event.commenterName || 'Instagram/Facebook User',
-        commentText: event.commentText,
-        matchedKeyword: matchingRule.keywords.join(', '),
-        dmMessage: matchingRule.dmMessage,
-        resourceLink: matchingRule.resourceLink || '',
-        messageId,
-        dmSent,
-        status: dmSent ? 'SENT' : 'FAILED',
-        lastError,
-        at: new Date().toISOString(),
-      }),
-      platform: event.platform,
-      status: dmSent ? 'PUBLISHED' : 'FAILED',
-    },
-  }).catch(() => {});
-
-  if (dmSent && matchingRule.publicReply?.trim()) {
-    const replyEndpoint =
-      event.platform === 'INSTAGRAM'
-        ? `https://graph.facebook.com/v21.0/${encodeURIComponent(event.commentId)}/replies`
-        : `https://graph.facebook.com/v21.0/${encodeURIComponent(event.commentId)}/comments`;
-    await fetch(replyEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: matchingRule.publicReply.trim(), access_token: token }),
-    }).catch(() => {});
-  }
+        status: overallStatus === 'SENT' ? 'PUBLISHED' : 'FAILED',
+      },
+    })
+    .catch(() => {});
 
   matchingRule.stats.totalMatches += 1;
   if (dmSent) {
     matchingRule.stats.dmsSent += 1;
-    matchingRule.stats.lastError = undefined;
-  } else {
+  } else if (wantsDm) {
     matchingRule.stats.dmFailed += 1;
-    if (lastError) matchingRule.stats.lastError = lastError;
+  }
+  if (publicReplySent) {
+    matchingRule.stats.publicRepliesSent += 1;
+  }
+  if (combinedError) {
+    matchingRule.stats.lastError = combinedError;
+  } else {
+    matchingRule.stats.lastError = undefined;
   }
   matchingRule.stats.lastExecutedAt = new Date().toISOString();
   await saveAutomationRule(account.workspaceId, account.userId, matchingRule).catch(() => {});
 
-  return { matched: true, dmSent, duplicate: false, reason: lastError || undefined };
+  return {
+    matched: true,
+    dmSent,
+    publicReplySent,
+    duplicate: false,
+    reason: combinedError || undefined,
+  };
+}
+
+export async function retryAutomationExecution(workspaceId: string, executionId: string) {
+  const row = await prisma.contentDraft.findFirst({
+    where: { id: executionId, workspaceId, title: { startsWith: '__COMMENT_EXEC__:' } },
+  });
+  if (!row) {
+    throw new Error('Automation execution record not found.');
+  }
+  const d = JSON.parse(row.body) as Record<string, unknown>;
+  const platform = String(d.platform || row.platform) as 'INSTAGRAM' | 'FACEBOOK';
+  const accountId = String(d.accountId || '');
+  const commentId = String(d.commentId || '');
+  if (!accountId || !commentId) {
+    throw new Error('Execution record is missing account or comment details.');
+  }
+
+  const account = await prisma.socialAccount.findUnique({ where: { id: accountId } });
+  if (!account || !account.accessTokenEncrypted) {
+    throw new Error('Connected account or access token not found.');
+  }
+  const token = decryptSecret(account.accessTokenEncrypted);
+
+  let dmStatus = (d.dmStatus as ActionDeliveryStatus) || (d.dmSent ? 'SENT' : 'FAILED');
+  let dmError = String(d.dmError || '');
+  let messageId = String(d.messageId || '');
+  let publicReplyStatus =
+    (d.publicReplyStatus as ActionDeliveryStatus) || (d.publicReplySent ? 'SENT' : 'SKIPPED');
+  let publicReplyError = String(d.publicReplyError || '');
+  let publicReplyId = String(d.publicReplyId || '');
+
+  const wantsDm = Boolean(d.enablePrivateDm ?? d.dmMessage);
+  const wantsPublicReply = Boolean(d.enablePublicReply ?? d.publicReply);
+
+  // Retry private DM ONLY if it was enabled and not already SENT
+  if (wantsDm && dmStatus !== 'SENT') {
+    const fullDm = buildDmText({
+      dmMessage: String(d.dmMessage || ''),
+      resourceName: String(d.resourceName || ''),
+      resourceLink: String(d.resourceLink || ''),
+    });
+    const dmResult = await sendMetaPrivateReply({
+      accountExternalId: account.externalId,
+      commentId,
+      text: fullDm,
+      token,
+    });
+    dmStatus = dmResult.ok ? 'SENT' : 'FAILED';
+    dmError = dmResult.error;
+    messageId = dmResult.messageId || messageId;
+    if (dmResult.ok) {
+      await recordOutgoingInboxMessage({
+        socialAccountId: account.id,
+        commentId,
+        accountName: account.name,
+        externalId: messageId || `dm_${commentId}`,
+        text: `[Auto DM] ${fullDm}`,
+        status: 'SENT',
+      });
+    }
+  }
+
+  // Retry public reply ONLY if enabled, not already SENT, and DM is either SENT or not enabled
+  if (wantsPublicReply && publicReplyStatus !== 'SENT') {
+    if (wantsDm && dmStatus !== 'SENT') {
+      publicReplyStatus = 'SKIPPED';
+      publicReplyError = 'Skipped public reply because private DM delivery failed.';
+    } else if (String(d.publicReply || '').trim()) {
+      const replyResult = await sendMetaPublicReply({
+        platform,
+        commentId,
+        message: String(d.publicReply).trim(),
+        token,
+      });
+      publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
+      publicReplyError = replyResult.error;
+      publicReplyId = replyResult.replyId || publicReplyId;
+      if (replyResult.ok) {
+        await recordOutgoingInboxMessage({
+          socialAccountId: account.id,
+          commentId,
+          accountName: account.name,
+          externalId: publicReplyId || `reply_${commentId}`,
+          text: `[Auto Reply] ${String(d.publicReply).trim()}`,
+          status: 'SENT',
+        });
+      }
+    }
+  }
+
+  const overallStatus = computeOverallStatus(dmStatus, publicReplyStatus);
+  const combinedError = [dmError, publicReplyError].filter(Boolean).join(' · ');
+
+  const updatedBody = {
+    ...d,
+    messageId,
+    publicReplyId,
+    dmSent: dmStatus === 'SENT',
+    dmStatus,
+    dmError,
+    publicReplySent: publicReplyStatus === 'SENT',
+    publicReplyStatus,
+    publicReplyError,
+    status: overallStatus,
+    lastError: combinedError,
+    at: new Date().toISOString(),
+  };
+
+  await prisma.contentDraft.update({
+    where: { id: row.id },
+    data: {
+      body: JSON.stringify(updatedBody),
+      status: overallStatus === 'SENT' ? 'PUBLISHED' : 'FAILED',
+    },
+  });
+
+  return updatedBody;
 }
 
 export async function listAutomationExecutions(workspaceId: string) {
@@ -307,17 +695,30 @@ export async function listAutomationExecutions(workspaceId: string) {
     .map((r) => {
       try {
         const d = JSON.parse(r.body) as Record<string, unknown>;
+        const dmStatus =
+          (d.dmStatus as ActionDeliveryStatus) || (d.dmSent ? 'SENT' : 'FAILED');
+        const publicReplyStatus =
+          (d.publicReplyStatus as ActionDeliveryStatus) ||
+          (d.publicReplySent ? 'SENT' : d.publicReply ? 'SKIPPED' : 'SKIPPED');
         return {
           id: r.id,
+          ruleId: String(d.ruleId || ''),
           platform: String(d.platform || r.platform),
+          accountId: String(d.accountId || ''),
           accountName: String(d.accountName || ''),
           ruleName: String(d.ruleName || ''),
           commenterName: String(d.commenterName || 'User'),
           commentText: String(d.commentText || ''),
           matchedKeyword: String(d.matchedKeyword || ''),
           dmMessage: String(d.dmMessage || ''),
+          resourceName: String(d.resourceName || ''),
           resourceLink: String(d.resourceLink || ''),
+          publicReply: String(d.publicReply || ''),
           messageId: String(d.messageId || ''),
+          dmStatus,
+          dmError: String(d.dmError || ''),
+          publicReplyStatus,
+          publicReplyError: String(d.publicReplyError || ''),
           status: String(d.status || (d.dmSent ? 'SENT' : 'FAILED')),
           lastError: String(d.lastError || ''),
           at: String(d.at || r.updatedAt.toISOString()),

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import multer from 'multer';
 import { z } from 'zod';
-import { prisma } from '../utils/prisma.js';
+import { prisma, withDbRetry } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
@@ -621,52 +621,128 @@ router.post('/proxy-image', async (req: AuthRequest, res: Response) => {
   }
 });
 
+const historyCache = new Map<string, { expiresAt: number; payload: unknown }>();
+function invalidateHistoryCache(workspaceId: string): void {
+  for (const key of historyCache.keys()) {
+    if (key.startsWith(`${workspaceId}:`)) {
+      historyCache.delete(key);
+    }
+  }
+}
+
 router.get('/history', async (req: AuthRequest, res: Response) => {
   try {
   const workspaceId = req.user!.workspaceId;
   const light = req.query.light === '1' || req.query.light === 'true';
-  const [contentRecords, youtubeRecords, instagramRecords, socialAccounts] = await Promise.all([
-    prisma.contentDraft.findMany({
-      where: {
-        workspaceId,
-        NOT: { title: { startsWith: '__COMMENT_' } },
-      },
-      select: {
-        id: true,
-        title: true,
-        ...(light ? {} : { body: true }),
-        platform: true,
-        status: true,
-        scheduledFor: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 25,
-    }),
-    prisma.youtubeDraft.findMany({
-      where: { workspaceId },
-      select: { id: true, title: true, status: true, createdAt: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-      take: 25,
-    }),
-    prisma.instagramDraft.findMany({
-      where: { workspaceId },
-      select: { id: true, title: true, status: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-      take: 25,
-    }),
-    light
-      ? Promise.resolve([])
-      : prisma.socialAccount.findMany({
-          where: { workspaceId },
-          select: { id: true, name: true, platform: true },
-        }),
-  ]);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 25));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const bypassCache = req.query.refresh === '1';
+  const cacheKey = `${workspaceId}:${light ? 'light' : 'full'}:${limit}:${offset}`;
+
+  if (!bypassCache) {
+    const cached = historyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+  }
+
+  type HistoryDraftRow = {
+    id: string;
+    title: string;
+    platform: string;
+    status: string;
+    scheduledFor: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+    results?: unknown;
+    targets?: unknown;
+    thumbnail?: string | null;
+  };
+
+  const fetchContentRecords = (): Promise<HistoryDraftRow[]> => {
+    if (light) {
+      return prisma.contentDraft.findMany({
+        where: {
+          workspaceId,
+          NOT: { title: { startsWith: '__COMMENT_' } },
+        },
+        select: {
+          id: true,
+          title: true,
+          platform: true,
+          status: true,
+          scheduledFor: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { updatedAt: 'desc' },
+        skip: offset,
+        take: limit,
+      });
+    }
+    return prisma.$queryRaw<HistoryDraftRow[]>`
+      SELECT
+        c.id,
+        c.title,
+        c.platform::text AS platform,
+        c.status::text AS status,
+        c."scheduledFor",
+        c."createdAt",
+        c."updatedAt",
+        j.parsed->'results' AS results,
+        j.parsed->'targets' AS targets,
+        CASE
+          WHEN (j.parsed->>'thumbnail') LIKE 'http%' THEN j.parsed->>'thumbnail'
+          ELSE NULL
+        END AS thumbnail
+      FROM "ContentDraft" c
+      LEFT JOIN LATERAL (
+        SELECT CASE
+          WHEN c.status::text <> 'DRAFT' AND pg_input_is_valid(c.body, 'jsonb')
+          THEN c.body::jsonb
+          ELSE NULL
+        END AS parsed
+      ) j ON true
+      WHERE c."workspaceId" = ${workspaceId}
+        AND c.title NOT LIKE '__COMMENT_%'
+      ORDER BY c."updatedAt" DESC
+      LIMIT ${limit}
+      OFFSET ${offset}
+    `;
+  };
+
+  const [contentRecords, youtubeRecords, instagramRecords, socialAccounts] = await withDbRetry(() =>
+    Promise.all([
+      fetchContentRecords(),
+      offset === 0
+        ? prisma.youtubeDraft.findMany({
+            where: { workspaceId },
+            select: { id: true, title: true, status: true, createdAt: true, updatedAt: true },
+            orderBy: { updatedAt: 'desc' },
+            take: limit,
+          })
+        : Promise.resolve([]),
+      offset === 0
+        ? prisma.instagramDraft.findMany({
+            where: { workspaceId },
+            select: { id: true, title: true, status: true, updatedAt: true },
+            orderBy: { updatedAt: 'desc' },
+            take: limit,
+          })
+        : Promise.resolve([]),
+      light
+        ? Promise.resolve([])
+        : prisma.socialAccount.findMany({
+            where: { workspaceId },
+            select: { id: true, name: true, platform: true },
+          }),
+    ])
+  );
   const accountMap = new Map(socialAccounts.map((a) => [a.id, a]));
   const items = [
     ...contentRecords.map((r) => {
-      if (light || !('body' in r) || typeof r.body !== 'string') {
+      if (light) {
         return {
           id: r.id,
           source: 'automation' as const,
@@ -678,14 +754,8 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
           updatedAt: r.updatedAt,
         };
       }
-      let parsed: Record<string, unknown> = {};
-      try {
-        parsed = JSON.parse(r.body) as Record<string, unknown>;
-      } catch {
-        // ignore non-JSON body
-      }
-      const rawResults = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
-      const rawTargets = (parsed.targets && typeof parsed.targets === 'object' ? parsed.targets : {}) as Record<string, Record<string, unknown>>;
+      const rawResults = (r.results && typeof r.results === 'object' ? r.results : {}) as Record<string, Record<string, unknown>>;
+      const rawTargets = (r.targets && typeof r.targets === 'object' ? r.targets : {}) as Record<string, Record<string, unknown>>;
       const platformResults: Array<{
         platform: string;
         accountId?: string | null;
@@ -747,12 +817,7 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         .filter((p) => p.status === 'failed' && p.error)
         .map((p) => `${p.platform}: ${p.error}`)
         .join(' · ') || null;
-      const thumbs = (parsed.thumbnails && typeof parsed.thumbnails === 'object' ? parsed.thumbnails : {}) as Record<string, unknown>;
-      const thumbnailUrl =
-        (typeof parsed.thumbnail === 'string' ? parsed.thumbnail : null) ||
-        (typeof thumbs.youtube === 'string' ? thumbs.youtube : null) ||
-        (typeof thumbs.instagram === 'string' ? thumbs.instagram : null) ||
-        (typeof thumbs.facebook === 'string' ? thumbs.facebook : null);
+      const thumbnailUrl = typeof r.thumbnail === 'string' && r.thumbnail.trim() ? r.thumbnail : null;
 
       return {
         id: r.id,
@@ -787,7 +852,14 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
       updatedAt: r.updatedAt,
     })),
   ].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  res.json({ items });
+  const payload = {
+    items,
+    hasMore: contentRecords.length === limit,
+    limit,
+    offset,
+  };
+  historyCache.set(cacheKey, { expiresAt: Date.now() + 15_000, payload });
+  res.json(payload);
   } catch (err) {
     console.error('History error:', err);
     res.status(500).json({ error: (err as Error).message || 'Failed to load history' });
@@ -1162,6 +1234,7 @@ async function publish(req: AuthRequest, res: Response) {
   });
 
   const errorSummary = summarizePublishFailure(results);
+  invalidateHistoryCache(req.user!.workspaceId);
 
   res.status(status === 'failed' ? 502 : 200).json({
     automationId: id,
@@ -1299,6 +1372,7 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
       },
     });
     const errorSummary = summarizePublishFailure(results);
+    invalidateHistoryCache(req.user!.workspaceId);
     res.status(status === 'failed' ? 502 : 200).json({
       automationId: existing.id,
       status,
@@ -1321,15 +1395,39 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
   const title = typeof next.title === 'string' && next.title.trim() ? next.title.trim() : existing.title;
   const status = ['DRAFT', 'SCHEDULED', 'PUBLISHED', 'FAILED'].includes(String(incoming.status)) ? String(incoming.status) as 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'FAILED' : existing.status;
   const record = await prisma.contentDraft.update({ where: { id: existing.id }, data: { title, body: JSON.stringify(next), status } });
+  invalidateHistoryCache(req.user!.workspaceId);
   res.json({ id: record.id, title: record.title, status: record.status, updatedAt: record.updatedAt });
 });
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   const contentId = String(req.params.id);
-  const existing = await prisma.contentDraft.findFirst({ where: { id: contentId, workspaceId: req.user!.workspaceId } });
-  if (!existing) { res.status(404).json({ error: 'Automation item not found.' }); return; }
-  await prisma.contentDraft.delete({ where: { id: existing.id } });
-  res.status(204).send();
+  const workspaceId = req.user!.workspaceId;
+
+  const existing = await prisma.contentDraft.findFirst({ where: { id: contentId, workspaceId } });
+  if (existing) {
+    await prisma.contentDraft.delete({ where: { id: existing.id } });
+    invalidateHistoryCache(workspaceId);
+    res.status(204).send();
+    return;
+  }
+
+  const ytExisting = await prisma.youtubeDraft.findFirst({ where: { id: contentId, workspaceId } });
+  if (ytExisting) {
+    await prisma.youtubeDraft.delete({ where: { id: ytExisting.id } });
+    invalidateHistoryCache(workspaceId);
+    res.status(204).send();
+    return;
+  }
+
+  const igExisting = await prisma.instagramDraft.findFirst({ where: { id: contentId, workspaceId } });
+  if (igExisting) {
+    await prisma.instagramDraft.delete({ where: { id: igExisting.id } });
+    invalidateHistoryCache(workspaceId);
+    res.status(204).send();
+    return;
+  }
+
+  res.status(404).json({ error: 'Automation item not found.' });
 });
 
 export default router;

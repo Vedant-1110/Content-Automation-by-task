@@ -1,5 +1,7 @@
 import { getTrendingApiPrisma } from '../utils/trendingPrisma.js';
 import { DEFAULT_TRENDING_REGION } from '../trending/types.js';
+import { triggerBackgroundRefreshIfStale } from '../trending/autoRefresh.js';
+import { searchYouTubeTrends } from './youtube.service.js';
 
 export function serializeBigInt(val: bigint | number | null | undefined): number | string {
   if (val === null || val === undefined) return 0;
@@ -99,33 +101,57 @@ export async function queryTrendingItems(query: TrendingFeedQuery): Promise<{
     if (query.platform && query.platform !== 'all') {
       where.platform = query.platform.trim().toUpperCase();
     }
-    if (query.category && query.category !== 'all') {
-      where.category = { contains: query.category.trim(), mode: 'insensitive' };
+    const andClauses: Array<Record<string, unknown>> = [];
+    if (query.category && query.category !== 'all' && query.category.trim()) {
+      const cat = query.category.trim();
+      andClauses.push({
+        OR: [
+          { category: { contains: cat, mode: 'insensitive' } },
+          { title: { contains: cat, mode: 'insensitive' } },
+          { description: { contains: cat, mode: 'insensitive' } },
+          { hashtags: { has: cat.toLowerCase().replace(/^#/, '') } },
+          { keywords: { has: cat.toLowerCase() } },
+        ],
+      });
     }
     if (query.keyword?.trim()) {
       const kw = query.keyword.trim();
-      where.OR = [
-        { title: { contains: kw, mode: 'insensitive' } },
-        { description: { contains: kw, mode: 'insensitive' } },
-        { hashtags: { has: kw.toLowerCase().replace(/^#/, '') } },
-        { keywords: { has: kw.toLowerCase() } },
-      ];
+      andClauses.push({
+        OR: [
+          { title: { contains: kw, mode: 'insensitive' } },
+          { description: { contains: kw, mode: 'insensitive' } },
+          { hashtags: { has: kw.toLowerCase().replace(/^#/, '') } },
+          { keywords: { has: kw.toLowerCase() } },
+        ],
+      });
     }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
+    }
+    const latestAgg = await db.trendItem.aggregate({
+      where: { region },
+      _max: { lastSeenAt: true },
+    });
+    const lastUpdatedDate = latestAgg._max.lastSeenAt ?? null;
+
     if (query.startDate || query.endDate) {
       const dateFilter: Record<string, Date> = {};
       if (query.startDate) dateFilter.gte = new Date(query.startDate);
       if (query.endDate) dateFilter.lte = new Date(`${query.endDate}T23:59:59.999Z`);
       where.lastSeenAt = dateFilter;
+    } else if (lastUpdatedDate) {
+      // Show only trends active in the latest 24h ingestion window so old stale items don't linger
+      where.lastSeenAt = { gte: new Date(lastUpdatedDate.getTime() - 24 * 3_600_000) };
     }
 
     const orderBy =
       query.sort === 'growth'
         ? [{ growthPercent: 'desc' as const }, { trendScore: 'desc' as const }]
         : query.sort === 'recent'
-          ? [{ lastSeenAt: 'desc' as const }]
+          ? [{ publishedAt: 'desc' as const }, { lastSeenAt: 'desc' as const }]
           : [{ trendScore: 'desc' as const }, { lastSeenAt: 'desc' as const }];
 
-    const [total, rows, latestAgg] = await Promise.all([
+    const [total, rows] = await Promise.all([
       db.trendItem.count({ where }),
       db.trendItem.findMany({
         where,
@@ -136,13 +162,7 @@ export async function queryTrendingItems(query: TrendingFeedQuery): Promise<{
           source: { select: { key: true, name: true } },
         },
       }),
-      db.trendItem.aggregate({
-        where: { region },
-        _max: { lastSeenAt: true },
-      }),
     ]);
-
-    const lastUpdatedDate = latestAgg._max.lastSeenAt ?? null;
     const items: SerializedTrendItem[] = rows.map((r) => ({
       id: r.id,
       sourceKey: r.source.key,
@@ -173,9 +193,80 @@ export async function queryTrendingItems(query: TrendingFeedQuery): Promise<{
       lastSeenAt: r.lastSeenAt.toISOString(),
     }));
 
+    const isStale = computeIsStale(lastUpdatedDate);
+    if (isStale) {
+      void triggerBackgroundRefreshIfStale();
+    }
+
+    const searchTerm = [query.category !== 'all' ? query.category : '', query.keyword]
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    const allowsYouTube =
+      (!query.source || query.source === 'all' || query.source === 'youtube') &&
+      (!query.platform || query.platform === 'all' || query.platform.toUpperCase() === 'YOUTUBE');
+
+    if (items.length === 0 && searchTerm && allowsYouTube && page === 1) {
+      try {
+        const liveYt = await searchYouTubeTrends({
+          query: searchTerm,
+          regionCode: region,
+          maxResults: limit,
+        });
+        const nowIso = new Date().toISOString();
+        const liveItems: SerializedTrendItem[] = liveYt.map((v, idx) => ({
+          id: `yt-live-${v.id || idx}`,
+          sourceKey: 'youtube',
+          sourceName: 'YouTube Data API v3',
+          externalId: String(v.id || idx),
+          platform: 'YOUTUBE',
+          kind: 'video',
+          title: v.title || 'Untitled YouTube Video',
+          description: null,
+          url: v.url || `https://www.youtube.com/watch?v=${v.id}`,
+          thumbnailUrl: v.thumbnailUrl || null,
+          authorName: v.channelTitle || null,
+          region,
+          category: query.category?.trim() || null,
+          hashtags: [],
+          keywords: [searchTerm.toLowerCase()],
+          views: Number(v.viewCount || 0),
+          likes: Number(v.likeCount || 0),
+          comments: Number(v.commentCount || 0),
+          shares: 0,
+          metrics: {
+            engagementRate: v.engagementRate ?? 0,
+            viewsPerDay: v.viewsPerDay ?? 0,
+          },
+          trendScore: Math.round((v.trendScore ?? 0) * 100) / 100,
+          confidenceScore: 80,
+          growthPercent: 0,
+          classification: 'new',
+          publishedAt: v.publishedAt || null,
+          firstSeenAt: nowIso,
+          lastSeenAt: nowIso,
+        }));
+        if (liveItems.length > 0) {
+          return {
+            available: true,
+            isStale: false,
+            lastUpdatedAt: nowIso,
+            region,
+            page: 1,
+            limit,
+            total: liveItems.length,
+            totalPages: 1,
+            items: liveItems,
+          };
+        }
+      } catch {
+        // fall through to empty DB response
+      }
+    }
+
     return {
       available: true,
-      isStale: computeIsStale(lastUpdatedDate),
+      isStale,
       lastUpdatedAt: lastUpdatedDate ? lastUpdatedDate.toISOString() : null,
       region,
       page,

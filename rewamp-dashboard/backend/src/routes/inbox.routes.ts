@@ -25,6 +25,7 @@ import {
   listAutomationRules,
   matchCommentKeyword,
   processMetaCommentEvent,
+  retryAutomationExecution,
   saveAutomationRule,
 } from '../services/comment-to-dm.service.js';
 import { lastWebhookEventAt, lastWebhookVerifiedAt } from './meta-webhook.routes.js';
@@ -88,6 +89,39 @@ router.get('/automations/history', async (req: AuthRequest, res: Response): Prom
   }
 });
 
+router.post('/automations/history/:id/retry', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const execution = await retryAutomationExecution(req.user!.workspaceId, String(req.params.id));
+    res.json({ ok: true, execution });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Retry failed' });
+  }
+});
+
+router.get('/automations/posts', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const socialAccountId = typeof req.query.socialAccountId === 'string' ? req.query.socialAccountId : undefined;
+    const posts = await prisma.socialVideo.findMany({
+      where: {
+        socialAccount: { workspaceId: req.user!.workspaceId },
+        ...(socialAccountId ? { socialAccountId } : {}),
+      },
+      select: {
+        id: true,
+        externalId: true,
+        title: true,
+        platform: true,
+        publishedAt: true,
+      },
+      orderBy: { publishedAt: 'desc' },
+      take: 30,
+    });
+    res.json({ posts });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load posts' });
+  }
+});
+
 router.get('/automations', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const rules = await listAutomationRules(req.user!.workspaceId);
@@ -107,11 +141,30 @@ router.post('/automations', async (req: AuthRequest, res: Response): Promise<voi
       postId: z.string().optional(),
       keywords: z.array(z.string().min(1)).min(1),
       matchType: z.enum(['exact', 'contains']).default('contains'),
-      dmMessage: z.string().min(1).max(1000),
+      enablePrivateDm: z.boolean().default(true),
+      dmMessage: z.string().max(1000).optional().default(''),
+      resourceName: z.string().max(160).optional().default(''),
       resourceLink: z.string().url().optional().or(z.literal('')),
-      publicReply: z.string().max(300).optional(),
+      enablePublicReply: z.boolean().default(false),
+      publicReply: z.string().max(300).optional().default(''),
       enabled: z.boolean().default(true),
     }).parse(req.body);
+
+    if (!parsed.enablePrivateDm && !parsed.enablePublicReply) {
+      res.status(400).json({ error: 'Enable at least one action: Private DM or Public Comment Reply.' });
+      return;
+    }
+    if (parsed.enablePrivateDm && !parsed.dmMessage.trim()) {
+      res.status(400).json({ error: 'Private DM message is required when Private DM is enabled.' });
+      return;
+    }
+    if (parsed.enablePublicReply && !parsed.publicReply.trim()) {
+      res.status(400).json({ error: 'Public reply message is required when Public Comment Reply is enabled.' });
+      return;
+    }
+
+    const existingRules = parsed.id ? await listAutomationRules(req.user!.workspaceId) : [];
+    const existing = parsed.id ? existingRules.find((r) => r.id === parsed.id) : undefined;
 
     const now = new Date().toISOString();
     const rule: CommentAutomationRule = {
@@ -120,21 +173,52 @@ router.post('/automations', async (req: AuthRequest, res: Response): Promise<voi
       name: parsed.name,
       platform: parsed.platform,
       socialAccountId: parsed.socialAccountId,
-      postId: parsed.postId || undefined,
+      postId: parsed.postId?.trim() || undefined,
       keywords: parsed.keywords,
       matchType: parsed.matchType,
-      dmMessage: parsed.dmMessage,
-      resourceLink: parsed.resourceLink || undefined,
-      publicReply: parsed.publicReply || undefined,
+      enablePrivateDm: parsed.enablePrivateDm,
+      dmMessage: parsed.dmMessage.trim(),
+      resourceName: parsed.resourceName?.trim() || undefined,
+      resourceLink: parsed.resourceLink?.trim() || undefined,
+      enablePublicReply: parsed.enablePublicReply,
+      publicReply: parsed.publicReply?.trim() || undefined,
       enabled: parsed.enabled,
-      stats: { totalMatches: 0, dmsSent: 0, dmFailed: 0, duplicatesPrevented: 0, publicRepliesSent: 0 },
-      createdAt: now,
+      stats: existing?.stats || {
+        totalMatches: 0,
+        dmsSent: 0,
+        dmFailed: 0,
+        duplicatesPrevented: 0,
+        publicRepliesSent: 0,
+      },
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
     const saved = await saveAutomationRule(req.user!.workspaceId, req.user!.id, rule);
     res.status(201).json({ rule: saved });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message || 'Invalid automation rule' });
+  }
+});
+
+router.patch('/automations/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const ruleId = String(req.params.id);
+    const body = z.object({ enabled: z.boolean() }).parse(req.body);
+    const rules = await listAutomationRules(req.user!.workspaceId);
+    const existing = rules.find((r) => r.id === ruleId);
+    if (!existing) {
+      res.status(404).json({ error: 'Automation rule not found.' });
+      return;
+    }
+    const updated: CommentAutomationRule = {
+      ...existing,
+      enabled: body.enabled,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await saveAutomationRule(req.user!.workspaceId, req.user!.id, updated);
+    res.json({ rule: saved });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message || 'Failed to update automation rule' });
   }
 });
 

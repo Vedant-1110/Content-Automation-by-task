@@ -355,6 +355,7 @@ model ContentDraft {
   socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
+  @@index([workspaceId, updatedAt])
   @@index([userId])
 }
 

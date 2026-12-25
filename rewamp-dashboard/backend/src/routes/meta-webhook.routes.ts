@@ -29,7 +29,7 @@ router.post('/', (req: Request, res: Response) => {
   const appSecret = process.env.META_APP_SECRET?.trim() || process.env.FACEBOOK_APP_SECRET?.trim() || '';
   const signature = req.header('x-hub-signature-256');
   if (appSecret && signature) {
-    const raw = JSON.stringify(req.body);
+    const raw = (req as Request & { rawBody?: Buffer }).rawBody ?? JSON.stringify(req.body);
     if (!verifyMetaWebhookSignature(raw, signature, appSecret)) {
       res.sendStatus(403);
       return;
@@ -50,9 +50,11 @@ router.post('/', (req: Request, res: Response) => {
           comment_id?: string;
           text?: string;
           message?: string;
+          item?: string;
+          verb?: string;
           media?: { id?: string };
           post_id?: string;
-          from?: { username?: string; name?: string };
+          from?: { id?: string; username?: string; name?: string };
         };
       }>;
     }>;
@@ -69,6 +71,8 @@ router.post('/', (req: Request, res: Response) => {
     for (const change of entry.changes) {
       if (change.field !== 'comments' && change.field !== 'feed') continue;
       const val = change.value;
+      if (val?.verb === 'remove') continue;
+      if (change.field === 'feed' && val?.item && val.item !== 'comment') continue;
       const commentId = val?.id || val?.comment_id;
       const commentText = val?.text || val?.message;
       if (!commentId || !commentText) continue;
@@ -79,6 +83,7 @@ router.post('/', (req: Request, res: Response) => {
         commentId,
         postId: val?.media?.id || val?.post_id,
         commentText,
+        commenterId: val?.from?.id,
         commenterName: val?.from?.username || val?.from?.name,
       }).catch((err) => console.error('[MetaWebhook] process error:', err));
     }

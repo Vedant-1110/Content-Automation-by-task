@@ -28,7 +28,9 @@ export interface ScoreResult {
  *       * otherwise => 'peak'
  */
 export function computeTrendScore(
-  item: Pick<NormalizedTrendItem, 'views' | 'likes' | 'comments' | 'shares' | 'metrics' | 'publishedAt'>,
+  item: Pick<NormalizedTrendItem, 'views' | 'likes' | 'comments' | 'shares' | 'metrics' | 'publishedAt'> & {
+    rank?: number | null;
+  },
   previousSnapshot?: { score: number } | null,
   snapshotCount = 0
 ): ScoreResult {
@@ -43,7 +45,8 @@ export function computeTrendScore(
     searchVolume * 0.05 +
     Math.max(0, increasePct) * 0.5;
 
-  const rawScore = weighted > 0 ? Math.log10(1 + weighted) * 14.5 : 0;
+  const rankBonus = item.rank && item.rank >= 1 && item.rank <= 50 ? (51 - item.rank) * 0.25 : 0;
+  const rawScore = weighted > 0 ? Math.log10(1 + weighted) * 14.5 + rankBonus : rankBonus;
   const trendScore = Math.min(100, Math.round(rawScore * 100) / 100);
 
   let confidenceScore = 0;

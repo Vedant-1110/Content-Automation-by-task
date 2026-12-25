@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 const AUTH_TOKEN_KEY = 'rewamp-auth-token';
-const DEFAULT_GET_TIMEOUT_MS = 15000;
+const DEFAULT_GET_TIMEOUT_MS = 25000;
 const DEFAULT_MUTATION_TIMEOUT_MS = 120000;
 const DEFAULT_UPLOAD_TIMEOUT_MS = 300000;
 const DEFAULT_CACHE_TTL_MS = 30000;
@@ -108,22 +108,16 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
 
   const execute = async (): Promise<T> => {
     const controller = new AbortController();
-    const externalSignal = fetchOptions.signal;
-    const onExternalAbort = () => controller.abort();
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        controller.abort();
-      } else {
-        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-      }
-    }
-
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     try {
       const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
       const res = await fetch(`/api${path}`, {
         ...fetchOptions,
-        signal: controller.signal,
+        signal: method === 'GET' && !skipCache ? controller.signal : (fetchOptions.signal || controller.signal),
         credentials: 'include',
         headers: {
           ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -152,24 +146,46 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
       }
       return data as T;
     } catch (err) {
-      if ((err as Error)?.name === 'AbortError') {
+      if ((err as Error)?.name === 'AbortError' && timedOut) {
         throw new ApiError('Request timed out. Please try again.', 408);
       }
       throw err;
     } finally {
       clearTimeout(timer);
-      if (externalSignal) {
-        externalSignal.removeEventListener('abort', onExternalAbort);
-      }
       if (method === 'GET') {
         inFlightGets.delete(cacheKey);
       }
     }
   };
 
-  const promise = execute();
-  if (method === 'GET' && !skipCache) {
-    inFlightGets.set(cacheKey, promise);
+  const sharedPromise =
+    method === 'GET' && !skipCache ? inFlightGets.get(cacheKey) : undefined;
+  const basePromise = (sharedPromise as Promise<T> | undefined) ?? execute();
+  if (method === 'GET' && !skipCache && !sharedPromise) {
+    inFlightGets.set(cacheKey, basePromise);
   }
-  return promise;
+
+  const externalSignal = fetchOptions.signal;
+  if (!externalSignal) {
+    return basePromise;
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    if (externalSignal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    externalSignal.addEventListener('abort', onAbort, { once: true });
+    basePromise.then(
+      (val) => {
+        externalSignal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        externalSignal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
 }
