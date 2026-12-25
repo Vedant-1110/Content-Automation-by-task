@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Sparkles } from 'lucide-react';
+import { Check, Copy, RotateCcw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, ErrorState, Input } from '../../../components/ui';
 import type { ComposerDraftState } from '../types';
@@ -142,7 +142,19 @@ export function ScriptSection({
   onChange: (patch: Partial<ComposerDraftState>) => void;
 }) {
   const [generating, setGenerating] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleCopyScript = async () => {
+    if (!draft.script.trim()) return;
+    try {
+      await navigator.clipboard.writeText(draft.script);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy script to clipboard.');
+    }
+  };
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState('');
 
@@ -479,9 +491,21 @@ export function ScriptSection({
 
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="composer-script" className="text-[13px] font-medium text-[var(--qs-text)]">
-            Script
-          </label>
+          <div className="flex items-center gap-2">
+            <label htmlFor="composer-script" className="text-[13px] font-medium text-[var(--qs-text)]">
+              Script
+            </label>
+            {draft.script.trim() && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                onClick={handleCopyScript}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--qs-text-secondary)]">
             <span>Target duration: <strong className="text-[var(--qs-text)]">{formatMmSs(draft.durationSec)}</strong></span>
             <span>Estimated duration: <strong className="text-[var(--qs-text)]">{formatMmSs(spokenStats.estSec)}</strong></span>
