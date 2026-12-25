@@ -16,6 +16,16 @@ export interface AuthRequest extends Request {
 }
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret-change-in-prod';
+const AUTH_CACHE_TTL_MS = 60_000;
+const authCache = new Map<string, { user: AuthUser; expiresAt: number }>();
+
+export function invalidateAuthCache(userId?: string): void {
+  if (userId) {
+    authCache.delete(userId);
+  } else {
+    authCache.clear();
+  }
+}
 
 export function signToken(payload: { userId: string; role: Role }): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
@@ -33,12 +43,20 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     }
 
     const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; role: Role };
+    const cached = authCache.get(decoded.userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      req.user = cached.user;
+      next();
+      return;
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
       include: { workspaces: { take: 1, orderBy: { createdAt: 'asc' } } },
     });
 
     if (!user || !user.isActive) {
+      authCache.delete(decoded.userId);
       res.status(401).json({ error: 'Account is inactive or not found' });
       return;
     }
@@ -50,13 +68,15 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
       });
     }
 
-    req.user = {
+    const authUser: AuthUser = {
       id: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
       workspaceId: workspace.id,
     };
+    authCache.set(decoded.userId, { user: authUser, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+    req.user = authUser;
 
     next();
   } catch {

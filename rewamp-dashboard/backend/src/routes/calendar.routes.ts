@@ -61,6 +61,7 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
     prisma.socialVideo.findMany({ where: { socialAccount: { workspaceId }, publishedAt: { not: null } }, include: { socialAccount: { select: { name: true, platform: true } } }, orderBy: { publishedAt: 'desc' } }),
   ]);
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const events: Record<string, unknown>[] = [];
   for (const task of tasks) {
     const startAt = typeof task.startAt === 'string' ? task.startAt : typeof task.dueAt === 'string' ? task.dueAt : '';
@@ -70,14 +71,44 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     let body: Record<string, unknown> = {};
     try { body = JSON.parse(record.body) as Record<string, unknown>; } catch { /* ignore malformed legacy payload */ }
     const targets = body.targets && typeof body.targets === 'object' ? body.targets as Record<string, unknown> : {};
+    const results = body.results && typeof body.results === 'object' ? body.results as Record<string, unknown> : {};
     for (const [platform, target] of Object.entries(targets)) {
       const value = target && typeof target === 'object' ? target as Record<string, unknown> : {};
+      const resObj = results[platform] && typeof results[platform] === 'object' ? results[platform] as Record<string, unknown> : {};
+      const innerRes = resObj.result && typeof resObj.result === 'object' ? resObj.result as Record<string, unknown> : {};
+      const accId = (typeof resObj.accountId === 'string' ? resObj.accountId : null) ||
+        (typeof value.accountId === 'string' ? value.accountId : typeof value.pageId === 'string' ? value.pageId : null);
+      const accountName = (typeof resObj.accountName === 'string' ? resObj.accountName : null) ||
+        (accId ? accountMap.get(accId)?.name || null : null);
+      const url = (typeof resObj.url === 'string' ? resObj.url : undefined) ||
+        (typeof innerRes.url === 'string' ? innerRes.url : undefined) ||
+        (typeof innerRes.permalink === 'string' ? innerRes.permalink : undefined);
+      const platformStatus = typeof resObj.status === 'string' ? resObj.status : undefined;
+      const effectiveStatus = platformStatus === 'success' ? 'published' : platformStatus === 'failed' ? 'failed' : platformStatus === 'scheduled' ? 'scheduled' : record.status.toLowerCase();
       const at =
         typeof value.scheduleAt === 'string'
           ? value.scheduleAt
           : record.scheduledFor?.toISOString() ||
+            (typeof resObj.publishedAt === 'string' ? resObj.publishedAt : undefined) ||
             (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
-      if (inRange(at, from, to)) events.push({ id: `draft-${record.id}-${platform}`, kind: 'content', title: record.title, platform: platform.toUpperCase(), accountId: value.accountId || value.pageId || null, startAt: at, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
+      if (inRange(at, from, to)) {
+        events.push({
+          id: `draft-${record.id}-${platform}`,
+          kind: 'content',
+          title: record.title,
+          platform: platform.toUpperCase(),
+          accountId: accId,
+          accountName,
+          url,
+          platformStatus,
+          error: typeof resObj.error === 'string' ? resObj.error : undefined,
+          startAt: at,
+          status: effectiveStatus,
+          contentId: record.id,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        });
+      }
     }
     const fallbackAt = record.scheduledFor?.toISOString() || (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
     if (Object.keys(targets).length === 0 && inRange(fallbackAt, from, to)) events.push({ id: `draft-${record.id}`, kind: 'content', title: record.title, platform: record.platform, startAt: fallbackAt, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });

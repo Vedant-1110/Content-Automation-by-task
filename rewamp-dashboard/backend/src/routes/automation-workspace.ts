@@ -498,10 +498,10 @@ router.post('/proxy-image', async (req: AuthRequest, res: Response) => {
 router.get('/history', async (req: AuthRequest, res: Response) => {
   try {
   const workspaceId = req.user!.workspaceId;
-  const [contentRecords, youtubeRecords, instagramRecords] = await Promise.all([
+  const [contentRecords, youtubeRecords, instagramRecords, socialAccounts] = await Promise.all([
     prisma.contentDraft.findMany({
       where: { workspaceId },
-      select: { id: true, title: true, platform: true, status: true, scheduledFor: true, createdAt: true, updatedAt: true },
+      select: { id: true, title: true, body: true, platform: true, status: true, scheduledFor: true, createdAt: true, updatedAt: true },
       orderBy: { updatedAt: 'desc' },
       take: 25,
     }),
@@ -517,18 +517,104 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
       orderBy: { updatedAt: 'desc' },
       take: 25,
     }),
+    prisma.socialAccount.findMany({
+      where: { workspaceId },
+      select: { id: true, name: true, platform: true },
+    }),
   ]);
+  const accountMap = new Map(socialAccounts.map((a) => [a.id, a]));
   const items = [
-    ...contentRecords.map((r) => ({
-      id: r.id,
-      source: 'automation' as const,
-      title: r.title,
-      platform: r.platform,
-      status: r.status.toLowerCase(),
-      scheduledFor: r.scheduledFor,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    })),
+    ...contentRecords.map((r) => {
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(r.body) as Record<string, unknown>;
+      } catch {
+        // ignore non-JSON body
+      }
+      const rawResults = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
+      const rawTargets = (parsed.targets && typeof parsed.targets === 'object' ? parsed.targets : {}) as Record<string, Record<string, unknown>>;
+      const platformResults: Array<{
+        platform: string;
+        accountId?: string | null;
+        accountName?: string | null;
+        externalId?: string | null;
+        url?: string | null;
+        status: 'success' | 'scheduled' | 'failed';
+        publishedAt?: string | null;
+        error?: string | null;
+      }> = [];
+
+      for (const plat of ['youtube', 'instagram', 'facebook'] as const) {
+        const resObj = rawResults[plat];
+        const targetObj = rawTargets[plat];
+        if (resObj && typeof resObj === 'object') {
+          const st = resObj.status === 'success' || resObj.status === 'scheduled' || resObj.status === 'failed' ? resObj.status : null;
+          if (!st) continue;
+          const accId = (typeof resObj.accountId === 'string' ? resObj.accountId : null) ||
+            (typeof targetObj?.accountId === 'string' ? targetObj.accountId : typeof targetObj?.pageId === 'string' ? targetObj.pageId : null);
+          const accName = (typeof resObj.accountName === 'string' ? resObj.accountName : null) ||
+            (accId ? accountMap.get(accId)?.name || null : null);
+          const innerRes = (resObj.result && typeof resObj.result === 'object' ? resObj.result : {}) as Record<string, unknown>;
+          const url = (typeof resObj.url === 'string' ? resObj.url : null) ||
+            (typeof innerRes.url === 'string' ? innerRes.url : null) ||
+            (typeof innerRes.permalink === 'string' ? innerRes.permalink : null);
+          const externalId = (typeof resObj.externalId === 'string' ? resObj.externalId : null) ||
+            (typeof innerRes.videoId === 'string' ? innerRes.videoId : null) ||
+            (typeof innerRes.mediaId === 'string' ? innerRes.mediaId : null) ||
+            (typeof innerRes.id === 'string' ? innerRes.id : null);
+          platformResults.push({
+            platform: plat.toUpperCase(),
+            accountId: accId,
+            accountName: accName,
+            externalId,
+            url,
+            status: st,
+            publishedAt: typeof resObj.publishedAt === 'string' ? resObj.publishedAt : r.updatedAt.toISOString(),
+            error: typeof resObj.error === 'string' ? resObj.error : null,
+          });
+        } else if (r.status === 'SCHEDULED' && targetObj && typeof targetObj === 'object') {
+          const accId = typeof targetObj.accountId === 'string' ? targetObj.accountId : typeof targetObj.pageId === 'string' ? targetObj.pageId : null;
+          platformResults.push({
+            platform: plat.toUpperCase(),
+            accountId: accId,
+            accountName: accId ? accountMap.get(accId)?.name || null : null,
+            externalId: null,
+            url: null,
+            status: 'scheduled',
+            publishedAt: typeof targetObj.scheduleAt === 'string' ? targetObj.scheduleAt : r.scheduledFor?.toISOString() || null,
+            error: null,
+          });
+        }
+      }
+
+      const hasSuccess = platformResults.some((p) => p.status === 'success');
+      const hasFailed = platformResults.some((p) => p.status === 'failed');
+      const effectiveStatus = hasSuccess && hasFailed ? 'partly_published' : r.status.toLowerCase();
+      const errorSummary = platformResults
+        .filter((p) => p.status === 'failed' && p.error)
+        .map((p) => `${p.platform}: ${p.error}`)
+        .join(' · ') || null;
+      const thumbs = (parsed.thumbnails && typeof parsed.thumbnails === 'object' ? parsed.thumbnails : {}) as Record<string, unknown>;
+      const thumbnailUrl =
+        (typeof parsed.thumbnail === 'string' ? parsed.thumbnail : null) ||
+        (typeof thumbs.youtube === 'string' ? thumbs.youtube : null) ||
+        (typeof thumbs.instagram === 'string' ? thumbs.instagram : null) ||
+        (typeof thumbs.facebook === 'string' ? thumbs.facebook : null);
+
+      return {
+        id: r.id,
+        source: 'automation' as const,
+        title: r.title,
+        platform: r.platform,
+        status: effectiveStatus,
+        scheduledFor: r.scheduledFor,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        thumbnailUrl,
+        error: errorSummary,
+        platformResults,
+      };
+    }),
     ...youtubeRecords.map((r) => ({
       id: r.id,
       source: 'youtube' as const,
@@ -755,6 +841,9 @@ async function publish(req: AuthRequest, res: Response) {
           status: target.scheduleAt ? 'scheduled' : 'success',
           url: result.url,
           externalId: result.videoId,
+          accountId: a.id,
+          accountName: a.name,
+          publishedAt: new Date().toISOString(),
           result,
         };
       } catch (error) {
@@ -781,7 +870,13 @@ async function publish(req: AuthRequest, res: Response) {
             shareToFeed: target.shareToFeed,
             draftId: input.id,
           });
-          results.instagram = { status: 'scheduled', externalId: result.id };
+          results.instagram = {
+            status: 'scheduled',
+            externalId: result.id,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: target.scheduleAt,
+          };
         } else {
           const result = await publishInstagramReel({
             videoUrl: publicVideoUrl,
@@ -791,7 +886,14 @@ async function publish(req: AuthRequest, res: Response) {
             coverDataUri: igThumb.coverDataUri,
             shareToFeed: target.shareToFeed,
           });
-          results.instagram = { status: 'success', url: result.permalink, externalId: result.mediaId };
+          results.instagram = {
+            status: 'success',
+            url: result.permalink,
+            externalId: result.mediaId,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: new Date().toISOString(),
+          };
         }
       } catch (error) {
         results.instagram = { status: 'failed', error: (error as Error).message };
@@ -815,6 +917,9 @@ async function publish(req: AuthRequest, res: Response) {
             status: 'success',
             url: `https://www.facebook.com/${result.id}`,
             externalId: result.id,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: new Date().toISOString(),
           };
         } else {
           if (!publicVideoUrl) throw new Error('Facebook video requires a public video URL or Cloudinary configuration.');
@@ -826,7 +931,15 @@ async function publish(req: AuthRequest, res: Response) {
             scheduledPublishTime: target.scheduleAt ? Math.floor(new Date(target.scheduleAt).getTime() / 1000) : undefined,
             thumbnailBuffer: fbThumb.buffer,
           });
-          results.facebook = { status: result.scheduled ? 'scheduled' : 'success', url: result.url, externalId: result.id, result };
+          results.facebook = {
+            status: result.scheduled ? 'scheduled' : 'success',
+            url: result.url,
+            externalId: result.id,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: target.scheduleAt || new Date().toISOString(),
+            result,
+          };
         }
       } catch (error) {
         results.facebook = { status: 'failed', error: (error as Error).message };
@@ -882,6 +995,134 @@ async function publish(req: AuthRequest, res: Response) {
 
 router.post('/upload', videoUpload.single('videoFile'), publish);
 router.post('/schedule', videoUpload.single('videoFile'), publish);
+
+router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
+  try {
+    const existing = await prisma.contentDraft.findFirst({
+      where: { id: String(req.params.id), workspaceId: req.user!.workspaceId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(existing.body) as Record<string, unknown>;
+    } catch {
+      res.status(400).json({ error: 'Post has no publishable payload.' });
+      return;
+    }
+    const targets = (parsed.targets && typeof parsed.targets === 'object' ? parsed.targets : {}) as Record<string, Record<string, unknown>>;
+    const results = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
+    const publicVideoUrl = typeof parsed.videoUrl === 'string' ? parsed.videoUrl : undefined;
+    const description = typeof parsed.description === 'string' ? parsed.description : '';
+    const caption = typeof parsed.caption === 'string' ? parsed.caption : '';
+
+    const failedPlatforms = (['youtube', 'instagram', 'facebook'] as const).filter(
+      (p) => results[p]?.status === 'failed' && targets[p]
+    );
+    if (failedPlatforms.length === 0) {
+      res.status(400).json({ error: 'No failed platforms to retry.' });
+      return;
+    }
+
+    const jobs: Promise<void>[] = [];
+    if (failedPlatforms.includes('youtube')) {
+      results.youtube = {
+        ...results.youtube,
+        status: 'failed',
+        error: 'YouTube retry requires re-uploading the video file in Composer.',
+      };
+    }
+
+    if (failedPlatforms.includes('instagram')) {
+      jobs.push((async () => {
+        try {
+          const target = targets.instagram!;
+          const a = await account(req, String(target.accountId || ''), 'INSTAGRAM');
+          if (!publicVideoUrl) throw new Error('Instagram requires a public video URL or Cloudinary configuration.');
+          const result = await publishInstagramReel({
+            videoUrl: publicVideoUrl,
+            caption,
+            socialAccountId: a.id,
+            shareToFeed: target.shareToFeed !== false,
+          });
+          results.instagram = {
+            status: 'success',
+            url: result.permalink,
+            externalId: result.mediaId,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: new Date().toISOString(),
+          };
+        } catch (err) {
+          results.instagram = { status: 'failed', error: (err as Error).message };
+        }
+      })());
+    }
+
+    if (failedPlatforms.includes('facebook')) {
+      jobs.push((async () => {
+        try {
+          const target = targets.facebook!;
+          const a = await account(req, String(target.pageId || ''), 'FACEBOOK');
+          const fullFbText = String(target.description || description || caption || '');
+          if (target.publishType === 'post') {
+            const msg = [String(target.title || existing.title), fullFbText].filter(Boolean).join('\n\n');
+            const result = await publishFacebookPost(a.id, msg);
+            results.facebook = {
+              status: 'success',
+              url: `https://www.facebook.com/${result.id}`,
+              externalId: result.id,
+              accountId: a.id,
+              accountName: a.name,
+              publishedAt: new Date().toISOString(),
+            };
+          } else {
+            if (!publicVideoUrl) throw new Error('Facebook video requires a public video URL or Cloudinary configuration.');
+            const result = await publishFacebookVideo({
+              socialAccountId: a.id,
+              videoUrl: publicVideoUrl,
+              title: String(target.title || existing.title),
+              description: fullFbText,
+            });
+            results.facebook = {
+              status: result.scheduled ? 'scheduled' : 'success',
+              url: result.url,
+              externalId: result.id,
+              accountId: a.id,
+              accountName: a.name,
+              publishedAt: new Date().toISOString(),
+              result,
+            };
+          }
+        } catch (err) {
+          results.facebook = { status: 'failed', error: (err as Error).message };
+        }
+      })());
+    }
+
+    await Promise.allSettled(jobs);
+    const status = resultStatus(results);
+    const nextBody = JSON.stringify({ ...parsed, results });
+    await prisma.contentDraft.update({
+      where: { id: existing.id },
+      data: {
+        body: nextBody,
+        status: status === 'completed' ? 'PUBLISHED' : status === 'partial' ? 'SCHEDULED' : 'FAILED',
+      },
+    });
+    const errorSummary = summarizePublishFailure(results);
+    res.status(status === 'failed' ? 502 : 200).json({
+      automationId: existing.id,
+      status,
+      results,
+      ...(errorSummary ? { error: errorSummary } : {}),
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Retry failed.' });
+  }
+});
 
 router.put('/:id', async (req: AuthRequest, res: Response) => {
   const contentId = String(req.params.id);

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Calendar as CalendarIcon, List, Plus, Trash2, Copy } from 'lucide-react';
+import { Calendar as CalendarIcon, List, Plus, Trash2, Copy, RotateCw } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { PlatformBadges, type PlatformPublishResult } from './PlatformBadges';
 import {
   Button,
   EmptyState,
@@ -25,6 +26,7 @@ interface ContentItem {
   updatedAt: string;
   scheduledAt?: string | null;
   error?: string | null;
+  platformResults?: PlatformPublishResult[];
 }
 
 const STATUS_TONE: Record<string, StatusTone> = {
@@ -52,6 +54,7 @@ export function ContentPage() {
   const [bulkTimes, setBulkTimes] = useState<Record<string, string>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const loadItems = async () => {
     setLoading(true);
@@ -133,6 +136,20 @@ export function ContentPage() {
       setItems((prev) => prev.filter((x) => x.id !== id));
     } catch (err) {
       setError((err as Error).message || 'Could not delete post.');
+    }
+  };
+
+  const retryFailed = async (id: string) => {
+    setRetryingId(id);
+    setError(null);
+    try {
+      await apiFetch(`/automation/${id}/retry`, { method: 'POST' });
+      await loadItems();
+    } catch (err) {
+      setError((err as Error).message || 'Could not retry failed platforms.');
+      await loadItems();
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -276,7 +293,23 @@ export function ContentPage() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <StatusChip label={st.replace('_', ' ')} tone={STATUS_TONE[st] || 'neutral'} />
+                      <PlatformBadges results={item.platformResults} postStatus={st} />
+                      <StatusChip
+                        label={st === 'PARTLY_PUBLISHED' ? 'Partially Published' : st.replace('_', ' ')}
+                        tone={STATUS_TONE[st] || 'neutral'}
+                      />
+                      {(st === 'PARTLY_PUBLISHED' || st === 'FAILED') &&
+                        item.platformResults?.some((p) => p.status === 'failed') && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={retryingId === item.id}
+                            icon={<RotateCw className="h-3.5 w-3.5" />}
+                            onClick={() => retryFailed(item.id)}
+                          >
+                            Retry failed
+                          </Button>
+                        )}
                       <Menu
                         items={[
                           {

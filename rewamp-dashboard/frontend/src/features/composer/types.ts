@@ -38,6 +38,7 @@ export interface ComposerDraftState {
   videoSize?: number;
   thumbnailUrl: string;
   thumbnailPrompt?: string;
+  thumbnailComponents?: Array<{ name: string; description: string; role: string }>;
   caption: string;
   hashtags: string[];
   platformOverrides: {
