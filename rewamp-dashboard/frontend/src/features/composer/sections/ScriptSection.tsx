@@ -16,8 +16,6 @@ const DURATION_PRESETS = [
   { label: '8 minutes', value: 480 },
   { label: '10 minutes', value: 600 },
   { label: '15 minutes', value: 900 },
-  { label: '20 minutes', value: 1200 },
-  { label: '30 minutes', value: 1800 },
 ];
 
 const LANGUAGES = [
@@ -158,8 +156,16 @@ export function ScriptSection({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState('');
 
-  const isPresetDuration = DURATION_PRESETS.some((p) => p.value === draft.durationSec);
-  const [customDurationMode, setCustomDurationMode] = useState(!isPresetDuration);
+  const selectedPresetValue = useMemo(() => {
+    if (DURATION_PRESETS.some((p) => p.value === draft.durationSec)) {
+      return String(draft.durationSec);
+    }
+    const clamped = Math.min(900, Math.max(15, draft.durationSec || 60));
+    const nearest = DURATION_PRESETS.reduce((prev, curr) =>
+      Math.abs(curr.value - clamped) < Math.abs(prev.value - clamped) ? curr : prev
+    );
+    return String(nearest.value);
+  }, [draft.durationSec]);
 
   const effectiveLanguage =
     draft.language === 'Custom' ? draft.customLanguage || 'English' : draft.language;
@@ -187,7 +193,7 @@ export function ScriptSection({
       action === 'Shorten'
         ? Math.max(15, Math.round(draft.durationSec * 0.75))
         : action === 'Expand'
-          ? Math.min(1800, Math.round(draft.durationSec * 1.25))
+          ? Math.min(900, Math.round(draft.durationSec * 1.25))
           : draft.durationSec;
     const nextTargetWords = Math.max(20, Math.round((nextDurationSec / 60) * wpm));
 
@@ -303,15 +309,8 @@ export function ScriptSection({
         <div>
           <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">Duration</label>
           <select
-            value={customDurationMode ? 'custom' : String(draft.durationSec)}
-            onChange={(e) => {
-              if (e.target.value === 'custom') {
-                setCustomDurationMode(true);
-              } else {
-                setCustomDurationMode(false);
-                onChange({ durationSec: Number(e.target.value) });
-              }
-            }}
+            value={selectedPresetValue}
+            onChange={(e) => onChange({ durationSec: Number(e.target.value) })}
             className="h-10 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-sm"
           >
             {DURATION_PRESETS.map((p) => (
@@ -319,7 +318,6 @@ export function ScriptSection({
                 {p.label}
               </option>
             ))}
-            <option value="custom">Custom duration</option>
           </select>
         </div>
 
@@ -370,34 +368,6 @@ export function ScriptSection({
       </div>
 
       {/* Conditional Custom Inputs */}
-      {customDurationMode && (
-        <div className="grid grid-cols-2 gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
-          <Input
-            label="Minutes"
-            type="number"
-            min={0}
-            max={60}
-            value={Math.floor(draft.durationSec / 60)}
-            onChange={(e) => {
-              const mins = Math.max(0, Math.min(60, Number(e.target.value) || 0));
-              const secs = draft.durationSec % 60;
-              onChange({ durationSec: Math.max(10, mins * 60 + secs) });
-            }}
-          />
-          <Input
-            label="Seconds"
-            type="number"
-            min={0}
-            max={59}
-            value={draft.durationSec % 60}
-            onChange={(e) => {
-              const secs = Math.max(0, Math.min(59, Number(e.target.value) || 0));
-              const mins = Math.floor(draft.durationSec / 60);
-              onChange({ durationSec: Math.max(10, mins * 60 + secs) });
-            }}
-          />
-        </div>
-      )}
 
       {(draft.language === 'Hindi' || draft.language === 'Hinglish') && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
