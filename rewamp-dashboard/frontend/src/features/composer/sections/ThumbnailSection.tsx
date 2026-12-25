@@ -20,9 +20,9 @@ function buildCompactContext(draft: ComposerDraftState): string {
   if (p?.painPoint?.trim()) parts.push(`Pain point: ${p.painPoint.trim()}`);
   if (p?.proofOrExample?.trim()) parts.push(`Example: ${p.proofOrExample.trim()}`);
   if (draft.videoName?.trim()) parts.push(`Video file: ${draft.videoName.trim()}`);
-  if (draft.script.trim()) parts.push(`Script: ${draft.script.trim().slice(0, 600)}`);
+  if (draft.script.trim()) parts.push(`Script:\n${draft.script.trim().slice(0, 6000)}`);
 
-  return parts.join('\n').slice(0, 1100);
+  return parts.join('\n').slice(0, 6800);
 }
 
 export function ThumbnailSection({
@@ -35,6 +35,12 @@ export function ThumbnailSection({
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [addUserFace, setAddUserFace] = useState(false);
+  const [headlineRec, setHeadlineRec] = useState<{
+    primary: string;
+    alternative?: string;
+    placement: string;
+    contrastStyle: string;
+  } | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [externalNotice, setExternalNotice] = useState<string | null>(null);
   const [platform, setPlatform] = useState<ThumbnailPlatform>('youtube');
@@ -62,12 +68,16 @@ export function ThumbnailSection({
     setGeneratingPrompt(true);
     setError(null);
     try {
-      const typographyNote =
-        '\n\nPhotorealistic & Typography requirement: Use authentic, real-world photography (natural skin texture, realistic lighting, real environment—no CGI, no plastic skin, no neon rim lights, no 3D/8K buzzwords). Include an exact 2-6 word high-CTR primary headline (in the same language as the brief), bold readable font, high-contrast colour, dynamic positioning, and mobile readability.';
-      const faceNote = addUserFace
-        ? '\n\nVisual requirement: Feature the creator\'s actual face from their attached reference photograph as a main, prominent, realistic visual element—describe their facial expression, pose, positioning, lighting, and composition while preserving their recognizable facial identity.'
-        : '';
-      const res = await apiFetch<{ prompt?: string; error?: string }>('/automation/thumbnail', {
+      const res = await apiFetch<{
+        prompt?: string;
+        headlineRecommendation?: {
+          primary: string;
+          alternative?: string;
+          placement: string;
+          contrastStyle: string;
+        };
+        error?: string;
+      }>('/automation/thumbnail', {
         method: 'POST',
         body: JSON.stringify({
           mode: 'script_prompt',
@@ -77,19 +87,25 @@ export function ThumbnailSection({
           contentType: activePreset.contentType,
           targetWidth: activePreset.width,
           targetHeight: activePreset.height,
-          includeUserFace: addUserFace,
           prompt: draft.thumbnailPrompt?.trim() || undefined,
           brief: {
             title: draft.title,
             topic: draft.topic.trim() || draft.title.trim(),
-            script: `${context}${typographyNote}${faceNote}\n\nPlatform & Safe Zone (${activePreset.platform} ${activePreset.label}, ${activePreset.width}x${activePreset.height}, ${activePreset.aspectRatio}): ${activePreset.safeZoneHint}`,
+            script: draft.script.trim().slice(0, 6000) || context,
             niche: draft.nicheName,
+            language: draft.language,
+            tone: draft.tone,
+            personalization: draft.personalize,
             includeUserFace: addUserFace,
+            previousPrompt: draft.thumbnailPrompt?.trim() || undefined,
           },
         }),
       });
       if (res.prompt?.trim()) {
         onChange({ thumbnailPrompt: res.prompt.trim() });
+        if (res.headlineRecommendation) {
+          setHeadlineRec(res.headlineRecommendation);
+        }
       } else {
         setError(res.error || 'Could not draft a thumbnail prompt.');
       }
@@ -304,6 +320,24 @@ export function ThumbnailSection({
         <p className="text-[11px] text-[var(--qs-text-secondary)]">
           Enable Add my face to include facial reference instructions in the generated prompt. Copy the prompt and attach your photo when using an external image generator.
         </p>
+
+        {headlineRec && (
+          <div className="rounded-lg border border-black/10 dark:border-white/10 bg-[var(--qs-raised)] p-2.5 text-xs space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--qs-text)]">
+                Recommended Headline: &ldquo;{headlineRec.primary}&rdquo;
+              </span>
+              {headlineRec.alternative && (
+                <span className="text-[11px] text-[var(--qs-text-secondary)]">
+                  Alt: &ldquo;{headlineRec.alternative}&rdquo;
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--qs-text-secondary)]">
+              {headlineRec.placement} · {headlineRec.contrastStyle}
+            </p>
+          </div>
+        )}
 
         {draft.thumbnailPrompt?.trim() && (
           <div className="pt-2.5 border-t border-black/10 dark:border-white/10 space-y-2">

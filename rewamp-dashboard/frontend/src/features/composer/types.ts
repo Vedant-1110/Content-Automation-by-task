@@ -39,6 +39,13 @@ export interface ComposerDraftState {
   thumbnailUrl: string;
   thumbnailPrompt?: string;
   thumbnailComponents?: Array<{ name: string; description: string; role: string }>;
+  scriptSources?: Array<{
+    title: string;
+    publisher: string;
+    publishedAt?: string;
+    url: string;
+    claim: string;
+  }>;
   caption: string;
   hashtags: string[];
   platformOverrides: {

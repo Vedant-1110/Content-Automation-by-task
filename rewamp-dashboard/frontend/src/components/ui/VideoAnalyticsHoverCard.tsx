@@ -4,19 +4,20 @@ import { BarChart3 } from 'lucide-react';
 export interface VideoAnalyticsData {
   title: string;
   platform?: string;
-  viewCount?: number;
-  likeCount?: number;
-  commentCount?: number;
-  engagementRate?: number;
+  viewCount?: number | null;
+  likeCount?: number | null;
+  commentCount?: number | null;
+  engagementRate?: number | null;
   trendScore?: number;
   growthPercent?: number;
   classification?: string;
   lastSeenAt?: string | null;
-  viewsPerDay?: number;
+  viewsPerDay?: number | null;
   publishedAt?: string | null;
 }
 
-function formatCompact(n = 0): string {
+function formatCompact(n?: number | null): string {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return 'Unavailable';
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -60,21 +61,21 @@ export function VideoAnalyticsHoverCard({
 
   useEffect(() => () => clearTimer(), []);
 
-  const views = data.viewCount || 0;
-  const likes = data.likeCount || 0;
-  const comments = data.commentCount || 0;
+  const views = typeof data.viewCount === 'number' ? data.viewCount : null;
+  const likes = typeof data.likeCount === 'number' ? data.likeCount : null;
+  const comments = typeof data.commentCount === 'number' ? data.commentCount : null;
   const engRate =
     typeof data.engagementRate === 'number'
       ? data.engagementRate
-      : views > 0
-        ? ((likes + comments) / views) * 100
-        : 0;
+      : views !== null && views > 0 && (likes !== null || comments !== null)
+        ? (((likes ?? 0) + (comments ?? 0)) / views) * 100
+        : null;
 
-  const maxBar = Math.max(1, views, likes * 10, comments * 50);
+  const maxBar = Math.max(1, views ?? 0, (likes ?? 0) * 10, (comments ?? 0) * 50);
   const bars = [
-    { label: 'Views', value: views, pct: Math.min(100, Math.round((views / maxBar) * 100)) },
-    { label: 'Likes', value: likes, pct: Math.min(100, Math.round((likes / maxBar) * 100)) },
-    { label: 'Comments', value: comments, pct: Math.min(100, Math.round((comments / maxBar) * 100)) },
+    { label: 'Views', value: views, pct: views !== null && views > 0 ? Math.min(100, Math.round((views / maxBar) * 100)) : 0 },
+    { label: 'Likes', value: likes, pct: likes !== null && likes > 0 ? Math.min(100, Math.round((likes / maxBar) * 100)) : 0 },
+    { label: 'Comments', value: comments, pct: comments !== null && comments > 0 ? Math.min(100, Math.round((comments / maxBar) * 100)) : 0 },
   ];
 
   return (
@@ -103,17 +104,24 @@ export function VideoAnalyticsHoverCard({
               Video Analytics
             </span>
             {typeof data.trendScore === 'number' && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">
-                {data.trendScore.toFixed(2)}/100
+              <span
+                title="Internal discovery score"
+                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300"
+              >
+                Score {Math.round(data.trendScore)}/100
                 {typeof data.growthPercent === 'number' && data.growthPercent !== 0
                   ? ` (${data.growthPercent > 0 ? '+' : ''}${data.growthPercent.toFixed(2)}%)`
                   : ''}
               </span>
             )}
           </div>
-          {(data.classification || data.lastSeenAt) && (
+          {(data.classification || data.publishedAt || data.lastSeenAt) && (
             <div className="flex items-center justify-between text-[10px] text-slate-500">
-              {data.classification && <span className="capitalize font-medium">Status: {data.classification}</span>}
+              {data.classification ? (
+                <span className="capitalize font-medium">Status: {data.classification}</span>
+              ) : data.publishedAt ? (
+                <span>Published {new Date(data.publishedAt).toLocaleDateString()}</span>
+              ) : <span />}
               {data.lastSeenAt && <span>Updated {new Date(data.lastSeenAt).toLocaleDateString()}</span>}
             </div>
           )}
@@ -145,7 +153,7 @@ export function VideoAnalyticsHoverCard({
                 <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500"
-                    style={{ width: `${Math.max(4, b.pct)}%` }}
+                    style={{ width: `${b.pct}%` }}
                   />
                 </div>
               </div>
@@ -153,9 +161,14 @@ export function VideoAnalyticsHoverCard({
           </div>
 
           <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500">
-            <span>Engagement: <strong className="text-emerald-600">{engRate.toFixed(2)}%</strong></span>
+            <span>
+              Engagement:{' '}
+              <strong className="text-emerald-600">
+                {engRate !== null ? `${engRate.toFixed(2)}%` : 'Unavailable'}
+              </strong>
+            </span>
             {typeof data.viewsPerDay === 'number' && data.viewsPerDay > 0 && (
-              <span>Est. {formatCompact(data.viewsPerDay)}/day</span>
+              <span>Est. avg {formatCompact(data.viewsPerDay)}/day</span>
             )}
           </div>
         </div>

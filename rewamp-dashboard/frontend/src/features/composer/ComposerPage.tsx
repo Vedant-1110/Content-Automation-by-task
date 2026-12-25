@@ -121,6 +121,9 @@ export function ComposerPage() {
           thumbnailUrl:
             (rawBody.thumbnailUrl as string) || (rawBody.thumbnail as string) || prev.thumbnailUrl,
           thumbnailPrompt: (rawBody.thumbnailPrompt as string) || prev.thumbnailPrompt,
+          scriptSources: Array.isArray(rawBody.scriptSources)
+            ? (rawBody.scriptSources as ComposerDraftState['scriptSources'])
+            : prev.scriptSources,
           scriptVersion:
             typeof rawBody.scriptVersion === 'number' ? rawBody.scriptVersion : prev.scriptVersion,
           thumbnailGeneratedForVersion:

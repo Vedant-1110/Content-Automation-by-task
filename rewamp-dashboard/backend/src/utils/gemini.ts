@@ -1,3 +1,31 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export interface GeminiTelemetry {
+  apiCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  modelsUsed: string[];
+  finishReasons: string[];
+}
+
+const telemetryStorage = new AsyncLocalStorage<GeminiTelemetry>();
+
+export async function withGeminiTelemetry<T>(
+  fn: () => Promise<T>
+): Promise<{ result: T; telemetry: GeminiTelemetry }> {
+  const telemetry: GeminiTelemetry = {
+    apiCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    modelsUsed: [],
+    finishReasons: [],
+  };
+  const result = await telemetryStorage.run(telemetry, fn);
+  return { result, telemetry };
+}
+
 const DEFAULT_MODELS = [
   process.env.GEMINI_TEXT_MODEL,
   'gemini-3-flash-preview',
@@ -54,9 +82,16 @@ async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export interface GeminiJsonOptions {
+  models?: string[];
+  timeoutMs?: number;
+  maxOutputTokens?: number;
+  responseSchema?: Record<string, unknown>;
+}
+
 export async function geminiJsonParts(
   parts: GeminiPart[],
-  opts?: { models?: string[]; timeoutMs?: number; maxOutputTokens?: number }
+  opts?: GeminiJsonOptions
 ): Promise<unknown> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -67,6 +102,9 @@ export async function geminiJsonParts(
   let lastError = 'Gemini request failed.';
 
   for (const model of candidateModels) {
+    let useSchema = Boolean(opts?.responseSchema);
+    let maxTokens = opts?.maxOutputTokens;
+
     for (let attempt = 0; attempt < 2; attempt++) {
       let r: Response;
       try {
@@ -83,26 +121,67 @@ export async function geminiJsonParts(
               contents: [{ parts }],
               generationConfig: {
                 responseMimeType: 'application/json',
-                ...(opts?.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
+                ...(useSchema && opts?.responseSchema ? { responseSchema: opts.responseSchema } : {}),
+                ...(maxTokens ? { maxOutputTokens: maxTokens } : {}),
               },
             }),
           }
         );
       } catch (err) {
-        lastError = `Gemini ${model}: ${(err as Error).message}`;
+        const msg = (err as Error).message || 'Network error';
+        const isTimeout = (err as Error).name === 'TimeoutError' || /timeout|aborted/i.test(msg);
+        lastError = isTimeout
+          ? `Gemini request timed out on ${model} (${opts?.timeoutMs ?? 60000}ms).`
+          : `Gemini ${model}: ${msg}`;
         break;
       }
 
       if (r.ok) {
         const data = (await r.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+          usageMetadata?: {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            totalTokenCount?: number;
+          };
         };
-        const text = data.candidates?.[0]?.content?.parts?.at(-1)?.text;
-        if (!text) throw new Error(`Gemini (${model}) returned an empty response.`);
+        const candidate = data.candidates?.[0];
+        const finishReason = candidate?.finishReason || 'UNKNOWN';
+        const activeTelemetry = telemetryStorage.getStore();
+        if (activeTelemetry) {
+          activeTelemetry.apiCalls += 1;
+          activeTelemetry.inputTokens += data.usageMetadata?.promptTokenCount || 0;
+          activeTelemetry.outputTokens += data.usageMetadata?.candidatesTokenCount || 0;
+          activeTelemetry.totalTokens += data.usageMetadata?.totalTokenCount || 0;
+          if (!activeTelemetry.modelsUsed.includes(model)) {
+            activeTelemetry.modelsUsed.push(model);
+          }
+          activeTelemetry.finishReasons.push(finishReason);
+        }
+
+        const text = candidate?.content?.parts?.at(-1)?.text;
+        if (!text) {
+          if (finishReason === 'SAFETY' || finishReason === 'RECITATION' || finishReason === 'BLOCKLIST') {
+            throw new Error(`Gemini blocked script generation (${finishReason}). Please adjust the topic or tone.`);
+          }
+          lastError = `Gemini (${model}) returned an empty response (finishReason=${finishReason}).`;
+          continue;
+        }
         try {
           return parseGeminiJsonPayload(text);
         } catch (parseErr) {
-          lastError = `Gemini ${model}: ${(parseErr as Error).message}`;
+          if (finishReason === 'MAX_TOKENS') {
+            lastError = `AI output token limit reached on ${model} before completing JSON response (finishReason=MAX_TOKENS).`;
+            if (attempt === 0 && maxTokens && maxTokens < 32768) {
+              maxTokens = Math.min(32768, Math.round(maxTokens * 1.6));
+              continue;
+            }
+          } else {
+            lastError = `Invalid JSON format from Gemini ${model} (finishReason=${finishReason}): ${(parseErr as Error).message}`;
+          }
           continue;
         }
       }
@@ -115,7 +194,16 @@ export async function geminiJsonParts(
         detail = bodyText.slice(0, 180);
       }
 
-      lastError = `Gemini ${model} (${r.status}): ${detail || 'Rate limit or quota exceeded.'}`;
+      // If this model rejects responseSchema with 400, retry once without responseSchema
+      if (r.status === 400 && useSchema && /schema|response_schema|responseSchema/i.test(detail)) {
+        useSchema = false;
+        continue;
+      }
+
+      lastError =
+        r.status === 429
+          ? `Gemini rate limit exceeded (${model}, 429): ${detail || 'Please try again shortly.'}`
+          : `Gemini ${model} (${r.status}): ${detail || 'Request failed.'}`;
 
       if (r.status === 429 || r.status === 503) {
         const retryHeader = Number(r.headers.get('retry-after'));
@@ -136,7 +224,7 @@ export async function geminiJsonParts(
 
 export async function geminiJson(
   prompt: string,
-  opts?: { models?: string[]; timeoutMs?: number; maxOutputTokens?: number }
+  opts?: GeminiJsonOptions
 ): Promise<unknown> {
   return geminiJsonParts([{ text: prompt }], opts);
 }

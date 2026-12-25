@@ -7,7 +7,7 @@ import ffmpeg from 'ffmpeg-static';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { queryTrendingItems } from './trendingRead.service.js';
-import { geminiJson } from '../utils/gemini.js';
+import { geminiJson, withGeminiTelemetry } from '../utils/gemini.js';
 import { generateImageWithCloudflareFlux } from './cloudflare-image.service.js';
 import {
   analyzeSelectedReferences,
@@ -26,11 +26,18 @@ import {
   synchronizeScriptTimestamps,
 } from './script-duration.service.js';
 import {
+  buildDurationStrategyGuidance,
+  buildLanguageBalanceGuidance,
+  buildNewsReportingGuidance,
   buildNicheWritingGuidance,
   buildToneProgressionGuidance,
+  checkRequiredTopicCoverage,
+  detectCrossSectionRepetition,
+  evaluateFinalScriptQuality,
   HUMAN_NARRATION_RULES,
   validateScriptQuality,
 } from './script-quality.service.js';
+import { buildInternalFactSheet } from './script-grounding.service.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -319,6 +326,171 @@ Return ONLY a single concise descriptive image generation prompt (under 110 word
   return userPrompt;
 }
 
+const SCRIPT_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    script: { type: 'STRING' },
+  },
+  required: ['script'],
+};
+
+const BLUEPRINT_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    centralPremise: { type: 'STRING' },
+    openingHook: { type: 'STRING' },
+    finalPayoff: { type: 'STRING' },
+    emotionalArc: { type: 'STRING' },
+    sections: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          purpose: { type: 'STRING' },
+          keyPoints: { type: 'ARRAY', items: { type: 'STRING' } },
+          emotionalBeat: { type: 'STRING' },
+          transitionToNext: { type: 'STRING' },
+        },
+        required: ['title', 'purpose'],
+      },
+    },
+  },
+  required: ['centralPremise', 'openingHook', 'finalPayoff', 'emotionalArc', 'sections'],
+};
+
+const SECTION_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    sectionScript: { type: 'STRING' },
+    memoryDelta: {
+      type: 'OBJECT',
+      properties: {
+        newFactsOrEvents: { type: 'ARRAY', items: { type: 'STRING' } },
+        examplesUsed: { type: 'ARRAY', items: { type: 'STRING' } },
+        resolvedQuestions: { type: 'ARRAY', items: { type: 'STRING' } },
+        newOpenQuestions: { type: 'ARRAY', items: { type: 'STRING' } },
+        currentEmotionalState: { type: 'STRING' },
+      },
+    },
+  },
+  required: ['sectionScript'],
+};
+
+function toStringArray(val: unknown): string[] {
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          return String(obj.name || obj.title || obj.label || obj.text || JSON.stringify(obj)).trim();
+        }
+        return String(item ?? '').trim();
+      })
+      .filter(Boolean);
+  }
+  if (typeof val === 'string' && val.trim()) return [val.trim()];
+  return [];
+}
+
+function normalizeBlueprintResponse(raw: unknown) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid AI response format: blueprint object was empty.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
+  const sections = rawSections
+    .map((s, idx) => {
+      if (!s || typeof s !== 'object') return null;
+      const item = s as Record<string, unknown>;
+      const title = String(item.title || item.heading || item.name || `Section ${idx + 1}`).trim();
+      const purpose = String(
+        item.purpose || item.summary || item.goal || item.objective || item.description || title
+      ).trim();
+      return {
+        title,
+        purpose,
+        keyPoints: toStringArray(item.keyPoints ?? item.points ?? item.topics),
+        emotionalBeat: String(item.emotionalBeat || item.tone || '').trim(),
+        transitionToNext: String(item.transitionToNext || item.transition || '').trim(),
+      };
+    })
+    .filter((s): s is NonNullable<typeof s> => Boolean(s && s.title && s.purpose));
+
+  if (sections.length < 2) {
+    throw new Error('Incomplete script generation: blueprint did not include enough sections.');
+  }
+
+  const rawStoryBible = obj.storyBible && typeof obj.storyBible === 'object'
+    ? (obj.storyBible as Record<string, unknown>)
+    : null;
+  const rawSpine = obj.informationalSpine && typeof obj.informationalSpine === 'object'
+    ? (obj.informationalSpine as Record<string, unknown>)
+    : null;
+
+  return {
+    centralPremise: String(obj.centralPremise || obj.premise || obj.thesis || sections[0].purpose).trim(),
+    openingHook: String(obj.openingHook || obj.hook || sections[0].purpose).trim(),
+    finalPayoff: String(obj.finalPayoff || obj.payoff || obj.conclusion || sections[sections.length - 1].purpose).trim(),
+    emotionalArc: String(obj.emotionalArc || obj.arc || 'Steady progression').trim(),
+    storyBible: rawStoryBible
+      ? {
+          characters: toStringArray(rawStoryBible.characters ?? rawStoryBible.protagonist),
+          setting: String(rawStoryBible.setting || '').trim(),
+          coreConflict: String(rawStoryBible.coreConflict || rawStoryBible.antagonist || '').trim(),
+        }
+      : undefined,
+    informationalSpine: rawSpine
+      ? {
+          centralThesis: String(rawSpine.centralThesis || rawSpine.thesis || '').trim(),
+          keyTerms: toStringArray(rawSpine.keyTerms ?? rawSpine.primaryDataPoints),
+        }
+      : undefined,
+    sections,
+  };
+}
+
+function normalizeSectionResponse(raw: unknown) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid AI response format: section object was empty.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const sectionScript = String(
+    obj.sectionScript || obj.script || obj.content || obj.text || ''
+  ).trim();
+  if (!sectionScript) {
+    throw new Error('Incomplete script generation: section script text was empty.');
+  }
+  const md = obj.memoryDelta && typeof obj.memoryDelta === 'object'
+    ? (obj.memoryDelta as Record<string, unknown>)
+    : null;
+  return {
+    sectionScript,
+    memoryDelta: md
+      ? {
+          newFactsOrEvents: toStringArray(md.newFactsOrEvents),
+          examplesUsed: toStringArray(md.examplesUsed),
+          resolvedQuestions: toStringArray(md.resolvedQuestions),
+          newOpenQuestions: toStringArray(md.newOpenQuestions),
+          currentEmotionalState: String(md.currentEmotionalState || '').trim(),
+        }
+      : undefined,
+  };
+}
+
+function normalizeScriptResponse(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid AI response format: script object was empty.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const script = String(obj.script || obj.sectionScript || obj.content || obj.text || '').trim();
+  if (!script) {
+    throw new Error('Incomplete script generation: returned script was empty.');
+  }
+  return script;
+}
+
 export async function generateAutomationScripts(
   scope: Scope,
   input: {
@@ -328,10 +500,45 @@ export async function generateAutomationScripts(
   },
   loadContext = loadCreatorContext
 ) {
-  const [ctx, referenceBreakdowns] = await Promise.all([
+  const explicitTopic = String(input.brief.topic || '').trim();
+  const explicitNiche = String(input.brief.niche || '').trim();
+  const explicitLanguage = String(input.brief.language || '').trim();
+  const explicitTone = String(input.brief.tone || '').trim();
+  const effectiveFormat = String(input.brief.scriptFormat || 'Auto — AI Recommended').trim();
+  const targetCountry = typeof input.brief.targetCountry === 'string' ? input.brief.targetCountry.trim() : '';
+
+  const [ctx, referenceBreakdowns, factSheet] = await Promise.all([
     loadContext(scope),
     analyzeSelectedReferences(input.brief).catch(() => []),
+    buildInternalFactSheet({
+      topic: explicitTopic,
+      niche: explicitNiche,
+      format: effectiveFormat,
+      country: targetCountry,
+    }).catch(() => ({
+      requiresGrounding: false,
+      verifiedAvailable: true,
+      groundingSummary: '',
+      verifiedFacts: [],
+      unverifiedOrSpeculativeNotes: [],
+      sources: [],
+      requiredTopics: [],
+    })),
   ]);
+
+  const isNewsMode = /news|trending|anchor/i.test(`${effectiveFormat} ${explicitTone}`);
+  const newsReportingGuidance = buildNewsReportingGuidance(isNewsMode, factSheet.verifiedAvailable);
+  const compactFactSheetInstruction = factSheet.requiresGrounding
+    ? ` VERIFIED INTERNAL FACT SHEET (do NOT print metadata/URLs in spoken dialogue; use ONLY verified numbers/dates and qualify expectations): ${JSON.stringify({
+        summary: factSheet.groundingSummary,
+        verifiedFacts: factSheet.verifiedFacts.slice(0, 8),
+        cautions: factSheet.unverifiedOrSpeculativeNotes.slice(0, 4),
+      })}`
+    : '';
+  const requiredTopicInstruction =
+    factSheet.requiredTopics.length > 0
+      ? ` MANDATORY TOPIC COVERAGE: Meaningfully cover ALL of these entities/subjects from the topic without omitting any from the body or conclusion: ${factSheet.requiredTopics.join(', ')}.`
+      : '';
   const refInstruction = buildReferenceGroundingInstruction(referenceBreakdowns);
   const useNicheBrief = referenceBreakdowns.length === 0 || Boolean(input.brief.selectedPillar);
   const cleanBrief = useNicheBrief
@@ -349,7 +556,6 @@ export async function generateAutomationScripts(
   }).slice(0, 55000);
 
   const target = input.targetPlatform || 'unified';
-  const targetCountry = typeof input.brief.targetCountry === 'string' ? input.brief.targetCountry.trim() : '';
   const countryInstruction =
     targetCountry && targetCountry !== 'WW'
       ? ` Target Audience Country: ${targetCountry}. Adapt cultural references, local expressions, regional examples, and currency where applicable, while strictly respecting the user-selected language (do not assume everyone in ${targetCountry} speaks the same language).`
@@ -392,8 +598,6 @@ export async function generateAutomationScripts(
         .join('')
     : ' IMPORTANT: Do NOT invent any personal stories, client testimonials, or unverified statistics.';
 
-  const explicitTopic = String(input.brief.topic || '').trim();
-  const explicitNiche = String(input.brief.niche || '').trim();
   const topicDriftGuard = explicitTopic
     ? ` STRICT TOPIC & NICHE: The script MUST be 100% about "${explicitTopic}"${explicitNiche ? ` in the "${explicitNiche}" niche` : ''}. Never drift into unrelated topics (such as finance, investing, or wealth) from older profiles.`
     : '';
@@ -433,20 +637,20 @@ export async function generateAutomationScripts(
   const strictCtaInstruction = explicitCta
     ? ` STRICT CTA: End the script with a Call to Action strictly based on the creator's Question 5 answer: "${explicitCta}". Preserve its exact intended action and any specified keyword; do NOT invent unrelated comment keywords or override it with generic defaults.`
     : '';
-  const explicitLanguage = String(input.brief.language || '').trim();
-  const explicitTone = String(input.brief.tone || '').trim();
-  const effectiveFormat = String(input.brief.scriptFormat || 'Auto — AI Recommended').trim();
-  const languageInstruction = explicitLanguage
-    ? explicitLanguage.toLowerCase() === 'english'
-      ? ' STRICT LANGUAGE: Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Hinglish, or Romanized Hindi words or sentences anywhere in the script.'
-      : ` STRICT LANGUAGE: Write 100% in ${explicitLanguage}${input.brief.languageScriptStyle ? ` (${String(input.brief.languageScriptStyle)})` : ''}.`
-    : '';
+  const languageInstruction = buildLanguageBalanceGuidance(
+    explicitLanguage,
+    typeof input.brief.languageScriptStyle === 'string' ? input.brief.languageScriptStyle : undefined,
+    typeof input.brief.languageMix === 'string' ? input.brief.languageMix : undefined
+  );
   const toneInstruction = explicitTone
     ? buildToneProgressionGuidance(explicitTone)
     : '';
   const nicheGuidance = buildNicheWritingGuidance(explicitNiche, effectiveFormat);
 
-  const durationSeconds = Number(input.brief.durationSeconds || 0);
+  const rawDurationSeconds = Number(input.brief.durationSeconds || 0);
+  const durationSeconds = rawDurationSeconds > 0 ? Math.min(900, Math.max(15, rawDurationSeconds)) : 0;
+  const durationStrategy = buildDurationStrategyGuidance(durationSeconds);
+  const existingScript = typeof input.brief.existingScript === 'string' ? input.brief.existingScript.trim() : '';
   const computedTargetWords =
     durationSeconds > 0
       ? getTargetWordCount(durationSeconds, explicitLanguage, explicitTone, effectiveFormat)
@@ -454,7 +658,7 @@ export async function generateAutomationScripts(
   const targetWordCount = computedTargetWords;
   const maxOutputTokens =
     targetWordCount > 0
-      ? Math.min(16384, Math.max(2048, Math.round(targetWordCount * 3.2)))
+      ? Math.min(16384, Math.max(4096, Math.round(targetWordCount * 4)))
       : 4096;
   const durationInstruction =
     targetWordCount > 0 && durationSeconds > 0
@@ -462,132 +666,295 @@ export async function generateAutomationScripts(
       : '';
 
   if (target === 'unified') {
-    let scriptText = '';
+    const startedAt = Date.now();
+    let correctionAttempts = 0;
 
-    // For longer scripts (>= 5 minutes), generate a structured outline and expand section-by-section
-    // so token limits or single-shot truncation never cut a 5-30 minute script short.
-    if (durationSeconds >= 300 && targetWordCount >= 600) {
-      const sectionCount = Math.min(8, Math.max(3, Math.ceil(durationSeconds / 180)));
-      const wordsPerSection = Math.round(targetWordCount / sectionCount);
-      const outlineRes = z
-        .object({
-          sections: z.array(
-            z.object({
-              title: z.string().min(1),
-              summary: z.string().min(1),
-            })
-          ).min(2),
-        })
-        .parse(
+    const { result: unifiedResult, telemetry } = await withGeminiTelemetry(async () => {
+      let scriptText = '';
+      let sectionList: string[] | null = null;
+
+      if ((input.action === 'Shorten' || input.action === 'Expand') && existingScript) {
+        const actionDirective =
+          input.action === 'Shorten'
+            ? `CONDENSE the existing script below to ~${targetWordCount} spoken words (${durationSeconds}s). Preserve the strongest hook, core ideas, narrative continuity, and conclusion—trim only redundancy and filler.`
+            : `EXPAND the existing script below to ~${targetWordCount} spoken words (${durationSeconds}s, max 15 minutes). Deepen the story, add concrete examples, insights, or dialogue that fit seamlessly without padding or repeating earlier sentences.`;
+        const editPrompt = `${actionDirective}${nicheGuidance}${durationStrategy}${HUMAN_NARRATION_RULES}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${topicDriftGuard} Return JSON { "script": string }.\n\nExisting Script:\n${existingScript}`;
+        const edited = normalizeScriptResponse(
+          await geminiJson(editPrompt, {
+            maxOutputTokens,
+            timeoutMs: 120000,
+            responseSchema: SCRIPT_RESPONSE_SCHEMA,
+          })
+        );
+        scriptText = edited;
+      } else if (durationSeconds >= 300 && targetWordCount >= 600) {
+        // Master Script Blueprint for 5–15 minute scripts
+        const sectionCount = Math.min(8, Math.max(3, Math.ceil(durationSeconds / 180)));
+        const wordsPerSection = Math.round(targetWordCount / sectionCount);
+        const blueprint = normalizeBlueprintResponse(
           await geminiJson(
-            `Plan a ${sectionCount}-section outline for a ${durationSeconds}-second (~${targetWordCount} spoken words) video script. Preserve all user preferences, story elements, language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), format (${effectiveFormat}), and CTA.${storyInstruction}${extraPersonalize}${topicDriftGuard}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction} Return JSON { "sections": [{ "title": string, "summary": string }] }. Context JSON: ` +
-              mergedContext,
-            { maxOutputTokens: 2048, timeoutMs: 60000 }
+            `Create a cohesive ${sectionCount}-section MASTER BLUEPRINT for a ${durationSeconds}-second (~${targetWordCount} spoken words) video script so the entire script reads as ONE continuous, intentional piece.${durationStrategy}${nicheGuidance}${newsReportingGuidance}${compactFactSheetInstruction}${requiredTopicInstruction} Preserve all user preferences, story elements, language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), format (${effectiveFormat}), and CTA.${storyInstruction}${extraPersonalize}${topicDriftGuard}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}
+Define:
+- centralPremise: core storyline or central argument
+- openingHook: exact hook promise the ending must resolve
+- finalPayoff: how the ending fulfills the openingHook
+- emotionalArc: tonal/emotional progression across sections
+- sections: ${sectionCount} sequential sections with NON-OVERLAPPING information progression (title, purpose, distinct keyPoints never repeated later, emotionalBeat, transitionToNext).
+Return JSON matching the schema. Context JSON: ` + mergedContext,
+            { maxOutputTokens: 4096, timeoutMs: 60000, responseSchema: BLUEPRINT_RESPONSE_SCHEMA }
           )
         );
 
-      const generatedSections: string[] = [];
-      for (let idx = 0; idx < outlineRes.sections.length; idx++) {
-        const sec = outlineRes.sections[idx];
-        const isFirst = idx === 0;
-        const isLast = idx === outlineRes.sections.length - 1;
-        const prevTail = generatedSections.length
-          ? generatedSections[generatedSections.length - 1].slice(-350)
-          : '';
-        // Token-optimized section prompt: only pass topic, niche, section goal, and previous tail instead of full mergedContext
-        const secPrompt = `${input.action} Section ${idx + 1} of ${outlineRes.sections.length} ("${sec.title}") for a ${durationSeconds}-second script on "${explicitTopic}".
-Section goal: ${sec.summary}
-Target spoken words for THIS section: ${wordsPerSection} spoken words (between ${Math.round(wordsPerSection * 0.9)} and ${Math.round(wordsPerSection * 1.1)} spoken words, excluding [VISUAL] cues and [00:00] headers).
-${isFirst ? 'Open with a compelling 0-2 second retention hook and immediate curiosity gap.' : `Continue smoothly from the previous section ending:\n"${prevTail}"`}
-${isLast ? strictCtaInstruction || 'Deliver the initial promise and land a natural CTA.' : 'Keep progressive momentum and transition naturally into the next section without concluding early.'}
-${nicheGuidance}${languageInstruction}${toneInstruction}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${vocabInstruction}
-Format with a [00:00] section header and [VISUAL] cues. Return JSON { "sectionScript": string }.`;
+        const narrativeMemory = {
+          establishedFacts: [] as string[],
+          examplesUsed: [] as string[],
+          openQuestions: [] as string[],
+          resolvedQuestions: [] as string[],
+          currentEmotionalState: blueprint.emotionalArc,
+        };
 
-        const secRes = z
-          .object({ sectionScript: z.string().min(1) })
-          .parse(await geminiJson(secPrompt, { maxOutputTokens: Math.min(8192, Math.max(2048, wordsPerSection * 4)), timeoutMs: 90000 }));
-        generatedSections.push(secRes.sectionScript.trim());
+        const compactBlueprint = JSON.stringify({
+          centralPremise: blueprint.centralPremise,
+          openingHook: blueprint.openingHook,
+          finalPayoff: blueprint.finalPayoff,
+          emotionalArc: blueprint.emotionalArc,
+          ...(blueprint.storyBible ? { storyBible: blueprint.storyBible } : {}),
+          ...(blueprint.informationalSpine ? { informationalSpine: blueprint.informationalSpine } : {}),
+        });
+
+        const generatedSections: string[] = [];
+        for (let idx = 0; idx < blueprint.sections.length; idx++) {
+          const sec = blueprint.sections[idx];
+          const nextSec = blueprint.sections[idx + 1];
+          const upcomingSections = blueprint.sections.slice(idx + 1).map((s) => s.title);
+          const isFirst = idx === 0;
+          const isLast = idx === blueprint.sections.length - 1;
+          const prevTail = generatedSections.length
+            ? generatedSections[generatedSections.length - 1].slice(-450)
+            : '';
+
+          const secPrompt = `${input.action} Section ${idx + 1} of ${blueprint.sections.length} ("${sec.title}") for a ${durationSeconds}-second script on "${explicitTopic}".
+MASTER BLUEPRINT (follow strictly—same characters, facts, thesis, and arc):
+${compactBlueprint}
+${compactFactSheetInstruction}
+
+INFORMATION PROGRESSION & NARRATIVE MEMORY (DO NOT repeat concepts, facts, or examples already explained below; advance directly to new depth):
+${JSON.stringify({
+  alreadyExplained: narrativeMemory.establishedFacts.slice(-12),
+  examplesUsed: narrativeMemory.examplesUsed.slice(-10),
+  openQuestions: narrativeMemory.openQuestions.slice(-6),
+  reservedForUpcomingSections: upcomingSections,
+  currentEmotionalState: narrativeMemory.currentEmotionalState,
+})}
+
+CURRENT SECTION SPEC:
+- Purpose: ${sec.purpose}
+- Key points to cover: ${sec.keyPoints.join('; ')}
+- Emotional beat: ${sec.emotionalBeat || explicitTone || 'Natural'}
+- Target spoken words for THIS section: ${wordsPerSection} spoken words (between ${Math.round(wordsPerSection * 0.9)} and ${Math.round(wordsPerSection * 1.1)} spoken words, excluding [VISUAL] cues and [00:00] headers).
+${isFirst ? `OPENING HOOK: Open with "${blueprint.openingHook}" in the first 0–2 seconds with an immediate curiosity gap.` : `CONTINUATION RULE: Continue seamlessly mid-flow from the exact ending of the previous section below. Do NOT restart the introduction, repeat the opening hook, re-explain previously covered definitions/causes, or use mechanical transitions ("Now let's move to", "But wait, there's more", "As we discussed earlier").\nPrevious ending:\n"${prevTail}"`}
+${isLast ? `CONCLUSION & PAYOFF: Directly resolve "${blueprint.openingHook}" by delivering "${blueprint.finalPayoff}". Reflect all covered topics (${factSheet.requiredTopics.join(', ') || explicitTopic}) without repeating the whole script or introducing brand-new major subjects. ${strictCtaInstruction || 'Land a natural, earned CTA.'}` : `NATURAL BRIDGE TO NEXT SECTION ("${nextSec.title}" — ${nextSec.purpose}): End this section with a natural narrative/logical bridge (${sec.transitionToNext || 'cause-and-effect curiosity'}) without concluding early.`}
+${nicheGuidance}${newsReportingGuidance}${requiredTopicInstruction}${durationStrategy}${languageInstruction}${toneInstruction}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${vocabInstruction}
+Start with a [00:00] placeholder header (exact timestamps will be calculated programmatically from spoken length) and clear [VISUAL] cues.
+Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
+
+          const secMaxTokens = Math.min(16384, Math.max(4096, wordsPerSection * 6));
+          let secRes: ReturnType<typeof normalizeSectionResponse> | null = null;
+          let secErr: Error | null = null;
+          for (let secAttempt = 0; secAttempt < 2; secAttempt++) {
+            try {
+              secRes = normalizeSectionResponse(
+                await geminiJson(secPrompt, {
+                  maxOutputTokens: secMaxTokens,
+                  timeoutMs: 90000,
+                  responseSchema: SECTION_RESPONSE_SCHEMA,
+                })
+              );
+              break;
+            } catch (err) {
+              secErr = err as Error;
+              correctionAttempts += 1;
+            }
+          }
+          if (!secRes) {
+            throw new Error(
+              `Failed section generation (${idx + 1}/${blueprint.sections.length}: "${sec.title}"): ${secErr?.message || 'Incomplete response'}`
+            );
+          }
+
+          generatedSections.push(secRes.sectionScript.trim());
+          if (secRes.memoryDelta) {
+            narrativeMemory.establishedFacts.push(...secRes.memoryDelta.newFactsOrEvents);
+            narrativeMemory.examplesUsed.push(...secRes.memoryDelta.examplesUsed);
+            narrativeMemory.resolvedQuestions.push(...secRes.memoryDelta.resolvedQuestions);
+            const resolvedSet = new Set(narrativeMemory.resolvedQuestions.map((q) => q.toLowerCase()));
+            narrativeMemory.openQuestions = [
+              ...narrativeMemory.openQuestions.filter((q) => !resolvedSet.has(q.toLowerCase())),
+              ...secRes.memoryDelta.newOpenQuestions,
+            ];
+            if (secRes.memoryDelta.currentEmotionalState) {
+              narrativeMemory.currentEmotionalState = secRes.memoryDelta.currentEmotionalState;
+            }
+          }
+        }
+        sectionList = generatedSections;
+        scriptText = generatedSections.join('\n\n');
+      } else {
+        const productionHint =
+          durationSeconds > 0 && durationSeconds < 60
+            ? 'Use minimal, concise [VISUAL] cues so spoken dialogue stays crisp.'
+            : 'Use crisp beat transitions with [VISUAL / ON-SCREEN] cues.';
+        const promptText =
+          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${nicheGuidance}${newsReportingGuidance}${compactFactSheetInstruction}${requiredTopicInstruction}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Open with an immediate 0-2 second retention hook, ${productionHint} and land a memorable payoff + CTA. Never copy reference scripts or phrases verbatim. Format cleanly with [00:00] section headers (exact timestamps will be calculated from spoken words). Return JSON { "script": string }.` +
+          ' Context JSON: ' +
+          mergedContext;
+
+        scriptText = normalizeScriptResponse(
+          await geminiJson(promptText, {
+            maxOutputTokens,
+            timeoutMs: 90000,
+            responseSchema: SCRIPT_RESPONSE_SCHEMA,
+          })
+        );
       }
-      scriptText = generatedSections.join('\n\n');
-    } else {
-      const promptText =
-        `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${nicheGuidance}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Open with an immediate 0-2 second retention hook, use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Never copy reference scripts or phrases verbatim. Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
-        ' Context JSON: ' +
-        mergedContext;
 
-      const unified = z
-        .object({ script: z.string().min(1) })
-        .parse(await geminiJson(promptText, { maxOutputTokens, timeoutMs: 90000 }));
-      scriptText = unified.script;
-    }
-
-    if (
-      explicitLanguage.toLowerCase() === 'english' &&
-      /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(scriptText)
-    ) {
-      const rewritten = z
-        .object({ script: z.string().min(1) })
-        .parse(
+      if (
+        explicitLanguage.toLowerCase() === 'english' &&
+        /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(scriptText)
+      ) {
+        correctionAttempts += 1;
+        scriptText = normalizeScriptResponse(
           await geminiJson(
             `REWRITE STRICTLY IN 100% ENGLISH. Remove all Hindi/Hinglish words while keeping the exact same topic, tone, CTA, and spoken word count (~${targetWordCount} words). Return JSON { "script": string }. Draft:\n${scriptText}`,
-            { maxOutputTokens, timeoutMs: 90000 }
+            { maxOutputTokens, timeoutMs: 90000, responseSchema: SCRIPT_RESPONSE_SCHEMA }
           )
         );
-      scriptText = rewritten.script;
-    }
-
-    // Bounded duration + quality validation & targeted correction (max 2 attempts)
-    let spokenWords = countSpokenWords(scriptText);
-    let estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
-    for (let pass = 0; pass < 2 && durationSeconds > 0; pass++) {
-      const diffRatio = Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds;
-      const qualityCheck = validateScriptQuality(scriptText, explicitTopic);
-      if (diffRatio <= 0.05 && qualityCheck.passed) break;
-
-      const isShort = estimatedDurationSeconds < durationSeconds;
-      const deltaWords = Math.abs(targetWordCount - spokenWords);
-      const qualityFixes = qualityCheck.issues.length
-        ? ` Also fix these quality issues: ${qualityCheck.issues.join(' ')}`
-        : '';
-      const lengthFix =
-        diffRatio > 0.05
-          ? isShort
-            ? `Expand by adding ~${deltaWords} meaningful spoken words of deeper storytelling, concrete examples, dialogue, or practical explanations (target ${durationSeconds}s / ~${targetWordCount} spoken words).`
-            : `Tighten and trim ~${deltaWords} spoken words to match ${durationSeconds}s (~${targetWordCount} spoken words) without losing the hook, core story, or CTA.`
-          : `Preserve the current length (~${spokenWords} spoken words).`;
-
-      const correctionPrompt = `${lengthFix}${qualityFixes} Keep language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), niche (${explicitNiche}), and CTA intact. Return JSON { "script": string }.\n\nCurrent script:\n${scriptText}`;
-      try {
-        const corrected = z
-          .object({ script: z.string().min(1) })
-          .parse(await geminiJson(correctionPrompt, { maxOutputTokens, timeoutMs: 90000 }));
-        scriptText = corrected.script;
-        spokenWords = countSpokenWords(scriptText);
-        estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
-      } catch {
-        break;
       }
-    }
 
-    scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat);
-    spokenWords = countSpokenWords(scriptText);
-    estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
-    const withinTolerance =
-      durationSeconds > 0
-        ? Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds <= 0.05
-        : true;
+      // Bounded duration + quality + repetition + topic coverage validation & targeted correction (max 2 attempts)
+      let spokenWords = countSpokenWords(scriptText);
+      let estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+      for (let pass = 0; pass < 2 && durationSeconds > 0; pass++) {
+        const diffRatio = Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds;
+        const qualityCheck = validateScriptQuality(scriptText, explicitTopic);
+        const missingEntities = checkRequiredTopicCoverage(scriptText, factSheet.requiredTopics);
+        const repetitions = detectCrossSectionRepetition(scriptText);
+        const allIssues = [
+          ...qualityCheck.issues,
+          ...(missingEntities.length ? [`Cover these omitted topic subjects meaningfully: ${missingEntities.join(', ')}.`] : []),
+          ...(repetitions.length ? [`Remove/rewrite repeated explanations across sections without adding filler (e.g. "${repetitions[0]}").`] : []),
+        ];
+        if (diffRatio <= 0.05 && allIssues.length === 0) break;
+
+        correctionAttempts += 1;
+        const isShort = estimatedDurationSeconds < durationSeconds;
+        const deltaWords = Math.abs(targetWordCount - spokenWords);
+        const qualityFixes = allIssues.length
+          ? ` Also fix these quality issues: ${allIssues.join(' ')}`
+          : '';
+
+        // Targeted section-level correction for multi-section scripts (avoids rewriting the whole 5-15m script)
+        if (sectionList && sectionList.length >= 3 && (allIssues.length === 0 || missingEntities.length > 0 || repetitions.length > 0)) {
+          const targetIdx = missingEntities.length > 0 ? Math.max(1, sectionList.length - 2) : Math.floor(sectionList.length / 2);
+          const targetSec = sectionList[targetIdx];
+          const secWords = countSpokenWords(targetSec);
+          const desiredSecWords =
+            diffRatio > 0.05
+              ? Math.max(80, isShort ? secWords + deltaWords : Math.max(60, secWords - deltaWords))
+              : secWords;
+          const secAdjustPrompt = `${diffRatio > 0.05 ? (isShort ? `Expand ONLY this section by ~${deltaWords} meaningful spoken words` : `Tighten ONLY this section by ~${deltaWords} spoken words`) : 'Refine ONLY this section'} (target ~${desiredSecWords} spoken words).${qualityFixes}${compactFactSheetInstruction} Preserve continuity, language (${explicitLanguage || 'English'}), and tone (${explicitTone || 'Conversational'}). Return JSON { "sectionScript": string }.\n\nSection:\n${targetSec}`;
+          try {
+            const adj = normalizeSectionResponse(
+              await geminiJson(secAdjustPrompt, {
+                maxOutputTokens: Math.min(16384, Math.max(4096, desiredSecWords * 6)),
+                timeoutMs: 90000,
+                responseSchema: SECTION_RESPONSE_SCHEMA,
+              })
+            );
+            sectionList[targetIdx] = adj.sectionScript.trim();
+            scriptText = sectionList.join('\n\n');
+            spokenWords = countSpokenWords(scriptText);
+            estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+            continue;
+          } catch {
+            // fall through to standard correction if section adjustment fails
+          }
+        }
+
+        const lengthFix =
+          diffRatio > 0.05
+            ? isShort
+              ? `Expand by adding ~${deltaWords} meaningful spoken words of deeper storytelling, concrete examples, dialogue, or practical explanations (target ${durationSeconds}s / ~${targetWordCount} spoken words).`
+              : `Tighten and trim ~${deltaWords} spoken words to match ${durationSeconds}s (~${targetWordCount} spoken words) without losing the hook, core story, or CTA.`
+            : `Preserve the current length (~${spokenWords} spoken words).`;
+
+        const correctionPrompt = `${lengthFix}${qualityFixes} Keep language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), niche (${explicitNiche}), and CTA intact. Return JSON { "script": string }.\n\nCurrent script:\n${scriptText}`;
+        try {
+          scriptText = normalizeScriptResponse(
+            await geminiJson(correctionPrompt, {
+              maxOutputTokens,
+              timeoutMs: 90000,
+              responseSchema: SCRIPT_RESPONSE_SCHEMA,
+            })
+          );
+          sectionList = null;
+          spokenWords = countSpokenWords(scriptText);
+          estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+        } catch {
+          break;
+        }
+      }
+
+      scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat);
+      spokenWords = countSpokenWords(scriptText);
+      estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+      const withinTolerance =
+        durationSeconds > 0
+          ? Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds <= 0.05
+          : true;
+
+      const qualityReport = evaluateFinalScriptQuality({
+        script: scriptText,
+        topic: explicitTopic,
+        requiredTopics: factSheet.requiredTopics,
+        targetDurationSeconds: durationSeconds,
+        estimatedDurationSeconds,
+        requiresGrounding: factSheet.requiresGrounding,
+        verifiedAvailable: factSheet.verifiedAvailable,
+      });
+
+      return {
+        scriptText,
+        spokenWords,
+        estimatedDurationSeconds,
+        withinTolerance,
+        qualityReport,
+      };
+    });
 
     return {
       targetPlatform: 'unified',
       generationMode: referenceBreakdowns.length > 0 ? 'reference_based' : 'preference_based',
-      script: scriptText,
-      youtubeScript: scriptText,
-      instagramScript: scriptText,
-      facebookScript: scriptText,
-      spokenWords,
-      estimatedDurationSeconds,
+      script: unifiedResult.scriptText,
+      youtubeScript: unifiedResult.scriptText,
+      instagramScript: unifiedResult.scriptText,
+      facebookScript: unifiedResult.scriptText,
+      spokenWords: unifiedResult.spokenWords,
+      estimatedDurationSeconds: unifiedResult.estimatedDurationSeconds,
       targetDurationSeconds: durationSeconds,
-      withinTolerance,
+      withinTolerance: unifiedResult.withinTolerance,
+      sources: factSheet.sources,
+      groundingStatus: {
+        requiresGrounding: factSheet.requiresGrounding,
+        verifiedAvailable: factSheet.verifiedAvailable,
+        summary: factSheet.groundingSummary,
+      },
+      qualityReport: unifiedResult.qualityReport,
+      telemetry: {
+        ...telemetry,
+        correctionAttempts,
+        generationMs: Date.now() - startedAt,
+      },
     };
   }
 
@@ -846,14 +1213,24 @@ export async function generateAutomationThumbnail(
       topic,
       script: finalScript,
       refsText: JSON.stringify(referenceBreakdowns),
-      userCustomNote: [input.prompt, safeZoneHint ? `Platform safe zone (${preset?.platform} ${preset?.label}, ${targetDim.w}x${targetDim.h}, ${effectiveAspectRatio}): ${safeZoneHint}` : ''].filter(Boolean).join('\n'),
+      userCustomNote: typeof input.brief.customNote === 'string' ? input.brief.customNote : undefined,
+      previousPrompt: typeof input.brief.previousPrompt === 'string' ? input.brief.previousPrompt : undefined,
+      nicheName: typeof input.brief.niche === 'string' ? input.brief.niche : ctx.nicheBrief?.category || undefined,
+      language: typeof input.brief.language === 'string' ? input.brief.language : undefined,
+      tone: typeof input.brief.tone === 'string' ? input.brief.tone : undefined,
+      targetAudience: typeof input.brief.targetAudience === 'string' ? input.brief.targetAudience : ctx.nicheBrief?.persona || undefined,
+      platform: preset?.platform || input.platform,
+      contentType: preset?.contentType || input.contentType,
+      dimensionsLabel: `${targetDim.w}x${targetDim.h}`,
+      safeZoneHint,
       aspectRatio: blueprintAspectRatio,
       variantCount: 1,
-      hasUserFacePhoto: Boolean(refImg),
+      hasUserFacePhoto: Boolean(refImg) || Boolean(input.brief.includeUserFace),
     });
     return {
       prompt: plan.ideas[0].prompt,
       headline: plan.ideas[0].headline || topic.split(/\s+/).slice(0, 5).join(' '),
+      headlineRecommendation: plan.headlineRecommendation,
       detectedNiche: { id: plan.niche, styleName: plan.styleName },
       width: targetDim.w,
       height: targetDim.h,

@@ -140,6 +140,8 @@ export function ScriptSection({
   onChange: (patch: Partial<ComposerDraftState>) => void;
 }) {
   const [generating, setGenerating] = useState(false);
+  const [generationStatus, setGenerationStatus] = useState<string | null>(null);
+  const [serverEstimatedSec, setServerEstimatedSec] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,6 +155,7 @@ export function ScriptSection({
       setError('Could not copy script to clipboard.');
     }
   };
+  const [showSources, setShowSources] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState('');
 
@@ -198,13 +201,20 @@ export function ScriptSection({
     const nextTargetWords = Math.max(20, Math.round((nextDurationSec / 60) * wpm));
 
     setGenerating(true);
+    setGenerationStatus(
+      nextDurationSec >= 300
+        ? `Generating multi-section script for ${formatMmSs(nextDurationSec)} (outline, sections & duration validation)…`
+        : `Generating ${formatMmSs(nextDurationSec)} script…`
+    );
     setError(null);
     try {
       const res = await apiFetch<{
         script?: string;
         finalScript?: string;
+        estimatedDurationSeconds?: number;
         targetDurationSeconds?: number;
         withinTolerance?: boolean;
+        sources?: ComposerDraftState['scriptSources'];
       }>('/automation/scripts', {
         method: 'POST',
         timeoutMs: 240000,
@@ -230,6 +240,9 @@ export function ScriptSection({
       });
       const nextScript = res.finalScript || res.script || '';
       if (nextScript) {
+        setServerEstimatedSec(
+          typeof res.estimatedDurationSeconds === 'number' ? res.estimatedDurationSeconds : null
+        );
         onChange({
           durationSec: res.targetDurationSeconds || nextDurationSec,
           scriptPrevious: draft.script,
@@ -237,12 +250,14 @@ export function ScriptSection({
           productionScript: nextScript,
           scriptVersion: draft.scriptVersion + 1,
           treatedAsScript: false,
+          ...(Array.isArray(res.sources) ? { scriptSources: res.sources } : {}),
         });
       }
     } catch (err) {
       setError((err as Error).message || 'Could not generate script. Your existing text is safe.');
     } finally {
       setGenerating(false);
+      setGenerationStatus(null);
     }
   };
 
@@ -477,8 +492,11 @@ export function ScriptSection({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--qs-text-secondary)]">
+            {generationStatus && (
+              <span className="text-[var(--qs-accent)] font-medium">{generationStatus}</span>
+            )}
             <span>Target duration: <strong className="text-[var(--qs-text)]">{formatMmSs(draft.durationSec)}</strong></span>
-            <span>Estimated duration: <strong className="text-[var(--qs-text)]">{formatMmSs(spokenStats.estSec)}</strong></span>
+            <span>Estimated duration: <strong className="text-[var(--qs-text)]">{formatMmSs(serverEstimatedSec ?? spokenStats.estSec)}</strong></span>
             <span>Spoken words: <strong className="text-[var(--qs-text)]">{spokenStats.words}</strong></span>
           </div>
         </div>
@@ -486,16 +504,56 @@ export function ScriptSection({
           id="composer-script"
           rows={10}
           value={draft.script}
-          onChange={(e) =>
+          onChange={(e) => {
+            setServerEstimatedSec(null);
             onChange({
               script: e.target.value,
               scriptVersion: draft.scriptVersion + 1,
-            })
-          }
+            });
+          }}
           placeholder="Write your script or click Generate script above..."
           className="w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-3 text-sm leading-relaxed text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]"
         />
       </div>
+
+      {draft.scriptSources && draft.scriptSources.length > 0 && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowSources((v) => !v)}
+            className="text-xs font-medium text-[var(--qs-accent)] hover:underline"
+          >
+            {showSources
+              ? `Hide sources (${draft.scriptSources.length})`
+              : `Sources (${draft.scriptSources.length})`}
+          </button>
+          {showSources && (
+            <div className="mt-2 space-y-2 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
+              {draft.scriptSources.map((src, idx) => (
+                <div key={idx} className="text-xs space-y-0.5 border-b border-[var(--qs-divider)] last:border-b-0 pb-2 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-[var(--qs-accent)] hover:underline"
+                    >
+                      {src.title}
+                    </a>
+                    <span className="text-[11px] text-[var(--qs-text-secondary)]">
+                      {src.publisher}
+                      {src.publishedAt ? ` · ${src.publishedAt}` : ''}
+                    </span>
+                  </div>
+                  {src.claim && (
+                    <p className="text-[11px] text-[var(--qs-text-secondary)]">{src.claim}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div>
         <button

@@ -34,6 +34,9 @@ export function IdeaFinderSection({
   const [query, setQuery] = useState('');
   const [country, setCountry] = useState('IN');
   const [platform, setPlatform] = useState('all');
+  const [sortBy, setSortBy] = useState<
+    'best_performing' | 'most_viewed' | 'most_recent' | 'highest_engagement' | 'views_per_day'
+  >('best_performing');
   const [showFilters, setShowFilters] = useState(false);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -67,6 +70,7 @@ export function IdeaFinderSection({
           q: trimmed,
           country,
           platform,
+          sortBy,
           ...(nicheId ? { nicheId } : {}),
           ...(nicheName ? { niche: nicheName } : {}),
           ...(isRefresh ? { refresh: '1' } : {}),
@@ -81,6 +85,7 @@ export function IdeaFinderSection({
         const params = new URLSearchParams({
           country,
           platform,
+          sortBy,
           ...(nicheId ? { nicheId } : {}),
           ...(nicheName ? { niche: nicheName } : {}),
           ...(isRefresh ? { refresh: '1' } : {}),
@@ -91,9 +96,7 @@ export function IdeaFinderSection({
           fetchedAt?: string;
           message?: string;
         }>(`/automation/discover/personalized?${params.toString()}`);
-        list = (res.items || res.recommendations || []).slice().sort(
-          (a, b) => (b.trendScore ?? b.viewCount ?? b.views ?? 0) - (a.trendScore ?? a.viewCount ?? a.views ?? 0)
-        );
+        list = res.items || res.recommendations || [];
         msg = res.message || null;
         if (res.fetchedAt) fetchedAt = new Date(res.fetchedAt).toLocaleTimeString();
       }
@@ -167,6 +170,38 @@ export function IdeaFinderSection({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. mutual funds, AI tools, fitness"
           />
+        </div>
+        <div className="w-full sm:w-44">
+          <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">Sort by</label>
+          <select
+            value={sortBy}
+            onChange={(e) => {
+              const nextSort = e.target.value as typeof sortBy;
+              setSortBy(nextSort);
+              if (ideas.length > 0) {
+                setIdeas((prev) =>
+                  prev.slice().sort((a, b) => {
+                    if (nextSort === 'most_viewed') return (b.viewCount ?? b.views ?? 0) - (a.viewCount ?? a.views ?? 0);
+                    if (nextSort === 'most_recent') {
+                      const aMs = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+                      const bMs = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+                      return bMs - aMs;
+                    }
+                    if (nextSort === 'highest_engagement') return (b.engagementRate ?? 0) - (a.engagementRate ?? 0);
+                    if (nextSort === 'views_per_day') return (b.viewsPerDay ?? 0) - (a.viewsPerDay ?? 0);
+                    return (b.trendScore ?? 0) - (a.trendScore ?? 0);
+                  })
+                );
+              }
+            }}
+            className="h-10 w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2 text-xs text-[var(--qs-text)]"
+          >
+            <option value="best_performing">Best Performing</option>
+            <option value="most_viewed">Most Viewed</option>
+            <option value="most_recent">Most Recent</option>
+            <option value="highest_engagement">Highest Engagement</option>
+            <option value="views_per_day">Est. Views / Day</option>
+          </select>
         </div>
         <Button
           variant="primary"

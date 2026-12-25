@@ -12,6 +12,7 @@ import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.
 import { extractVideoFrames, getMediaRootDir, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
 import { isLocalOrPrivateUrl, resolveLocalDraftVideo } from '../services/media-asset.service.js';
 import { searchYouTubeTrends } from '../services/youtube.service.js';
+import { filterDedupeAndRankIdeas, type IdeaSortOption } from '../services/idea-ranking.service.js';
 import {
   generateAutomationMetadata,
   generateAutomationScripts,
@@ -103,6 +104,17 @@ const draftSchema = z.object({
   thumbnail: z.string().optional(),
   thumbnailUrl: z.string().optional(),
   thumbnailPrompt: z.string().optional(),
+  scriptSources: z
+    .array(
+      z.object({
+        title: z.string(),
+        publisher: z.string(),
+        publishedAt: z.string().optional(),
+        url: z.string(),
+        claim: z.string(),
+      })
+    )
+    .optional(),
   thumbnails: z.object({
     youtube: z.string().optional(),
     instagram: z.string().optional(),
@@ -200,6 +212,8 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
     const query = String(req.query.q || '').trim();
     const country = String(req.query.country || 'IN').toUpperCase();
     const platform = String(req.query.platform || 'all').toLowerCase();
+    const sortBy = (String(req.query.sortBy || 'best_performing') as IdeaSortOption);
+    const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 90));
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     if (!query) {
       res.status(400).json({ error: 'Search keyword (q) is required.' });
@@ -216,7 +230,7 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const cacheKey = `search:${query.toLowerCase()}:${country}:${platform}:24h`;
+    const cacheKey = `search:v3:${query.toLowerCase()}:${country}:${platform}:${sortBy}:${windowDays}:24h`;
     const cached = !refresh ? ideaSearchCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       res.json({ items: cached.items, cached: true, fetchedAt: cached.fetchedAt });
@@ -228,51 +242,22 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       query,
       regionCode: country === 'WW' ? undefined : country,
       strictCountry: country !== 'WW',
-      maxResults: 25,
+      maxResults: 30,
+      publishedAfter: new Date(Date.now() - windowDays * 86_400_000).toISOString(),
     });
 
-    const now = Date.now();
-    const scored = ytResults
-      .map((v) => {
-        const text = `${v.title || ''} ${v.channelTitle || ''}`;
-        const relevanceScore = scoreRelevance(text, terms, query);
-        if (relevanceScore < 60) return null;
-
-        const views = Number(v.viewCount || 0);
-        const likes = Number(v.likeCount || 0);
-        const comments = Number(v.commentCount || 0);
-        const publishedMs = v.publishedAt ? new Date(v.publishedAt).getTime() : now;
-        const ageHours = Math.max(1, (now - publishedMs) / (1000 * 60 * 60));
-        const freshnessScore = ageHours <= 72 ? 100 : ageHours <= 168 ? 75 : 40;
-        const velocityScore = Math.min(100, Math.log10(Math.max(10, views / Math.max(1, ageHours / 24))) * 20);
-        const engagementScore = views > 0 ? Math.min(100, ((likes + comments * 2) / views) * 1000) : 0;
-
-        const finalScore =
-          relevanceScore * 0.5 +
-          velocityScore * 0.2 +
-          freshnessScore * 0.15 +
-          engagementScore * 0.1 +
-          100 * 0.05;
-
-        return {
-          id: v.id,
-          title: v.title,
-          platform: 'YouTube',
-          url: v.url || `https://www.youtube.com/watch?v=${v.id}`,
-          viewCount: views,
-          likeCount: likes,
-          commentCount: comments,
-          engagementRate: v.engagementRate,
-          viewsPerDay: v.viewsPerDay,
-          publishedAt: v.publishedAt,
-          relevanceScore,
-          trendScore: Math.round(finalScore),
-          reason: `Relevance ${relevanceScore}% · ${views.toLocaleString()} views`,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x))
-      .sort((a, b) => b.trendScore - a.trendScore)
-      .slice(0, 12);
+    const scored = filterDedupeAndRankIdeas({
+      candidates: ytResults,
+      country,
+      windowDays,
+      sortBy,
+      limit: 12,
+      relevanceScorer: (v) => {
+        const text = `${v.title || ''} ${v.description || ''} ${v.channelTitle || ''}`;
+        const rel = scoreRelevance(text, terms, query);
+        return rel >= 60 ? rel / 100 : null;
+      },
+    });
 
     const fetchedAt = new Date().toISOString();
     ideaSearchCache.set(cacheKey, { expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS, items: scored, fetchedAt });
@@ -290,6 +275,8 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
     const platform = String(req.query.platform || 'all').toLowerCase();
     const nicheIdParam = typeof req.query.nicheId === 'string' ? req.query.nicheId.trim() : '';
     const nicheNameParam = typeof req.query.niche === 'string' ? req.query.niche.trim() : '';
+    const sortBy = (String(req.query.sortBy || 'best_performing') as IdeaSortOption);
+    const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const format = req.query.format === 'shorts' ? 'shorts' : req.query.format === 'videos' ? 'long' : 'all';
 
@@ -334,7 +321,7 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
     const nicheSignature = selectedNiche
       ? `${selectedNiche.id}-v${selectedNiche.version}-${selectedNiche.updatedAt.getTime()}`
       : (nicheNameParam || 'profile').toLowerCase();
-    const cacheKey = `personalized:v2:${userId}:${country}:${platform}:${(nicheIdParam || nicheNameParam || 'profile').toLowerCase()}:${nicheSignature}:${format}:24h`;
+    const cacheKey = `personalized:v3:${userId}:${country}:${platform}:${(nicheIdParam || nicheNameParam || 'profile').toLowerCase()}:${nicheSignature}:${format}:${sortBy}:${windowDays}:24h`;
     const cached = !refresh ? ideaSearchCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       res.json({
@@ -403,18 +390,35 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
       return;
     }
 
-    const searchQuery = suggestedTopics.slice(0, 2).join(' ');
-    const rawItems = await searchYouTubeTrends({
-      query: searchQuery,
-      regionCode: country === 'WW' ? undefined : country,
-      strictCountry: country !== 'WW',
-      format,
-      maxResults: 25,
-      publishedAfter: new Date(Date.now() - 30 * 86_400_000).toISOString(),
-    });
+    const primaryQuery = suggestedTopics[0];
+    const secondaryQuery =
+      suggestedTopics.length > 1 ? `${suggestedTopics[0]} ${suggestedTopics[1]}` : null;
+    const publishedAfter = new Date(Date.now() - windowDays * 86_400_000).toISOString();
 
-    const maxVpd = Math.max(1, ...rawItems.map((i) => i.viewsPerDay || 0));
-    const maxEng = Math.max(0.01, ...rawItems.map((i) => i.engagementRate || 0));
+    const queryBatches = await Promise.all([
+      searchYouTubeTrends({
+        query: primaryQuery,
+        regionCode: country === 'WW' ? undefined : country,
+        strictCountry: country !== 'WW',
+        format,
+        maxResults: 25,
+        publishedAfter,
+      }),
+      ...(secondaryQuery
+        ? [
+            searchYouTubeTrends({
+              query: secondaryQuery,
+              regionCode: country === 'WW' ? undefined : country,
+              strictCountry: country !== 'WW',
+              format,
+              maxResults: 20,
+              publishedAfter,
+            }).catch(() => []),
+          ]
+        : []),
+    ]);
+    const rawItems = queryBatches.flat();
+
     const genericStopWords = new Set([
       'and', 'the', 'for', 'with', 'from', 'that', 'this', 'your', 'about',
       'story', 'stories', 'video', 'videos', 'tips', 'guide', 'best', 'how', 'why', 'what',
@@ -430,49 +434,26 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
       )
     );
 
-    const scored = rawItems
-      .map((item) => {
+    const deduped = filterDedupeAndRankIdeas({
+      candidates: rawItems,
+      country,
+      windowDays,
+      sortBy,
+      limit: 12,
+      relevanceScorer: (item) => {
         const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
         const phraseMatched = topicPhrases.some((ph) => hay.includes(ph));
         const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
-        // Require either an exact multi-word niche phrase OR at least 2 distinct niche tokens
         const isRelevant =
           topicTokens.length === 0 ||
           phraseMatched ||
           matchedTokens.length >= Math.min(2, topicTokens.length);
-        if (!isRelevant) {
-          return null;
-        }
-        const relevanceScore = phraseMatched
+        if (!isRelevant) return null;
+        return phraseMatched
           ? Math.min(1, 0.75 + matchedTokens.length * 0.1)
           : Math.min(1, matchedTokens.length / Math.min(3, Math.max(1, topicTokens.length)));
-        const velocityScore = Math.min(1, (item.viewsPerDay || 0) / maxVpd);
-        const engagementScore = Math.min(1, (item.engagementRate || 0) / maxEng);
-        const ageDays = item.publishedAt ? Math.max(0, (Date.now() - new Date(item.publishedAt).getTime()) / 86_400_000) : 15;
-        const freshnessScore = Math.max(0, 1 - ageDays / 30);
-        const countryScore = country === 'WW' ? 1 : (item as { channelCountry?: string }).channelCountry?.toUpperCase() === country ? 1 : 0.35;
-
-        const finalScore = Math.round(
-          (relevanceScore * 0.40 +
-            countryScore * 0.20 +
-            velocityScore * 0.20 +
-            engagementScore * 0.10 +
-            freshnessScore * 0.10) *
-            100
-        );
-
-        return {
-          ...item,
-          platform: 'YouTube' as const,
-          trendScore: finalScore,
-          relevanceScore: Math.round(relevanceScore * 100),
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-
-    const deduped = Array.from(new Map(scored.map((i) => [i.id, i])).values())
-      .sort((a, b) => b.trendScore - a.trendScore)
-      .slice(0, 10);
+      },
+    });
 
     const fetchedAt = new Date().toISOString();
     ideaSearchCache.set(cacheKey, {
@@ -528,9 +509,15 @@ router.post('/scripts', async (req: AuthRequest, res: Response) => {
     );
     res.json(result);
   } catch (err) {
-    res.status(502).json({
-      error: err instanceof z.ZodError ? 'Unexpected script format from AI. Please try again.' : (err as Error).message,
-    });
+    console.error(
+      '[Scripts] generation error:',
+      err instanceof z.ZodError ? JSON.stringify(err.issues) : (err as Error).message
+    );
+    const message =
+      err instanceof z.ZodError
+        ? `Invalid AI response format (${err.issues.map((i) => i.path.join('.')).filter(Boolean).join(', ') || 'schema mismatch'}). Please try again.`
+        : (err as Error).message || 'Script generation failed. Please try again.';
+    res.status(502).json({ error: message });
   }
 });
 

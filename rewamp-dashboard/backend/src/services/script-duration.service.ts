@@ -102,17 +102,31 @@ export function synchronizeScriptTimestamps(
   const lines = script.split('\n');
   const wpm = getNarrationWpm(language, tone, format);
   let cumulativeWords = 0;
+  let lastSec = -1;
+
+  const nextTimestamp = (): string => {
+    let currentSec = Math.round((cumulativeWords / wpm) * 60);
+    if (lastSec >= 0 && currentSec <= lastSec) {
+      currentSec = lastSec + 1;
+    }
+    lastSec = currentSec;
+    const mm = String(Math.floor(currentSec / 60)).padStart(2, '0');
+    const ss = String(currentSec % 60).padStart(2, '0');
+    return `[${mm}:${ss}]`;
+  };
 
   return lines
     .map((line) => {
       const tsMatch = line.match(/^(\s*(?:\*\*)?)\[\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\](.*)$/);
       if (tsMatch) {
-        const currentSec = Math.round((cumulativeWords / wpm) * 60);
-        const mm = String(Math.floor(currentSec / 60)).padStart(2, '0');
-        const ss = String(currentSec % 60).padStart(2, '0');
-        const wordsOnLine = countSpokenWords(tsMatch[2]);
-        cumulativeWords += wordsOnLine;
-        return `${tsMatch[1]}[${mm}:${ss}]${tsMatch[2]}`;
+        const ts = nextTimestamp();
+        cumulativeWords += countSpokenWords(tsMatch[2]);
+        return `${tsMatch[1]}${ts}${tsMatch[2]}`;
+      }
+      const headingMatch = line.match(/^(\s*#{1,3}\s+)(.+)$/);
+      if (headingMatch && !/\[\d{1,2}:\d{2}\]/.test(line)) {
+        const ts = nextTimestamp();
+        return `${headingMatch[1]}${ts} ${headingMatch[2]}`;
       }
       cumulativeWords += countSpokenWords(line);
       return line;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { Button, ErrorState, Sheet, StatusChip } from '../../components/ui';
 import type { ComposerDraftState } from './types';
@@ -12,6 +13,22 @@ interface AccountItem {
   connectionType?: string;
 }
 
+interface PublishResultItem {
+  platform: string;
+  accountName: string;
+  ok: boolean;
+  message: string;
+  publishedAt: string;
+}
+
+interface PublishSuccessSummary {
+  title: string;
+  caption: string;
+  isScheduled: boolean;
+  publishedAt: string;
+  items: PublishResultItem[];
+}
+
 export function PublishSheet({
   open,
   onClose,
@@ -21,6 +38,7 @@ export function PublishSheet({
   onClose: () => void;
   draft: ComposerDraftState;
 }) {
+  const navigate = useNavigate();
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [mode, setMode] = useState<'now' | 'schedule'>('now');
@@ -31,6 +49,25 @@ export function PublishSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Array<{ platform: string; ok: boolean; message: string }>>([]);
+  const [successSummary, setSuccessSummary] = useState<PublishSuccessSummary | null>(null);
+  const [countdownSec, setCountdownSec] = useState(5);
+
+  useEffect(() => {
+    if (!successSummary) return;
+    setCountdownSec(5);
+    const interval = window.setInterval(() => {
+      setCountdownSec((prev) => (prev > 1 ? prev - 1 : 1));
+    }, 1000);
+    const timer = window.setTimeout(() => {
+      setSuccessSummary(null);
+      onClose();
+      navigate('/dashboard/content');
+    }, 4800);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(timer);
+    };
+  }, [successSummary, navigate, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,30 +176,50 @@ export function PublishSheet({
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      const nowIso = new Date().toISOString();
+      let parsedItems: PublishResultItem[] = [];
       if (Array.isArray(res.results)) {
-        setResults(
-          res.results.map((r) => ({
+        parsedItems = res.results.map((r) => {
+          const acc = activeAccounts.find((a) => a.platform.toUpperCase() === r.platform.toUpperCase());
+          return {
             platform: r.platform,
+            accountName: acc?.name || r.platform,
             ok: r.ok,
             message: r.message || r.error || (r.ok ? 'Published' : 'Failed'),
-          }))
-        );
+            publishedAt: scheduleIso || nowIso,
+          };
+        });
       } else if (res.results && typeof res.results === 'object') {
-        setResults(
-          Object.entries(res.results).map(([platform, r]) => ({
+        parsedItems = Object.entries(res.results).map(([platform, r]) => {
+          const acc = activeAccounts.find((a) => a.platform.toUpperCase() === platform.toUpperCase());
+          return {
             platform: platform.toUpperCase(),
+            accountName: acc?.name || platform.toUpperCase(),
             ok: Boolean(r?.ok ?? !r?.error),
             message: r?.message || r?.error || r?.status || (r?.ok ? 'Published' : 'Failed'),
-          }))
-        );
+            publishedAt: scheduleIso || nowIso,
+          };
+        });
       } else {
-        setResults(
-          selectedAccounts.map((a) => ({
-            platform: a.platform,
-            ok: true,
-            message: mode === 'schedule' ? 'Scheduled' : 'Submitted',
-          }))
-        );
+        parsedItems = activeAccounts.map((a) => ({
+          platform: a.platform,
+          accountName: a.name,
+          ok: true,
+          message: mode === 'schedule' ? 'Scheduled' : 'Published',
+          publishedAt: scheduleIso || nowIso,
+        }));
+      }
+
+      setResults(parsedItems.map((i) => ({ platform: i.platform, ok: i.ok, message: i.message })));
+
+      if (parsedItems.length > 0 && parsedItems.every((i) => i.ok)) {
+        setSuccessSummary({
+          title: draft.title,
+          caption: draft.caption,
+          isScheduled: mode === 'schedule',
+          publishedAt: scheduleIso || nowIso,
+          items: parsedItems,
+        });
       }
     } catch (err) {
       setError((err as Error).message || 'Publish request failed. Your draft is safe.');
@@ -177,6 +234,7 @@ export function PublishSheet({
       : `Publish to ${selectedIds.length} account${selectedIds.length === 1 ? '' : 's'}`;
 
   return (
+    <>
     <Sheet
       open={open}
       onClose={onClose}
@@ -289,16 +347,9 @@ export function PublishSheet({
           </p>
           <div className="flex gap-2">
             <Button
-              variant={mode === 'now' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setMode('now')}
-            >
-              Publish now
-            </Button>
-            <Button
               variant={mode === 'schedule' ? 'primary' : 'secondary'}
               size="sm"
-              onClick={() => setMode('schedule')}
+              onClick={() => setMode((prev) => (prev === 'schedule' ? 'now' : 'schedule'))}
             >
               Schedule
             </Button>
@@ -364,5 +415,75 @@ export function PublishSheet({
         )}
       </div>
     </Sheet>
+
+    {successSummary && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4 animate-[fadeIn_0.2s_ease-out]">
+        <style>{`
+          @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+          @keyframes popIn { from { opacity: 0; transform: scale(0.92) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+          @keyframes drawCheck { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+        `}</style>
+        <div className="w-full max-w-md rounded-2xl border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 shadow-2xl space-y-4 animate-[popIn_0.28s_cubic-bezier(0.16,1,0.3,1)]">
+          <div className="flex flex-col items-center text-center space-y-2.5">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 ring-4 ring-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.28)]">
+              <svg className="h-8 w-8 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path
+                  d="M5 13l4 4L19 7"
+                  style={{ strokeDasharray: 36, strokeDashoffset: 0, animation: 'drawCheck 0.45s ease-out forwards' }}
+                />
+              </svg>
+            </div>
+            <h3 className="text-lg font-semibold text-[var(--qs-text)]">
+              {successSummary.isScheduled ? 'Successfully Scheduled!' : 'Successfully Published!'}
+            </h3>
+            <p className="text-xs text-[var(--qs-text-secondary)]">
+              Your post has been {successSummary.isScheduled ? 'scheduled' : 'published'} to the selected platform{successSummary.items.length === 1 ? '' : 's'}.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--qs-divider)] bg-[var(--qs-raised)] p-3.5 space-y-2 text-xs">
+            <div>
+              <p className="font-semibold text-[var(--qs-text)] truncate">{successSummary.title}</p>
+              {successSummary.caption && (
+                <p className="mt-0.5 text-[var(--qs-text-secondary)] line-clamp-2">{successSummary.caption}</p>
+              )}
+            </div>
+            <div className="border-t border-[var(--qs-divider)] pt-2 space-y-1.5">
+              {successSummary.items.map((item, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-medium text-[var(--qs-text)]">{item.platform}</span>
+                    <span className="text-[var(--qs-text-secondary)]"> · {item.accountName}</span>
+                  </div>
+                  <StatusChip label={item.message} tone="success" />
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-[var(--qs-text-secondary)] pt-1">
+              {successSummary.isScheduled ? 'Scheduled for' : 'Published at'}:{' '}
+              {new Date(successSummary.publishedAt).toLocaleString()}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-[11px] text-[var(--qs-text-secondary)]">
+              Redirecting to Content in {countdownSec}s…
+            </span>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setSuccessSummary(null);
+                onClose();
+                navigate('/dashboard/content');
+              }}
+            >
+              View Content
+            </Button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
