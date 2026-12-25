@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  ChevronsUpDown,
   Compass,
   FolderKanban,
   Home,
@@ -50,8 +51,21 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
     });
   };
   const [moreOpen, setMoreOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [accountMenuOpen]);
 
   const isAdmin = session.status === 'authenticated' && session.user.role === 'ADMIN';
   const userName = session.status === 'authenticated' ? session.user.name || session.user.email : '';
@@ -131,28 +145,13 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-black/10 dark:border-white/10 p-2 space-y-1">
-          <NavLink
-            to="/dashboard/settings"
-            title="Settings"
-            className={({ isActive }) =>
-              `flex h-10 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
-                isActive
-                  ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
-                  : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
-              }`
-            }
-          >
-            <Settings className="h-[18px] w-[18px] shrink-0" />
-            {!collapsed && <span>Settings</span>}
-          </NavLink>
-
+        <div className="border-t border-black/10 dark:border-white/10 p-2 space-y-1.5 shrink-0">
           {isAdmin && (
             <NavLink
               to="/admin"
               title="Admin"
               className={({ isActive }) =>
-                `flex h-10 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
+                `flex h-9 items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
                   isActive
                     ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
                     : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
@@ -164,46 +163,106 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
             </NavLink>
           )}
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={`Appearance: ${theme === 'dark' ? 'Dark' : 'Light'}`}
-            className={`flex h-10 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] transition-colors`}
-          >
-            {theme === 'dark' ? (
-              <Sun className="h-[18px] w-[18px] shrink-0" />
-            ) : (
-              <Moon className="h-[18px] w-[18px] shrink-0" />
-            )}
-            {!collapsed && (
-              <span className="truncate">Appearance: {theme === 'dark' ? 'Dark' : 'Light'}</span>
-            )}
-          </button>
+          <div className={`flex ${collapsed ? 'flex-col items-center gap-1' : 'items-center gap-1'}`}>
+            <NavLink
+              to="/dashboard/settings"
+              title="Settings"
+              className={({ isActive }) =>
+                `flex h-9 flex-1 items-center ${collapsed ? 'w-9 justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm transition-colors ${
+                  isActive
+                    ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
+                    : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] font-normal'
+                }`
+              }
+            >
+              <Settings className="h-[18px] w-[18px] shrink-0" />
+              {!collapsed && <span className="truncate">Settings</span>}
+            </NavLink>
 
-          <div
-            className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5 px-3'} py-1.5`}
-          >
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
-              {userInitials}
-            </span>
-            {!collapsed && (
-              <span className="text-xs font-medium text-[var(--qs-text)] truncate">
-                {userName || 'Account'}
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]/60 hover:text-[var(--qs-text)] transition-colors"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-[18px] w-[18px]" />
+              ) : (
+                <Moon className="h-[18px] w-[18px]" />
+              )}
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => logout()}
-            aria-label="Sign out"
-            title="Sign out"
-            className={`flex h-10 w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-lg text-sm text-[var(--qs-text-secondary)] hover:bg-[var(--qs-danger-bg)] hover:text-[var(--qs-danger)] transition-colors`}
-          >
-            <LogOut className="h-[18px] w-[18px] shrink-0" />
-            {!collapsed && <span>Sign out</span>}
-          </button>
+          <div ref={accountMenuRef} className="relative">
+            {accountMenuOpen && (
+              <div
+                role="menu"
+                className={`absolute bottom-full mb-2 z-50 rounded-xl border border-black/10 dark:border-white/10 bg-[var(--qs-surface)] p-1.5 shadow-lg transition-all duration-150 ${
+                  collapsed ? 'left-0 w-48' : 'inset-x-0'
+                }`}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    navigate('/dashboard/settings');
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--qs-text)] hover:bg-[var(--qs-raised)] transition-colors"
+                >
+                  <Settings className="h-4 w-4 text-[var(--qs-text-secondary)] shrink-0" />
+                  <span>Profile Settings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    logout();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((o) => !o)}
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              title={userName || 'Account'}
+              className={`flex w-full items-center ${
+                collapsed
+                  ? 'justify-center py-1 rounded-lg hover:bg-[var(--qs-raised)]/60'
+                  : 'justify-between gap-2.5 rounded-lg border border-black/10 dark:border-white/10 bg-[var(--qs-raised)]/50 hover:bg-[var(--qs-raised)] px-2.5 py-2'
+              } transition-colors`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
+                  {userInitials}
+                </span>
+                {!collapsed && (
+                  <div className="min-w-0 flex-1 text-left leading-tight">
+                    <p className="text-xs font-semibold text-[var(--qs-text)] truncate">
+                      {userName || 'Account'}
+                    </p>
+                    {session.status === 'authenticated' && session.user.email && (
+                      <p className="mt-0.5 text-[11px] text-[var(--qs-text-secondary)] truncate">
+                        {session.user.email}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+              {!collapsed && (
+                <ChevronsUpDown className="h-3.5 w-3.5 text-[var(--qs-text-secondary)] shrink-0" />
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -269,6 +328,16 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
 
       <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
         <div className="space-y-2">
+          <div className="flex items-center gap-3 rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] p-3 mb-2">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--qs-accent-soft)] text-xs font-semibold text-[var(--qs-accent)]">
+              {userInitials}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--qs-text)] truncate">
+                {userName || 'Account'}
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -289,7 +358,15 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
             className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm font-medium hover:bg-[var(--qs-raised)]"
           >
             <Settings className="h-4 w-4" />
-            Settings
+            Account Settings
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleTheme()}
+            className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm font-medium hover:bg-[var(--qs-raised)]"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            Appearance: {theme === 'dark' ? 'Dark' : 'Light'}
           </button>
           {isAdmin && (
             <button
@@ -310,10 +387,10 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
               setMoreOpen(false);
               logout();
             }}
-            className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm font-medium text-[var(--qs-danger)] hover:bg-[var(--qs-danger-bg)]"
+            className="flex w-full items-center gap-3 rounded-[var(--qs-radius-control)] px-3 py-3 text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            Sign Out
           </button>
         </div>
       </Sheet>

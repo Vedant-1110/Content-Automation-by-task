@@ -9,7 +9,9 @@ export class ApiError extends Error {
 }
 
 const AUTH_TOKEN_KEY = 'rewamp-auth-token';
-const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_GET_TIMEOUT_MS = 15000;
+const DEFAULT_MUTATION_TIMEOUT_MS = 120000;
+const DEFAULT_UPLOAD_TIMEOUT_MS = 300000;
 const DEFAULT_CACHE_TTL_MS = 30000;
 
 interface CacheEntry {
@@ -65,14 +67,26 @@ export interface ApiFetchOptions extends RequestInit {
 }
 
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const isUpload =
+    (typeof FormData !== 'undefined' && options.body instanceof FormData) ||
+    path.includes('/upload') ||
+    path.includes('/schedule') ||
+    path.includes('/retry');
+  const defaultTimeout =
+    method === 'GET'
+      ? DEFAULT_GET_TIMEOUT_MS
+      : isUpload
+        ? DEFAULT_UPLOAD_TIMEOUT_MS
+        : DEFAULT_MUTATION_TIMEOUT_MS;
+
   const {
-    timeoutMs = DEFAULT_TIMEOUT_MS,
+    timeoutMs = defaultTimeout,
     skipCache = false,
     cacheTtlMs = DEFAULT_CACHE_TTL_MS,
     ...fetchOptions
   } = options;
 
-  const method = (fetchOptions.method || 'GET').toUpperCase();
   const token = getStoredToken();
   const cacheKey = `${token || 'anon'}:${path}`;
 

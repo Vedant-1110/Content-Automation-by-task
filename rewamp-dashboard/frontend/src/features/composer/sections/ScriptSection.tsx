@@ -79,19 +79,59 @@ const SCRIPT_FORMATS = [
   'Custom',
 ];
 
-function formatDuration(sec: number): string {
-  if (sec < 60) return `${sec}s`;
+function formatMmSs(totalSeconds: number): string {
+  const sec = Math.max(0, Math.round(totalSeconds));
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return s > 0 ? `${m} min ${s} sec` : `${m} min`;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function stripStageDirections(text: string): string {
-  return text
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\b\d{1,2}:\d{2}(?:-\d{1,2}:\d{2})?\b/g, ' ')
+function getInternalWpm(language?: string, tone?: string, format?: string): number {
+  let wpm = 140;
+  const lang = (language || '').toLowerCase();
+  const t = (tone || '').toLowerCase();
+  const f = (format || '').toLowerCase();
+  if (lang.includes('hindi') || lang.includes('gujarati') || lang.includes('marathi') || lang.includes('tamil') || lang.includes('telugu') || lang.includes('bengali')) {
+    wpm -= 8;
+  }
+  if (t.includes('emotional') || t.includes('dramatic') || t.includes('storytelling') || t.includes('inspirational')) {
+    wpm -= 8;
+  } else if (t.includes('energetic') || t.includes('humorous') || t.includes('witty')) {
+    wpm += 8;
+  }
+  if (f.includes('documentary') || f.includes('podcast')) {
+    wpm -= 5;
+  } else if (f.includes('hook–value–cta') || f.includes('hook-value-cta')) {
+    wpm += 5;
+  }
+  return Math.max(115, Math.min(165, wpm));
+}
+
+function countSpokenWords(text: string): number {
+  if (!text) return 0;
+  const clean = text
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '';
+      if (/^#{1,6}\s+/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) return '';
+      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[A-Za-z\s/&–-]{1,40}(\*\*|__)?$/.test(trimmed)) {
+        return '';
+      }
+      return trimmed
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\b/g, ' ')
+        .replace(/^(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO)\s*:\s*/i, '')
+        .replace(/[*_`~]/g, '');
+    })
+    .filter(Boolean)
+    .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+  if (!clean) return 0;
+  const tokens = clean.match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu);
+  return tokens ? tokens.length : 0;
 }
 
 export function ScriptSection({
@@ -109,11 +149,6 @@ export function ScriptSection({
   const isPresetDuration = DURATION_PRESETS.some((p) => p.value === draft.durationSec);
   const [customDurationMode, setCustomDurationMode] = useState(!isPresetDuration);
 
-  const speed = draft.speakingSpeed || 'normal';
-  const wpm =
-    speed === 'slow' ? 115 : speed === 'fast' ? 165 : speed === 'custom' ? draft.customWpm || 140 : 140;
-  const targetWordCount = Math.max(20, Math.round((draft.durationSec / 60) * wpm));
-
   const effectiveLanguage =
     draft.language === 'Custom' ? draft.customLanguage || 'English' : draft.language;
   const effectiveTone = draft.tone === 'Custom' ? draft.customTone || 'Conversational' : draft.tone;
@@ -122,9 +157,10 @@ export function ScriptSection({
       ? draft.customScriptFormat || 'Auto — AI Recommended'
       : draft.scriptFormat || 'Auto — AI Recommended';
 
+  const wpm = getInternalWpm(effectiveLanguage, effectiveTone, effectiveFormat);
+
   const spokenStats = useMemo(() => {
-    const clean = stripStageDirections(draft.script || '');
-    const words = clean ? clean.split(/\s+/).length : 0;
+    const words = countSpokenWords(draft.script || '');
     const estSec = words > 0 ? Math.round((words / wpm) * 60) : 0;
     return { words, estSec };
   }, [draft.script, wpm]);
@@ -135,11 +171,25 @@ export function ScriptSection({
       setError('Enter a topic first so we know what to write about.');
       return;
     }
+    const nextDurationSec =
+      action === 'Shorten'
+        ? Math.max(15, Math.round(draft.durationSec * 0.75))
+        : action === 'Expand'
+          ? Math.min(1800, Math.round(draft.durationSec * 1.25))
+          : draft.durationSec;
+    const nextTargetWords = Math.max(20, Math.round((nextDurationSec / 60) * wpm));
+
     setGenerating(true);
     setError(null);
     try {
-      const res = await apiFetch<{ script?: string; finalScript?: string }>('/automation/scripts', {
+      const res = await apiFetch<{
+        script?: string;
+        finalScript?: string;
+        targetDurationSeconds?: number;
+        withinTolerance?: boolean;
+      }>('/automation/scripts', {
         method: 'POST',
+        timeoutMs: 240000,
         body: JSON.stringify({
           action,
           targetPlatform: 'unified',
@@ -151,10 +201,9 @@ export function ScriptSection({
             languageMix: draft.languageMix || '50_50',
             tone: effectiveTone,
             scriptFormat: effectiveFormat,
-            durationSeconds: draft.durationSec,
-            duration: `${draft.durationSec} seconds`,
-            targetWordCount,
-            speakingSpeedWpm: wpm,
+            durationSeconds: nextDurationSec,
+            duration: `${nextDurationSec} seconds`,
+            targetWordCount: nextTargetWords,
             referenceUrl: referenceUrl.trim() || undefined,
             personalization: draft.personalize,
             existingScript: action !== 'Generate' ? draft.script : undefined,
@@ -164,6 +213,7 @@ export function ScriptSection({
       const nextScript = res.finalScript || res.script || '';
       if (nextScript) {
         onChange({
+          durationSec: res.targetDurationSeconds || nextDurationSec,
           scriptPrevious: draft.script,
           script: nextScript,
           productionScript: nextScript,
@@ -184,7 +234,7 @@ export function ScriptSection({
         <div>
           <h2 className="text-lg font-semibold text-[var(--qs-text)]">Script</h2>
           <p className="text-xs text-[var(--qs-text-secondary)]">
-            {formatDuration(draft.durationSec)} · {effectiveLanguage} · {effectiveTone} · {effectiveFormat}
+            {formatMmSs(draft.durationSec)} · {effectiveLanguage} · {effectiveTone} · {effectiveFormat}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -430,8 +480,13 @@ export function ScriptSection({
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="composer-script" className="text-[13px] font-medium text-[var(--qs-text)]">
-            Script {spokenStats.words > 0 ? `(${spokenStats.words} spoken words · ~${formatDuration(spokenStats.estSec)})` : `(Target: ~${targetWordCount} words)`}
+            Script
           </label>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--qs-text-secondary)]">
+            <span>Target duration: <strong className="text-[var(--qs-text)]">{formatMmSs(draft.durationSec)}</strong></span>
+            <span>Estimated duration: <strong className="text-[var(--qs-text)]">{formatMmSs(spokenStats.estSec)}</strong></span>
+            <span>Spoken words: <strong className="text-[var(--qs-text)]">{spokenStats.words}</strong></span>
+          </div>
         </div>
         <textarea
           id="composer-script"
@@ -454,39 +509,10 @@ export function ScriptSection({
           onClick={() => setShowAdvanced((v) => !v)}
           className="text-xs font-medium text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)]"
         >
-          {showAdvanced ? 'Hide advanced settings' : 'Speaking speed & reference video'}
+          {showAdvanced ? 'Hide reference video' : 'Reference video (optional)'}
         </button>
         {showAdvanced && (
           <div className="mt-3 space-y-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[13px] font-medium text-[var(--qs-text)] mb-1">
-                  Speaking speed
-                </label>
-                <select
-                  value={speed}
-                  onChange={(e) =>
-                    onChange({ speakingSpeed: e.target.value as ComposerDraftState['speakingSpeed'] })
-                  }
-                  className="h-10 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-sm"
-                >
-                  <option value="slow">Slow — clear &amp; relaxed (~115 WPM)</option>
-                  <option value="normal">Normal — natural pace (~140 WPM)</option>
-                  <option value="fast">Fast — energetic short-form (~165 WPM)</option>
-                  <option value="custom">Custom words per minute</option>
-                </select>
-              </div>
-              {speed === 'custom' && (
-                <Input
-                  label="Custom WPM"
-                  type="number"
-                  min={80}
-                  max={220}
-                  value={draft.customWpm || 140}
-                  onChange={(e) => onChange({ customWpm: Number(e.target.value) || 140 })}
-                />
-              )}
-            </div>
             <Input
               label="Reference video URL (optional — guides style only, not published)"
               value={referenceUrl}

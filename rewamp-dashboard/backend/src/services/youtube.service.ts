@@ -482,6 +482,7 @@ export async function searchYouTubeTrends(opts: {
   maxResults?: number;
   publishedAfter?: string; publishedBefore?: string;
   format?: 'all' | 'shorts' | 'long';
+  strictCountry?: boolean;
 }) {
   const yt = getYouTubeClient();
   const maxResults = Math.min(opts.maxResults || 12, 50);
@@ -544,12 +545,22 @@ export async function searchYouTubeTrends(opts: {
 
   if (opts.regionCode && opts.regionCode !== 'WW') {
     const targetCountry = opts.regionCode.toUpperCase();
-    const countryMatched = formatFiltered.filter(v => v.channelCountry?.toUpperCase() === targetCountry);
-    if (countryMatched.length >= 3) {
-      return countryMatched;
+    const countryMatched = formatFiltered.filter(
+      (v) => v.channelCountry?.toUpperCase() === targetCountry
+    );
+    if (opts.strictCountry) {
+      return countryMatched.map((v) => ({ ...v, countryVerified: true }));
     }
+    // Exclude clearly mismatched countries even when strictCountry is false
+    const nonMismatched = formatFiltered.filter(
+      (v) => !v.channelCountry || v.channelCountry.toUpperCase() === targetCountry
+    );
+    return nonMismatched.map((v) => ({
+      ...v,
+      countryVerified: v.channelCountry?.toUpperCase() === targetCountry,
+    }));
   }
-  return formatFiltered;
+  return formatFiltered.map((v) => ({ ...v, countryVerified: false }));
 }
 export type RankedTrendVideo = { missing?:boolean[];channelId?:string|null; id: string | null | undefined; title: string | null | undefined; description?: string; tags?: string[]; channelTitle: string | null | undefined; publishedAt: string | null | undefined; thumbnailUrl: string | null | undefined; viewCount: number; likeCount: number; commentCount: number; duration: string | null; url: string; engagementRate: number; viewsPerDay: number; trendScore: number };
 

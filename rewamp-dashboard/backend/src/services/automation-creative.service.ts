@@ -18,6 +18,19 @@ import {
   generateNicheThumbnailPlan,
   THUMBNAIL_NICHE_BLUEPRINTS,
 } from './thumbnail-blueprints.js';
+import { getThumbnailPreset, type ThumbnailAspectRatio } from '../config/thumbnail-presets.js';
+import {
+  countSpokenWords,
+  estimateDurationSeconds,
+  getTargetWordCount,
+  synchronizeScriptTimestamps,
+} from './script-duration.service.js';
+import {
+  buildNicheWritingGuidance,
+  buildToneProgressionGuidance,
+  HUMAN_NARRATION_RULES,
+  validateScriptQuality,
+} from './script-quality.service.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,17 +39,27 @@ export interface Scope {
   workspaceId: string;
 }
 
-const ASPECT_DIMENSIONS: Record<'16:9' | '9:16' | '1:1', { w: number; h: number }> = {
+const ASPECT_DIMENSIONS: Record<ThumbnailAspectRatio, { w: number; h: number }> = {
   '16:9': { w: 1280, h: 720 },
   '9:16': { w: 1080, h: 1920 },
+  '4:5': { w: 1080, h: 1350 },
   '1:1': { w: 1080, h: 1080 },
+  '1.91:1': { w: 1080, h: 566 },
 };
 
-const FLUX_GENERATION_DIMENSIONS: Record<'16:9' | '9:16' | '1:1', { w: number; h: number }> = {
+const FLUX_GENERATION_DIMENSIONS: Record<ThumbnailAspectRatio, { w: number; h: number }> = {
   '16:9': { w: 1280, h: 720 },
   '9:16': { w: 768, h: 1344 },
+  '4:5': { w: 864, h: 1080 },
   '1:1': { w: 1024, h: 1024 },
+  '1.91:1': { w: 1024, h: 536 },
 };
+
+function toBlueprintAspectRatio(ratio: ThumbnailAspectRatio): '16:9' | '9:16' | '1:1' {
+  if (ratio === '9:16') return '9:16';
+  if (ratio === '1:1' || ratio === '4:5') return '1:1';
+  return '16:9';
+}
 
 function trimWords(text: string, maxWords: number): string {
   const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
@@ -71,9 +94,10 @@ export async function loadCreatorContext(scope: Scope) {
 
 async function processBufferToDataUrl(
   rawBuffer: Buffer,
-  aspectRatio: '16:9' | '9:16' | '1:1'
+  aspectRatio: ThumbnailAspectRatio,
+  targetDim?: { w: number; h: number }
 ): Promise<string> {
-  const dim = ASPECT_DIMENSIONS[aspectRatio];
+  const dim = targetDim || ASPECT_DIMENSIONS[aspectRatio];
   const dir = await mkdtemp(join(tmpdir(), 'auto-img-'));
   try {
     const srcPath = join(dir, 'source');
@@ -103,12 +127,13 @@ async function processBufferToDataUrl(
 
 async function generateFluxImage(
   prompt: string,
-  aspectRatio: '16:9' | '9:16' | '1:1',
+  aspectRatio: ThumbnailAspectRatio,
   referenceImageBuffer?: Buffer,
   extraReferenceBuffers?: Buffer[],
-  preferSchnell = false
+  preferSchnell = false,
+  targetDim?: { w: number; h: number }
 ): Promise<string> {
-  const dim = ASPECT_DIMENSIONS[aspectRatio];
+  const dim = targetDim || ASPECT_DIMENSIONS[aspectRatio];
   const fluxDim = FLUX_GENERATION_DIMENSIONS[aspectRatio];
   const dir = await mkdtemp(join(tmpdir(), 'auto-flux-'));
   try {
@@ -410,52 +435,159 @@ export async function generateAutomationScripts(
     : '';
   const explicitLanguage = String(input.brief.language || '').trim();
   const explicitTone = String(input.brief.tone || '').trim();
+  const effectiveFormat = String(input.brief.scriptFormat || 'Auto — AI Recommended').trim();
   const languageInstruction = explicitLanguage
     ? explicitLanguage.toLowerCase() === 'english'
       ? ' STRICT LANGUAGE: Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Hinglish, or Romanized Hindi words or sentences anywhere in the script.'
       : ` STRICT LANGUAGE: Write 100% in ${explicitLanguage}${input.brief.languageScriptStyle ? ` (${String(input.brief.languageScriptStyle)})` : ''}.`
     : '';
   const toneInstruction = explicitTone
-    ? ` STRICT TONE: Deliver the entire script in a "${explicitTone}" tone.`
+    ? buildToneProgressionGuidance(explicitTone)
     : '';
+  const nicheGuidance = buildNicheWritingGuidance(explicitNiche, effectiveFormat);
 
-  const targetWordCount = Number(input.brief.targetWordCount || 0);
   const durationSeconds = Number(input.brief.durationSeconds || 0);
+  const computedTargetWords =
+    durationSeconds > 0
+      ? getTargetWordCount(durationSeconds, explicitLanguage, explicitTone, effectiveFormat)
+      : Number(input.brief.targetWordCount || 0);
+  const targetWordCount = computedTargetWords;
+  const maxOutputTokens =
+    targetWordCount > 0
+      ? Math.min(16384, Math.max(2048, Math.round(targetWordCount * 3.2)))
+      : 4096;
   const durationInstruction =
     targetWordCount > 0 && durationSeconds > 0
-      ? ` STRICT LENGTH: Target ${targetWordCount} spoken words (for ${durationSeconds} seconds). Do NOT exceed ${Math.round(targetWordCount * 1.1)} spoken words (excluding [VISUAL] cues and timestamps).`
+      ? ` STRICT MANDATORY LENGTH: Write approximately ${targetWordCount} spoken words (between ${Math.round(targetWordCount * 0.95)} and ${Math.round(targetWordCount * 1.05)} spoken words, excluding [VISUAL] cues, speaker labels, and timestamps) to fill ${durationSeconds} seconds of natural narration.`
       : '';
 
   if (target === 'unified') {
-    const promptText =
-      `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Write like a real creator speaking on camera: open with an immediate 0-2 second scroll-stopping hook line and visual action (never generic "In today's fast-paced world" or essay filler), use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Ground it in the selected reference breakdown(s), brief, language, duration, CTA, and voice (never override the current topic/niche with unrelated profile data). Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
-      ' Context JSON: ' +
-      mergedContext;
+    let scriptText = '';
 
-    let unified = z
-      .object({ script: z.string().min(1) })
-      .parse(await geminiJson(promptText));
+    // For longer scripts (>= 5 minutes), generate a structured outline and expand section-by-section
+    // so token limits or single-shot truncation never cut a 5-30 minute script short.
+    if (durationSeconds >= 300 && targetWordCount >= 600) {
+      const sectionCount = Math.min(8, Math.max(3, Math.ceil(durationSeconds / 180)));
+      const wordsPerSection = Math.round(targetWordCount / sectionCount);
+      const outlineRes = z
+        .object({
+          sections: z.array(
+            z.object({
+              title: z.string().min(1),
+              summary: z.string().min(1),
+            })
+          ).min(2),
+        })
+        .parse(
+          await geminiJson(
+            `Plan a ${sectionCount}-section outline for a ${durationSeconds}-second (~${targetWordCount} spoken words) video script. Preserve all user preferences, story elements, language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), format (${effectiveFormat}), and CTA.${storyInstruction}${extraPersonalize}${topicDriftGuard}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction} Return JSON { "sections": [{ "title": string, "summary": string }] }. Context JSON: ` +
+              mergedContext,
+            { maxOutputTokens: 2048, timeoutMs: 60000 }
+          )
+        );
+
+      const generatedSections: string[] = [];
+      for (let idx = 0; idx < outlineRes.sections.length; idx++) {
+        const sec = outlineRes.sections[idx];
+        const isFirst = idx === 0;
+        const isLast = idx === outlineRes.sections.length - 1;
+        const prevTail = generatedSections.length
+          ? generatedSections[generatedSections.length - 1].slice(-350)
+          : '';
+        // Token-optimized section prompt: only pass topic, niche, section goal, and previous tail instead of full mergedContext
+        const secPrompt = `${input.action} Section ${idx + 1} of ${outlineRes.sections.length} ("${sec.title}") for a ${durationSeconds}-second script on "${explicitTopic}".
+Section goal: ${sec.summary}
+Target spoken words for THIS section: ${wordsPerSection} spoken words (between ${Math.round(wordsPerSection * 0.9)} and ${Math.round(wordsPerSection * 1.1)} spoken words, excluding [VISUAL] cues and [00:00] headers).
+${isFirst ? 'Open with a compelling 0-2 second retention hook and immediate curiosity gap.' : `Continue smoothly from the previous section ending:\n"${prevTail}"`}
+${isLast ? strictCtaInstruction || 'Deliver the initial promise and land a natural CTA.' : 'Keep progressive momentum and transition naturally into the next section without concluding early.'}
+${nicheGuidance}${languageInstruction}${toneInstruction}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${vocabInstruction}
+Format with a [00:00] section header and [VISUAL] cues. Return JSON { "sectionScript": string }.`;
+
+        const secRes = z
+          .object({ sectionScript: z.string().min(1) })
+          .parse(await geminiJson(secPrompt, { maxOutputTokens: Math.min(8192, Math.max(2048, wordsPerSection * 4)), timeoutMs: 90000 }));
+        generatedSections.push(secRes.sectionScript.trim());
+      }
+      scriptText = generatedSections.join('\n\n');
+    } else {
+      const promptText =
+        `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${nicheGuidance}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Open with an immediate 0-2 second retention hook, use crisp beat transitions with [VISUAL / ON-SCREEN] cues, and land a memorable payoff + CTA. Never copy reference scripts or phrases verbatim. Format cleanly with labeled timestamped sections ([00:00] Hook, Core Story/Value, Visual Cues, CTA). Return JSON { "script": string }.` +
+        ' Context JSON: ' +
+        mergedContext;
+
+      const unified = z
+        .object({ script: z.string().min(1) })
+        .parse(await geminiJson(promptText, { maxOutputTokens, timeoutMs: 90000 }));
+      scriptText = unified.script;
+    }
 
     if (
       explicitLanguage.toLowerCase() === 'english' &&
-      /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(unified.script)
+      /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(scriptText)
     ) {
-      unified = z
+      const rewritten = z
         .object({ script: z.string().min(1) })
         .parse(
           await geminiJson(
-            `REWRITE STRICTLY IN 100% ENGLISH. Remove all Hindi/Hinglish words while keeping the exact same topic, tone, CTA, and duration. Return JSON { "script": string }. Draft:\n${unified.script}`
+            `REWRITE STRICTLY IN 100% ENGLISH. Remove all Hindi/Hinglish words while keeping the exact same topic, tone, CTA, and spoken word count (~${targetWordCount} words). Return JSON { "script": string }. Draft:\n${scriptText}`,
+            { maxOutputTokens, timeoutMs: 90000 }
           )
         );
+      scriptText = rewritten.script;
     }
+
+    // Bounded duration + quality validation & targeted correction (max 2 attempts)
+    let spokenWords = countSpokenWords(scriptText);
+    let estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+    for (let pass = 0; pass < 2 && durationSeconds > 0; pass++) {
+      const diffRatio = Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds;
+      const qualityCheck = validateScriptQuality(scriptText, explicitTopic);
+      if (diffRatio <= 0.05 && qualityCheck.passed) break;
+
+      const isShort = estimatedDurationSeconds < durationSeconds;
+      const deltaWords = Math.abs(targetWordCount - spokenWords);
+      const qualityFixes = qualityCheck.issues.length
+        ? ` Also fix these quality issues: ${qualityCheck.issues.join(' ')}`
+        : '';
+      const lengthFix =
+        diffRatio > 0.05
+          ? isShort
+            ? `Expand by adding ~${deltaWords} meaningful spoken words of deeper storytelling, concrete examples, dialogue, or practical explanations (target ${durationSeconds}s / ~${targetWordCount} spoken words).`
+            : `Tighten and trim ~${deltaWords} spoken words to match ${durationSeconds}s (~${targetWordCount} spoken words) without losing the hook, core story, or CTA.`
+          : `Preserve the current length (~${spokenWords} spoken words).`;
+
+      const correctionPrompt = `${lengthFix}${qualityFixes} Keep language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), niche (${explicitNiche}), and CTA intact. Return JSON { "script": string }.\n\nCurrent script:\n${scriptText}`;
+      try {
+        const corrected = z
+          .object({ script: z.string().min(1) })
+          .parse(await geminiJson(correctionPrompt, { maxOutputTokens, timeoutMs: 90000 }));
+        scriptText = corrected.script;
+        spokenWords = countSpokenWords(scriptText);
+        estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+      } catch {
+        break;
+      }
+    }
+
+    scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat);
+    spokenWords = countSpokenWords(scriptText);
+    estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+    const withinTolerance =
+      durationSeconds > 0
+        ? Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds <= 0.05
+        : true;
 
     return {
       targetPlatform: 'unified',
       generationMode: referenceBreakdowns.length > 0 ? 'reference_based' : 'preference_based',
-      script: unified.script,
-      youtubeScript: unified.script,
-      instagramScript: unified.script,
-      facebookScript: unified.script,
+      script: scriptText,
+      youtubeScript: scriptText,
+      instagramScript: scriptText,
+      facebookScript: scriptText,
+      spokenWords,
+      estimatedDurationSeconds,
+      targetDurationSeconds: durationSeconds,
+      withinTolerance,
     };
   }
 
@@ -674,11 +806,23 @@ export async function generateAutomationThumbnail(
     prompt?: string;
     referenceImage?: string;
     referenceThumbUrls?: string[];
-    aspectRatio: '16:9' | '9:16' | '1:1';
+    aspectRatio: ThumbnailAspectRatio;
+    platform?: 'youtube' | 'instagram' | 'facebook';
+    contentType?: string;
+    targetWidth?: number;
+    targetHeight?: number;
     brief: Record<string, unknown>;
   },
   loadContext = loadCreatorContext
 ) {
+  const preset = getThumbnailPreset(input.platform, input.contentType);
+  const effectiveAspectRatio: ThumbnailAspectRatio = preset?.aspectRatio || input.aspectRatio;
+  const blueprintAspectRatio = toBlueprintAspectRatio(effectiveAspectRatio);
+  const targetDim = {
+    w: input.targetWidth || preset?.width || ASPECT_DIMENSIONS[effectiveAspectRatio].w,
+    h: input.targetHeight || preset?.height || ASPECT_DIMENSIONS[effectiveAspectRatio].h,
+  };
+  const safeZoneHint = preset?.safeZoneHint || '';
   const thumbMode = input.thumbMode || 'script_default';
   const [ctx, referenceBreakdowns, creatorThumbs] = await Promise.all([
     loadContext(scope),
@@ -702,8 +846,8 @@ export async function generateAutomationThumbnail(
       topic,
       script: finalScript,
       refsText: JSON.stringify(referenceBreakdowns),
-      userCustomNote: input.prompt,
-      aspectRatio: input.aspectRatio,
+      userCustomNote: [input.prompt, safeZoneHint ? `Platform safe zone (${preset?.platform} ${preset?.label}, ${targetDim.w}x${targetDim.h}, ${effectiveAspectRatio}): ${safeZoneHint}` : ''].filter(Boolean).join('\n'),
+      aspectRatio: blueprintAspectRatio,
       variantCount: 1,
       hasUserFacePhoto: Boolean(refImg),
     });
@@ -711,6 +855,9 @@ export async function generateAutomationThumbnail(
       prompt: plan.ideas[0].prompt,
       headline: plan.ideas[0].headline || topic.split(/\s+/).slice(0, 5).join(' '),
       detectedNiche: { id: plan.niche, styleName: plan.styleName },
+      width: targetDim.w,
+      height: targetDim.h,
+      aspectRatio: effectiveAspectRatio,
       ideas: [],
     };
   }
@@ -764,21 +911,23 @@ export async function generateAutomationThumbnail(
             script: finalScript,
             topic,
             thumbMode,
-            aspectRatio: input.aspectRatio,
+            aspectRatio: blueprintAspectRatio,
           })
         : await describeReferenceImageForFlux(effectiveRawPrompt, refImg!);
       usedPrompt = blendedPrompt;
       const safeMargins =
-        input.aspectRatio === '9:16'
+        safeZoneHint ||
+        (effectiveAspectRatio === '9:16'
           ? 'vertical 9:16 frame, hero anchored inside 4:5 center profile-grid safe bounds, clean dark upper negative space, no gibberish text'
-          : 'widescreen 16:9 composition, clean dark negative space for bold headline typography, no gibberish text';
+          : 'widescreen 16:9 composition, clean dark negative space for bold headline typography, no gibberish text');
       try {
         image = await generateFluxImage(
           `${blendedPrompt.slice(0, 950)}. ${safeMargins}.`,
-          input.aspectRatio,
+          effectiveAspectRatio,
           primaryRefBuf,
           extraRefBufs,
-          true
+          true,
+          targetDim
         );
         source =
           creatorThumbParts.length && refImg
@@ -797,13 +946,14 @@ export async function generateAutomationThumbnail(
       }
     } else {
       const safeMargins =
-        input.aspectRatio === '9:16'
+        safeZoneHint ||
+        (effectiveAspectRatio === '9:16'
           ? 'vertical 9:16 frame, hero centered inside 4:5 grid safe bounds, clean dark negative space, no gibberish text'
-          : 'widescreen 16:9 composition, clean dark negative space, no gibberish text';
-      const fluxPrompt = effectiveRawPrompt.length > 80 ? effectiveRawPrompt.slice(0, 1100) : `${effectiveRawPrompt}. ${safeMargins}.`;
+          : 'widescreen 16:9 composition, clean dark negative space, no gibberish text');
+      const fluxPrompt = effectiveRawPrompt.length > 80 ? `${effectiveRawPrompt.slice(0, 950)}. ${safeMargins}.` : `${effectiveRawPrompt}. ${safeMargins}.`;
       usedPrompt = fluxPrompt;
       try {
-        image = await generateFluxImage(fluxPrompt, input.aspectRatio, undefined, undefined, true);
+        image = await generateFluxImage(fluxPrompt, effectiveAspectRatio, undefined, undefined, true, targetDim);
         source = 'Cloudflare FLUX.1 schnell · Custom Prompt';
       } catch (err) {
         imageWarning = (err as Error).message;
@@ -813,6 +963,9 @@ export async function generateAutomationThumbnail(
 
     return {
       detectedNiche: { id: bp.id, styleName: bp.styleName },
+      width: targetDim.w,
+      height: targetDim.h,
+      aspectRatio: effectiveAspectRatio,
       ideas: [
         {
           i: 0,
@@ -822,7 +975,9 @@ export async function generateAutomationThumbnail(
           prompt: usedPrompt,
           image,
           source,
-          ratio: input.aspectRatio,
+          ratio: effectiveAspectRatio,
+          width: targetDim.w,
+          height: targetDim.h,
         },
       ],
       ...(imageWarning ? { warning: imageWarning } : {}),
@@ -839,7 +994,7 @@ export async function generateAutomationThumbnail(
       script: finalScript,
       topic,
       thumbMode,
-      aspectRatio: input.aspectRatio,
+      aspectRatio: blueprintAspectRatio,
     });
   } else if (refImg) {
     refDescription = await describeReferenceImageForFlux(
@@ -853,7 +1008,7 @@ export async function generateAutomationThumbnail(
     script: finalScript,
     refsText: JSON.stringify(referenceBreakdowns),
     userCustomNote: input.prompt?.trim(),
-    aspectRatio: input.aspectRatio,
+    aspectRatio: blueprintAspectRatio,
     variantCount: 3,
     hasUserFacePhoto: Boolean(refImg),
     creatorLayoutHint: refDescription || undefined,
@@ -874,10 +1029,11 @@ export async function generateAutomationThumbnail(
       try {
         image = await generateFluxImage(
           fluxPrompt,
-          input.aspectRatio,
+          effectiveAspectRatio,
           i === 0 ? primaryConceptRef : undefined,
           i === 0 ? extraConceptRefs : undefined,
-          true
+          true,
+          targetDim
         );
       } catch (err) {
         lastImgError = (err as Error).message;

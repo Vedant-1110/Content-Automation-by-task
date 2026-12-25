@@ -56,7 +56,7 @@ async function sleep(ms: number) {
 
 export async function geminiJsonParts(
   parts: GeminiPart[],
-  opts?: { models?: string[]; timeoutMs?: number }
+  opts?: { models?: string[]; timeoutMs?: number; maxOutputTokens?: number }
 ): Promise<unknown> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -81,7 +81,10 @@ export async function geminiJsonParts(
             signal: AbortSignal.timeout(opts?.timeoutMs ?? 60000),
             body: JSON.stringify({
               contents: [{ parts }],
-              generationConfig: { responseMimeType: 'application/json' },
+              generationConfig: {
+                responseMimeType: 'application/json',
+                ...(opts?.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
+              },
             }),
           }
         );
@@ -131,6 +134,9 @@ export async function geminiJsonParts(
   throw new Error(lastError);
 }
 
-export async function geminiJson(prompt: string): Promise<unknown> {
-  return geminiJsonParts([{ text: prompt }]);
+export async function geminiJson(
+  prompt: string,
+  opts?: { models?: string[]; timeoutMs?: number; maxOutputTokens?: number }
+): Promise<unknown> {
+  return geminiJsonParts([{ text: prompt }], opts);
 }

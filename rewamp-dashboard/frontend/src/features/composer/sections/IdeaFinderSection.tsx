@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '../../../components/ui';
@@ -23,9 +23,11 @@ interface IdeaItem {
 }
 
 export function IdeaFinderSection({
+  nicheId,
   nicheName,
   onUseIdea,
 }: {
+  nicheId?: string;
   nicheName: string;
   onUseIdea: (topic: string) => void;
 }) {
@@ -36,38 +38,69 @@ export function IdeaFinderSection({
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [lastFetched, setLastFetched] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
 
+  useEffect(() => {
+    searchSeqRef.current += 1;
+    setIdeas([]);
+    setLastFetched(null);
+    setInfoMessage(null);
+    setError(null);
+  }, [country, platform, nicheId, nicheName]);
+
   const fetchIdeas = async () => {
     const seq = ++searchSeqRef.current;
+    const isRefresh = ideas.length > 0;
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
     try {
       const trimmed = query.trim();
       let list: IdeaItem[] = [];
       let fetchedAt = new Date().toLocaleTimeString();
+      let msg: string | null = null;
 
       if (trimmed) {
-        const params = new URLSearchParams({ q: trimmed, country, platform });
-        const res = await apiFetch<{ items?: IdeaItem[]; fetchedAt?: string }>(
+        const params = new URLSearchParams({
+          q: trimmed,
+          country,
+          platform,
+          ...(nicheId ? { nicheId } : {}),
+          ...(nicheName ? { niche: nicheName } : {}),
+          ...(isRefresh ? { refresh: '1' } : {}),
+        });
+        const res = await apiFetch<{ items?: IdeaItem[]; fetchedAt?: string; message?: string }>(
           `/automation/discover/search?${params.toString()}`
         );
         list = res.items || [];
+        msg = res.message || null;
         if (res.fetchedAt) fetchedAt = new Date(res.fetchedAt).toLocaleTimeString();
       } else {
-        const params = new URLSearchParams({ country, platform });
-        const res = await apiFetch<{ items?: IdeaItem[]; recommendations?: IdeaItem[]; fetchedAt?: string }>(
-          `/automation/discover/personalized?${params.toString()}`
-        );
+        const params = new URLSearchParams({
+          country,
+          platform,
+          ...(nicheId ? { nicheId } : {}),
+          ...(nicheName ? { niche: nicheName } : {}),
+          ...(isRefresh ? { refresh: '1' } : {}),
+        });
+        const res = await apiFetch<{
+          items?: IdeaItem[];
+          recommendations?: IdeaItem[];
+          fetchedAt?: string;
+          message?: string;
+        }>(`/automation/discover/personalized?${params.toString()}`);
         list = (res.items || res.recommendations || []).slice().sort(
-          (a, b) => (b.viewCount ?? b.views ?? 0) - (a.viewCount ?? a.views ?? 0)
+          (a, b) => (b.trendScore ?? b.viewCount ?? b.views ?? 0) - (a.trendScore ?? a.viewCount ?? a.views ?? 0)
         );
-        if (res.fetchedAt) fetchedAt = res.fetchedAt;
+        msg = res.message || null;
+        if (res.fetchedAt) fetchedAt = new Date(res.fetchedAt).toLocaleTimeString();
       }
 
       if (seq !== searchSeqRef.current) return;
       setIdeas(list);
+      setInfoMessage(msg);
       setLastFetched(fetchedAt);
     } catch (err) {
       if (seq === searchSeqRef.current) {
@@ -156,9 +189,10 @@ export function IdeaFinderSection({
       ) : ideas.length === 0 ? (
         <EmptyState
           message={
-            query.trim()
-              ? `No relevant trends found for "${query.trim()}". Try a broader keyword or change country.`
-              : 'Click Find ideas to load personalized topics from your niche.'
+            infoMessage ||
+            (query.trim()
+              ? `No relevant trends found for "${query.trim()}" in ${country}. Try a broader keyword or change country.`
+              : `No ${country}-specific trends found for ${nicheName || 'your niche'}. Click Find ideas or try a keyword.`)
           }
           action={
             <Button variant="secondary" size="sm" onClick={fetchIdeas}>

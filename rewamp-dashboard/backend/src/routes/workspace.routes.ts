@@ -2,7 +2,8 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
-import { getYouTubeCategories, searchYouTubeTrends } from '../services/youtube.service.js';
+import { getYouTubeCategories, searchYouTubeTrends, syncYouTubeAccount } from '../services/youtube.service.js';
+import { clearInsightsCache, getInsightsMetrics } from '../services/insights-metrics.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -96,27 +97,155 @@ router.get('/analytics/overview', async (req: AuthRequest, res: Response): Promi
 router.get('/analytics/profile', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const accountId = typeof req.query.accountId === 'string' && req.query.accountId !== 'all' ? req.query.accountId : undefined;
+    const platformFilter = typeof req.query.platform === 'string' && req.query.platform !== 'all' ? req.query.platform.toUpperCase() : undefined;
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const days = Number(req.query.days) === 7 || Number(req.query.days) === 90 ? Number(req.query.days) : 30;
     const end = new Date();
     const start = new Date(end.getTime() - days * 86_400_000);
     const accounts = await prisma.socialAccount.findMany({
-      where: { workspaceId: req.user!.workspaceId, ...(accountId ? { id: accountId } : {}) },
-      select: { id: true, name: true, platform: true, followerCount: true, lastSyncedAt: true },
+      where: {
+        workspaceId: req.user!.workspaceId,
+        ...(accountId ? { id: accountId } : {}),
+        ...(platformFilter ? { platform: platformFilter as 'YOUTUBE' | 'INSTAGRAM' | 'FACEBOOK' | 'LINKEDIN' | 'X' } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        platform: true,
+        externalId: true,
+        followerCount: true,
+        lastSyncedAt: true,
+        accessTokenEncrypted: true,
+        refreshTokenEncrypted: true,
+        connectionType: true,
+      },
     });
     const accountIds = accounts.map((account) => account.id);
-    const [videos, metricPoints] = await Promise.all([
-      prisma.socialVideo.findMany({ where: { socialAccountId: { in: accountIds }, publishedAt: { gte: start, lte: end } }, include: { socialAccount: { select: { platform: true, name: true } }, }, orderBy: { publishedAt: 'desc' } }),
-      prisma.metricPoint.findMany({ where: { workspaceId: req.user!.workspaceId, socialAccountId: { in: accountIds }, periodStart: { gte: start, lte: end } }, orderBy: { periodStart: 'asc' } }),
+    const [videos, metricPoints, liveMetrics] = await Promise.all([
+      prisma.socialVideo.findMany({
+        where: { socialAccountId: { in: accountIds }, publishedAt: { gte: start, lte: end } },
+        include: { socialAccount: { select: { platform: true, name: true } } },
+        orderBy: { publishedAt: 'desc' },
+      }),
+      prisma.metricPoint.findMany({
+        where: { workspaceId: req.user!.workspaceId, socialAccountId: { in: accountIds }, periodStart: { gte: start, lte: end } },
+        orderBy: { periodStart: 'asc' },
+      }),
+      getInsightsMetrics({
+        workspaceId: req.user!.workspaceId,
+        accounts,
+        days,
+        forceRefresh,
+      }),
     ]);
-    const totals = videos.reduce((sum, video) => ({ views: sum.views + Number(video.viewCount), likes: sum.likes + video.likeCount, comments: sum.comments + video.commentCount }), { views: 0, likes: 0, comments: 0 });
+
+    const totals = videos.reduce(
+      (sum, video) => ({
+        views: sum.views + Number(video.viewCount),
+        likes: sum.likes + video.likeCount,
+        comments: sum.comments + video.commentCount,
+      }),
+      { views: 0, likes: 0, comments: 0 }
+    );
     const seriesMap = new Map<string, { views: number; likes: number; comments: number; followers: number | null }>();
-    for (const video of videos) { const key = (video.publishedAt || video.createdAt).toISOString().slice(0, 10); const item = seriesMap.get(key) || { views: 0, likes: 0, comments: 0, followers: null }; item.views += Number(video.viewCount); item.likes += video.likeCount; item.comments += video.commentCount; seriesMap.set(key, item); }
-    for (const point of metricPoints.filter((item) => item.metricKey === 'subscribers')) { const key = point.periodStart.toISOString().slice(0, 10); const item = seriesMap.get(key) || { views: 0, likes: 0, comments: 0, followers: null }; item.followers = (item.followers || 0) + point.value; seriesMap.set(key, item); }
+    for (const video of videos) {
+      const key = (video.publishedAt || video.createdAt).toISOString().slice(0, 10);
+      const item = seriesMap.get(key) || { views: 0, likes: 0, comments: 0, followers: null };
+      item.views += Number(video.viewCount);
+      item.likes += video.likeCount;
+      item.comments += video.commentCount;
+      seriesMap.set(key, item);
+    }
+    for (const point of metricPoints.filter((item) => item.metricKey === 'subscribers' || item.metricKey === 'followers')) {
+      const key = point.periodStart.toISOString().slice(0, 10);
+      const item = seriesMap.get(key) || { views: 0, likes: 0, comments: 0, followers: null };
+      item.followers = (item.followers || 0) + point.value;
+      seriesMap.set(key, item);
+    }
     const publishedCount = videos.length;
     const engagementRate = totals.views ? ((totals.likes + totals.comments) / totals.views) * 100 : null;
-    const topContent = videos.slice(0, 10).map((video) => ({ id: video.id, title: video.title, platform: video.socialAccount.platform, accountName: video.socialAccount.name, thumbnailUrl: video.thumbnailUrl, publishedAt: video.publishedAt, views: Number(video.viewCount), likes: video.likeCount, comments: video.commentCount, engagementRate: Number(video.viewCount) ? ((video.likeCount + video.commentCount) / Number(video.viewCount)) * 100 : null, url: video.url }));
-    res.json({ range: { start, end, days }, accounts, summary: { followers: accounts.reduce((sum, account) => sum + account.followerCount, 0), views: totals.views, likes: totals.likes, comments: totals.comments, shares: null, engagementRate, publishedContent: publishedCount, growthPercentage: null }, series: Array.from(seriesMap.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, ...value })), platformPerformance: Object.values(videos.reduce((map, video) => { const key = video.socialAccount.platform; const item = map[key] || { platform: key, views: 0, likes: 0, comments: 0, content: 0 }; item.views += Number(video.viewCount); item.likes += video.likeCount; item.comments += video.commentCount; item.content += 1; map[key] = item; return map; }, {} as Record<string, { platform: string; views: number; likes: number; comments: number; content: number }>)), topContent, unavailable: ['shares', 'growthPercentage', 'audienceDemographics', 'audienceLocation', 'activeAudienceTimes'] });
-  } catch (err) { console.error('Profile analytics error:', err); res.status(500).json({ error: 'Failed to load profile analytics' }); }
+    const topContent = videos.slice(0, 10).map((video) => ({
+      id: video.id,
+      title: video.title,
+      platform: video.socialAccount.platform,
+      accountName: video.socialAccount.name,
+      thumbnailUrl: video.thumbnailUrl,
+      publishedAt: video.publishedAt,
+      views: Number(video.viewCount),
+      likes: video.likeCount,
+      comments: video.commentCount,
+      engagementRate: Number(video.viewCount) ? ((video.likeCount + video.commentCount) / Number(video.viewCount)) * 100 : null,
+      url: video.url,
+    }));
+
+    const publicAccounts = accounts.map(({ id, name, platform, followerCount, lastSyncedAt }) => ({
+      id,
+      name,
+      platform,
+      followerCount,
+      lastSyncedAt,
+    }));
+
+    res.json({
+      range: { start, end, days },
+      accounts: publicAccounts,
+      summary: {
+        followers: liveMetrics.currentFollowers,
+        views: totals.views,
+        likes: totals.likes,
+        comments: totals.comments,
+        shares: liveMetrics.shares,
+        sharesPartial: liveMetrics.sharesPartial,
+        engagementRate,
+        publishedContent: publishedCount,
+        growthPercentage: liveMetrics.growthPercentage,
+        netGrowth: liveMetrics.netGrowth,
+        startingFollowers: liveMetrics.startingFollowers,
+      },
+      platformStatuses: liveMetrics.platformStatuses,
+      reconnectHints: liveMetrics.reconnectHints,
+      series: Array.from(seriesMap.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, ...value })),
+      platformPerformance: Object.values(
+        videos.reduce((map, video) => {
+          const key = video.socialAccount.platform;
+          const item = map[key] || { platform: key, views: 0, likes: 0, comments: 0, content: 0 };
+          item.views += Number(video.viewCount);
+          item.likes += video.likeCount;
+          item.comments += video.commentCount;
+          item.content += 1;
+          map[key] = item;
+          return map;
+        }, {} as Record<string, { platform: string; views: number; likes: number; comments: number; content: number }>)
+      ),
+      topContent,
+      unavailable: [
+        ...(liveMetrics.shares === null ? ['shares'] : []),
+        ...(liveMetrics.growthPercentage === null ? ['growthPercentage'] : []),
+        'audienceDemographics',
+        'audienceLocation',
+        'activeAudienceTimes',
+      ],
+    });
+  } catch (err) {
+    console.error('Profile analytics error:', err);
+    res.status(500).json({ error: 'Failed to load profile analytics' });
+  }
+});
+
+router.post('/analytics/refresh', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workspaceId = req.user!.workspaceId;
+    clearInsightsCache(workspaceId);
+    const ytAccounts = await prisma.socialAccount.findMany({
+      where: { workspaceId, status: 'ACTIVE', platform: 'YOUTUBE' },
+      select: { id: true },
+    });
+    await Promise.all(ytAccounts.map((a) => syncYouTubeAccount(a.id).catch(() => {})));
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Refresh analytics error:', err);
+    res.status(500).json({ error: 'Failed to refresh analytics' });
+  }
 });
 
 // Content Studio Drafts

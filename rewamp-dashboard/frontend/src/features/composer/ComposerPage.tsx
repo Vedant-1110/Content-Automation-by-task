@@ -480,6 +480,7 @@ export function ComposerPage() {
         <section className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5">
           {activeSection === 'idea' && (
             <IdeaFinderSection
+              nicheId={draft.nicheId}
               nicheName={draft.nicheName}
               onUseIdea={(topic) => {
                 updateDraft({ topic, title: topic.slice(0, 80) });

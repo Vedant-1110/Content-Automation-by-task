@@ -172,7 +172,8 @@ const KEYWORD_SYNONYMS: Record<string, string[]> = {
   'fitness': ['fitness', 'workout', 'gym', 'exercise', 'fat loss', 'muscle', 'diet', 'nutrition'],
 };
 
-const ideaSearchCache = new Map<string, { expiresAt: number; items: unknown[] }>();
+const DISCOVERY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const ideaSearchCache = new Map<string, { expiresAt: number; items: unknown[]; fetchedAt: string }>();
 
 function expandKeywordTerms(query: string): string[] {
   const norm = query.toLowerCase().trim();
@@ -199,23 +200,36 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
     const query = String(req.query.q || '').trim();
     const country = String(req.query.country || 'IN').toUpperCase();
     const platform = String(req.query.platform || 'all').toLowerCase();
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     if (!query) {
       res.status(400).json({ error: 'Search keyword (q) is required.' });
       return;
     }
 
-    const cacheKey = `trends:${query.toLowerCase()}:${country}:${platform}:7days`;
-    const cached = ideaSearchCache.get(cacheKey);
+    if (platform !== 'all' && platform !== 'youtube') {
+      res.json({
+        items: [],
+        country,
+        platform,
+        message: `${platform.charAt(0).toUpperCase() + platform.slice(1)} keyword discovery is not available in Composer. Select YouTube or All platforms.`,
+      });
+      return;
+    }
+
+    const cacheKey = `search:${query.toLowerCase()}:${country}:${platform}:24h`;
+    const cached = !refresh ? ideaSearchCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
-      res.json({ items: cached.items, cached: true, fetchedAt: new Date().toISOString() });
+      res.json({ items: cached.items, cached: true, fetchedAt: cached.fetchedAt });
       return;
     }
 
     const terms = expandKeywordTerms(query);
-    const ytResults =
-      platform === 'all' || platform === 'youtube'
-        ? await searchYouTubeTrends({ query, regionCode: country, maxResults: 20 })
-        : [];
+    const ytResults = await searchYouTubeTrends({
+      query,
+      regionCode: country === 'WW' ? undefined : country,
+      strictCountry: country !== 'WW',
+      maxResults: 25,
+    });
 
     const now = Date.now();
     const scored = ytResults
@@ -260,8 +274,9 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       .sort((a, b) => b.trendScore - a.trendScore)
       .slice(0, 12);
 
-    ideaSearchCache.set(cacheKey, { expiresAt: Date.now() + 24 * 60 * 60 * 1000, items: scored });
-    res.json({ items: scored, cached: false, fetchedAt: new Date().toISOString() });
+    const fetchedAt = new Date().toISOString();
+    ideaSearchCache.set(cacheKey, { expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS, items: scored, fetchedAt });
+    res.json({ items: scored, cached: false, fetchedAt });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message || 'Keyword trend search failed.' });
   }
@@ -272,12 +287,66 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
     const userId = req.user!.id;
     const workspaceId = req.user!.workspaceId;
     const country = String(req.query.country || 'IN').toUpperCase();
+    const platform = String(req.query.platform || 'all').toLowerCase();
+    const nicheIdParam = typeof req.query.nicheId === 'string' ? req.query.nicheId.trim() : '';
+    const nicheNameParam = typeof req.query.niche === 'string' ? req.query.niche.trim() : '';
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const format = req.query.format === 'shorts' ? 'shorts' : req.query.format === 'videos' ? 'long' : 'all';
 
-    const ctx = await loadCreatorContext({ userId, workspaceId });
-    const brief = ctx.nicheBrief as { pillars?: unknown; niche?: string } | null;
-    const pref = (ctx.preferences || {}) as Record<string, unknown>;
-    const topicsData = (ctx.topics || {}) as Record<string, unknown>;
+    if (platform !== 'all' && platform !== 'youtube') {
+      res.json({
+        hasPreferences: true,
+        suggestedTopics: [],
+        items: [],
+        country,
+        platform,
+        message: `${platform.charAt(0).toUpperCase() + platform.slice(1)} personalized discovery is not available in Composer. Select YouTube or All platforms.`,
+      });
+      return;
+    }
+
+    const hasExplicitNiche = Boolean(nicheIdParam || nicheNameParam);
+    const selectedNiche = nicheIdParam
+      ? await prisma.nicheBrief.findFirst({
+          where: {
+            workspaceId,
+            isCurrent: true,
+            isArchived: false,
+            OR: [{ profileId: nicheIdParam }, { id: nicheIdParam }],
+          },
+          include: { pillars: true },
+        })
+      : nicheNameParam
+        ? await prisma.nicheBrief.findFirst({
+            where: {
+              workspaceId,
+              isCurrent: true,
+              isArchived: false,
+              OR: [
+                { profileName: { equals: nicheNameParam, mode: 'insensitive' } },
+                { category: { equals: nicheNameParam, mode: 'insensitive' } },
+              ],
+            },
+            include: { pillars: true },
+          })
+        : null;
+
+    const nicheSignature = selectedNiche
+      ? `${selectedNiche.id}-v${selectedNiche.version}-${selectedNiche.updatedAt.getTime()}`
+      : (nicheNameParam || 'profile').toLowerCase();
+    const cacheKey = `personalized:v2:${userId}:${country}:${platform}:${(nicheIdParam || nicheNameParam || 'profile').toLowerCase()}:${nicheSignature}:${format}:24h`;
+    const cached = !refresh ? ideaSearchCache.get(cacheKey) : undefined;
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({
+        hasPreferences: true,
+        items: cached.items,
+        country,
+        platform,
+        cached: true,
+        fetchedAt: cached.fetchedAt,
+      });
+      return;
+    }
 
     const extractStrings = (val: unknown): string[] => {
       if (Array.isArray(val)) {
@@ -291,20 +360,37 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
       return [];
     };
 
-    const rawPillars = extractStrings(brief?.pillars);
-    const rawTopics = [
-      ...extractStrings(topicsData.topics),
-      ...extractStrings(topicsData.selectedTopics),
-      ...extractStrings(topicsData.interests),
-      ...extractStrings(topicsData.keywords),
-      ...extractStrings(pref.topics),
-      ...extractStrings(pref.interests),
-    ];
-    const nicheText = String(brief?.niche || pref.niche || pref.industry || pref.contentNiche || '').trim();
-    const suggestedTopics = [...new Set([...rawPillars, ...rawTopics, ...(nicheText ? [nicheText] : [])])]
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .slice(0, 8);
+    let suggestedTopics: string[] = [];
+    if (hasExplicitNiche) {
+      const activeNiche =
+        selectedNiche?.profileName ||
+        selectedNiche?.category ||
+        nicheNameParam;
+      const nichePillars = selectedNiche?.pillars?.map((p) => p.name).filter(Boolean) || [];
+      suggestedTopics = [...new Set([activeNiche, ...nichePillars])]
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+    } else {
+      const ctx = await loadCreatorContext({ userId, workspaceId });
+      const brief = ctx.nicheBrief as { pillars?: unknown; niche?: string } | null;
+      const pref = (ctx.preferences || {}) as Record<string, unknown>;
+      const topicsData = (ctx.topics || {}) as Record<string, unknown>;
+      const rawPillars = extractStrings(brief?.pillars);
+      const fallbackTopics = [
+        ...extractStrings(topicsData.topics),
+        ...extractStrings(topicsData.selectedTopics),
+        ...extractStrings(topicsData.interests),
+        ...extractStrings(topicsData.keywords),
+        ...extractStrings(pref.topics),
+        ...extractStrings(pref.interests),
+      ];
+      const fallbackNiche = String(brief?.niche || pref.niche || pref.industry || pref.contentNiche || '').trim();
+      suggestedTopics = [...new Set([...(fallbackNiche ? [fallbackNiche] : []), ...rawPillars, ...fallbackTopics])]
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+    }
 
     if (suggestedTopics.length === 0) {
       res.json({
@@ -312,14 +398,16 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
         suggestedTopics: [],
         items: [],
         country,
+        platform,
       });
       return;
     }
 
-    const searchQuery = suggestedTopics.slice(0, 3).join(' ');
+    const searchQuery = suggestedTopics.slice(0, 2).join(' ');
     const rawItems = await searchYouTubeTrends({
       query: searchQuery,
       regionCode: country === 'WW' ? undefined : country,
+      strictCountry: country !== 'WW',
       format,
       maxResults: 25,
       publishedAfter: new Date(Date.now() - 30 * 86_400_000).toISOString(),
@@ -327,46 +415,80 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
 
     const maxVpd = Math.max(1, ...rawItems.map((i) => i.viewsPerDay || 0));
     const maxEng = Math.max(0.01, ...rawItems.map((i) => i.engagementRate || 0));
-    const topicTokens = suggestedTopics.flatMap((t) => t.toLowerCase().split(/\s+/)).filter((w) => w.length > 2);
+    const genericStopWords = new Set([
+      'and', 'the', 'for', 'with', 'from', 'that', 'this', 'your', 'about',
+      'story', 'stories', 'video', 'videos', 'tips', 'guide', 'best', 'how', 'why', 'what',
+    ]);
+    const topicPhrases = suggestedTopics
+      .map((t) => t.toLowerCase().trim())
+      .filter((t) => t.includes(' ') && t.length > 5);
+    const topicTokens = Array.from(
+      new Set(
+        suggestedTopics
+          .flatMap((t) => t.toLowerCase().split(/[\s,&/]+/))
+          .filter((w) => w.length > 2 && !genericStopWords.has(w))
+      )
+    );
 
-    const scored = rawItems.map((item) => {
-      const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
-      const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
-      const relevanceScore = topicTokens.length > 0 ? Math.min(1, matchedTokens.length / Math.min(4, topicTokens.length)) : 0.5;
-      const velocityScore = Math.min(1, (item.viewsPerDay || 0) / maxVpd);
-      const engagementScore = Math.min(1, (item.engagementRate || 0) / maxEng);
-      const ageDays = item.publishedAt ? Math.max(0, (Date.now() - new Date(item.publishedAt).getTime()) / 86_400_000) : 15;
-      const freshnessScore = Math.max(0, 1 - ageDays / 30);
-      const countryScore = country === 'WW' ? 1 : (item as { channelCountry?: string }).channelCountry?.toUpperCase() === country ? 1 : 0.35;
-      const languageScore = 0.8;
+    const scored = rawItems
+      .map((item) => {
+        const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+        const phraseMatched = topicPhrases.some((ph) => hay.includes(ph));
+        const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
+        // Require either an exact multi-word niche phrase OR at least 2 distinct niche tokens
+        const isRelevant =
+          topicTokens.length === 0 ||
+          phraseMatched ||
+          matchedTokens.length >= Math.min(2, topicTokens.length);
+        if (!isRelevant) {
+          return null;
+        }
+        const relevanceScore = phraseMatched
+          ? Math.min(1, 0.75 + matchedTokens.length * 0.1)
+          : Math.min(1, matchedTokens.length / Math.min(3, Math.max(1, topicTokens.length)));
+        const velocityScore = Math.min(1, (item.viewsPerDay || 0) / maxVpd);
+        const engagementScore = Math.min(1, (item.engagementRate || 0) / maxEng);
+        const ageDays = item.publishedAt ? Math.max(0, (Date.now() - new Date(item.publishedAt).getTime()) / 86_400_000) : 15;
+        const freshnessScore = Math.max(0, 1 - ageDays / 30);
+        const countryScore = country === 'WW' ? 1 : (item as { channelCountry?: string }).channelCountry?.toUpperCase() === country ? 1 : 0.35;
 
-      const finalScore = Math.round(
-        (relevanceScore * 0.35 +
-          velocityScore * 0.25 +
-          engagementScore * 0.15 +
-          countryScore * 0.10 +
-          freshnessScore * 0.10 +
-          languageScore * 0.05) *
-          100
-      );
+        const finalScore = Math.round(
+          (relevanceScore * 0.40 +
+            countryScore * 0.20 +
+            velocityScore * 0.20 +
+            engagementScore * 0.10 +
+            freshnessScore * 0.10) *
+            100
+        );
 
-      return {
-        ...item,
-        platform: 'YouTube' as const,
-        trendScore: finalScore,
-        relevanceScore: Math.round(relevanceScore * 100),
-      };
-    });
+        return {
+          ...item,
+          platform: 'YouTube' as const,
+          trendScore: finalScore,
+          relevanceScore: Math.round(relevanceScore * 100),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
     const deduped = Array.from(new Map(scored.map((i) => [i.id, i])).values())
       .sort((a, b) => b.trendScore - a.trendScore)
       .slice(0, 10);
+
+    const fetchedAt = new Date().toISOString();
+    ideaSearchCache.set(cacheKey, {
+      expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS,
+      items: deduped,
+      fetchedAt,
+    });
 
     res.json({
       hasPreferences: true,
       suggestedTopics,
       items: deduped,
       country,
+      platform,
+      cached: false,
+      fetchedAt,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message || 'Failed to load personalized discovery' });
@@ -438,7 +560,11 @@ router.post('/thumbnail', async (req: AuthRequest, res: Response) => {
       prompt: z.string().optional(),
       referenceImage: z.string().max(12_000_000).optional(),
       referenceThumbUrls: z.array(z.string().url()).max(3).default([]),
-      aspectRatio: z.enum(['16:9', '9:16', '1:1']).default('16:9'),
+      aspectRatio: z.enum(['16:9', '9:16', '4:5', '1:1', '1.91:1']).default('16:9'),
+      platform: z.enum(['youtube', 'instagram', 'facebook']).optional(),
+      contentType: z.string().optional(),
+      targetWidth: z.number().int().positive().max(7680).optional(),
+      targetHeight: z.number().int().positive().max(7680).optional(),
       brief: z.record(z.string(), z.unknown()).default({}),
     }).parse(req.body);
 
@@ -498,10 +624,23 @@ router.post('/proxy-image', async (req: AuthRequest, res: Response) => {
 router.get('/history', async (req: AuthRequest, res: Response) => {
   try {
   const workspaceId = req.user!.workspaceId;
+  const light = req.query.light === '1' || req.query.light === 'true';
   const [contentRecords, youtubeRecords, instagramRecords, socialAccounts] = await Promise.all([
     prisma.contentDraft.findMany({
-      where: { workspaceId },
-      select: { id: true, title: true, body: true, platform: true, status: true, scheduledFor: true, createdAt: true, updatedAt: true },
+      where: {
+        workspaceId,
+        NOT: { title: { startsWith: '__COMMENT_' } },
+      },
+      select: {
+        id: true,
+        title: true,
+        ...(light ? {} : { body: true }),
+        platform: true,
+        status: true,
+        scheduledFor: true,
+        createdAt: true,
+        updatedAt: true,
+      },
       orderBy: { updatedAt: 'desc' },
       take: 25,
     }),
@@ -517,14 +656,28 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
       orderBy: { updatedAt: 'desc' },
       take: 25,
     }),
-    prisma.socialAccount.findMany({
-      where: { workspaceId },
-      select: { id: true, name: true, platform: true },
-    }),
+    light
+      ? Promise.resolve([])
+      : prisma.socialAccount.findMany({
+          where: { workspaceId },
+          select: { id: true, name: true, platform: true },
+        }),
   ]);
   const accountMap = new Map(socialAccounts.map((a) => [a.id, a]));
   const items = [
     ...contentRecords.map((r) => {
+      if (light || !('body' in r) || typeof r.body !== 'string') {
+        return {
+          id: r.id,
+          source: 'automation' as const,
+          title: r.title,
+          platform: r.platform,
+          status: r.status.toLowerCase(),
+          scheduledFor: r.scheduledFor,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        };
+      }
       let parsed: Record<string, unknown> = {};
       try {
         parsed = JSON.parse(r.body) as Record<string, unknown>;
@@ -749,8 +902,11 @@ router.post('/drafts', async (req: AuthRequest, res: Response) => {
   res.status(201).json({ id: record.id, status: record.status, updatedAt: record.updatedAt });
 });
 
+const inFlightPublishes = new Set<string>();
+
 async function publish(req: AuthRequest, res: Response) {
   const uploadedFile = req.file;
+  let lockId: string | null = null;
   try {
   const rawBody = typeof req.body?.payload === 'string' ? JSON.parse(req.body.payload) : req.body;
   const parsed = publishSchema.safeParse(rawBody);
@@ -765,6 +921,14 @@ async function publish(req: AuthRequest, res: Response) {
     return;
   }
   const input = parsed.data;
+  if (input.id) {
+    if (inFlightPublishes.has(input.id)) {
+      res.status(409).json({ error: 'Publishing is already in progress for this post.' });
+      return;
+    }
+    inFlightPublishes.add(input.id);
+    lockId = input.id;
+  }
   const needsVideo = Boolean(
     input.targets.youtube ||
     input.targets.instagram ||
@@ -785,6 +949,25 @@ async function publish(req: AuthRequest, res: Response) {
   }
 
   const results: Record<string, unknown> = {};
+  if (input.id) {
+    const existingDraft = await prisma.contentDraft.findFirst({
+      where: { id: input.id, workspaceId: req.user!.workspaceId },
+      select: { body: true },
+    });
+    if (existingDraft?.body) {
+      try {
+        const parsedBody = JSON.parse(existingDraft.body) as { results?: Record<string, { status?: string }> };
+        for (const plat of ['youtube', 'instagram', 'facebook'] as const) {
+          const prev = parsedBody.results?.[plat];
+          if (prev && (prev.status === 'success' || prev.status === 'scheduled')) {
+            results[plat] = prev;
+          }
+        }
+      } catch {
+        // ignore non-JSON body
+      }
+    }
+  }
   let publicVideoUrl = isLocalOrPrivateUrl(input.videoUrl) ? undefined : input.videoUrl;
   const needsCloudinary = Boolean(
     input.targets.instagram ||
@@ -987,6 +1170,9 @@ async function publish(req: AuthRequest, res: Response) {
     ...(errorSummary ? { error: errorSummary } : {}),
   });
   } finally {
+    if (lockId) {
+      inFlightPublishes.delete(lockId);
+    }
     if (uploadedFile?.path) {
       fs.promises.unlink(uploadedFile.path).catch(() => {});
     }

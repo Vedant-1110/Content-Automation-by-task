@@ -1,8 +1,13 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, Pencil, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Pencil, Sparkles, Upload, Wand2 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import { Button, ErrorState } from '../../../components/ui';
 import type { ComposerDraftState } from '../types';
+import {
+  getPresetsForPlatform,
+  getThumbnailPreset,
+  type ThumbnailPlatform,
+} from '../thumbnailPresets';
 
 function buildCompactContext(draft: ComposerDraftState): string {
   const parts: string[] = [];
@@ -31,9 +36,16 @@ export function ThumbnailSection({
   const [generating, setGenerating] = useState(false);
   const [addUserFace, setAddUserFace] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [externalNotice, setExternalNotice] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<ThumbnailPlatform>('youtube');
+  const [contentType, setContentType] = useState<string>('long_video');
+  const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const platformPresets = getPresetsForPlatform(platform);
+  const activePreset = getThumbnailPreset(platform, contentType);
 
   const scriptChanged =
     Boolean(draft.thumbnailUrl) &&
@@ -60,13 +72,17 @@ export function ThumbnailSection({
         body: JSON.stringify({
           mode: 'script_prompt',
           thumbMode: 'custom_only',
-          aspectRatio: '16:9',
+          aspectRatio: activePreset.aspectRatio,
+          platform: activePreset.platform,
+          contentType: activePreset.contentType,
+          targetWidth: activePreset.width,
+          targetHeight: activePreset.height,
           includeUserFace: addUserFace,
           prompt: draft.thumbnailPrompt?.trim() || undefined,
           brief: {
             title: draft.title,
             topic: draft.topic.trim() || draft.title.trim(),
-            script: `${context}${typographyNote}${faceNote}`,
+            script: `${context}${typographyNote}${faceNote}\n\nPlatform & Safe Zone (${activePreset.platform} ${activePreset.label}, ${activePreset.width}x${activePreset.height}, ${activePreset.aspectRatio}): ${activePreset.safeZoneHint}`,
             niche: draft.nicheName,
             includeUserFace: addUserFace,
           },
@@ -97,7 +113,7 @@ export function ThumbnailSection({
       manualPrompt.length >= 3
         ? manualPrompt
         : topicFallback
-          ? `Authentic photorealistic 16:9 creator thumbnail for ${topicFallback}${contextSnippet ? `, ${contextSnippet}` : ''}, natural studio or real-world daylight photography, realistic skin texture, clean graphic-designer composition with bold high-contrast 3-5 word headline typography, no CGI, no plastic skin, no neon glow`
+          ? `Authentic photorealistic ${activePreset.aspectRatio} creator thumbnail for ${topicFallback}${contextSnippet ? `, ${contextSnippet}` : ''}, natural studio or real-world daylight photography, realistic skin texture, clean graphic-designer composition with bold high-contrast 3-5 word headline typography, ${activePreset.safeZoneHint}, no CGI, no plastic skin, no neon glow`
           : '';
 
     if (effectivePrompt.length < 3) {
@@ -113,6 +129,7 @@ export function ThumbnailSection({
         imageUrl?: string;
         dataUri?: string;
         images?: string[];
+        ideas?: Array<{ image?: string }>;
         prompt?: string;
         error?: string;
       }>('/automation/thumbnail', {
@@ -120,7 +137,11 @@ export function ThumbnailSection({
         body: JSON.stringify({
           mode: 'custom',
           thumbMode: 'custom_only',
-          aspectRatio: '16:9',
+          aspectRatio: activePreset.aspectRatio,
+          platform: activePreset.platform,
+          contentType: activePreset.contentType,
+          targetWidth: activePreset.width,
+          targetHeight: activePreset.height,
           prompt: effectivePrompt,
           brief: {
             title: draft.title,
@@ -130,7 +151,7 @@ export function ThumbnailSection({
           },
         }),
       });
-      const url = res.thumbnailUrl || res.imageUrl || res.dataUri || res.images?.[0] || '';
+      const url = res.thumbnailUrl || res.imageUrl || res.dataUri || res.images?.[0] || res.ideas?.[0]?.image || '';
       if (url) {
         onChange({
           thumbnailUrl: url,
@@ -160,12 +181,69 @@ export function ThumbnailSection({
     reader.readAsDataURL(file);
   };
 
+  const copyPromptToClipboard = async (noticeText: string) => {
+    const text = draft.thumbnailPrompt || '';
+    if (!text.trim()) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPrompt(true);
+      setExternalNotice(noticeText);
+      window.setTimeout(() => setCopiedPrompt(false), 2000);
+      return true;
+    } catch {
+      setExternalNotice('Could not copy automatically. Please copy the prompt from the box above.');
+      return false;
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-[var(--qs-text)]">Thumbnail</h2>
         <p className="text-xs text-[var(--qs-text-secondary)]">
           Describe your cover prompt or auto-draft one from your topic, personalization, and script, then generate with Cloudflare FLUX.
+        </p>
+      </div>
+
+      {/* Platform & Content Type Format Selector */}
+      <div className="rounded-lg border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Thumbnail platform"
+              value={platform}
+              onChange={(e) => {
+                const nextPlat = e.target.value as ThumbnailPlatform;
+                setPlatform(nextPlat);
+                setContentType(getPresetsForPlatform(nextPlat)[0].contentType);
+              }}
+              className="h-8 rounded-md border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] px-2.5 text-xs font-medium text-[var(--qs-text)]"
+            >
+              <option value="youtube">YouTube</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+            </select>
+
+            <select
+              aria-label="Thumbnail content type"
+              value={activePreset.contentType}
+              onChange={(e) => setContentType(e.target.value)}
+              className="h-8 rounded-md border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] px-2.5 text-xs font-medium text-[var(--qs-text)]"
+            >
+              {platformPresets.map((p) => (
+                <option key={p.contentType} value={p.contentType}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <span className="inline-flex items-center rounded-md bg-[var(--qs-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--qs-accent)]">
+            {activePreset.width} × {activePreset.height} · {activePreset.aspectRatio}
+          </span>
+        </div>
+        <p className="text-[11px] text-[var(--qs-text-secondary)]">
+          Safe zone: {activePreset.safeZoneHint}
         </p>
       </div>
 
@@ -226,6 +304,51 @@ export function ThumbnailSection({
         <p className="text-[11px] text-[var(--qs-text-secondary)]">
           Enable Add my face to include facial reference instructions in the generated prompt. Copy the prompt and attach your photo when using an external image generator.
         </p>
+
+        {draft.thumbnailPrompt?.trim() && (
+          <div className="pt-2.5 border-t border-black/10 dark:border-white/10 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--qs-text)]">Generate with AI</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ExternalLink className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    const encoded = encodeURIComponent(draft.thumbnailPrompt || '');
+                    window.open(`https://chatgpt.com/?q=${encoded}`, '_blank', 'noopener,noreferrer');
+                  }}
+                >
+                  Open in ChatGPT
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ExternalLink className="h-3.5 w-3.5" />}
+                  onClick={async () => {
+                    await copyPromptToClipboard(
+                      'Prompt copied to clipboard. Paste it in Gemini (Nano Banana) to generate your image.'
+                    );
+                    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+                  }}
+                >
+                  Open in Gemini (Nano Banana)
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  onClick={() => void copyPromptToClipboard('Prompt copied to clipboard!')}
+                >
+                  {copiedPrompt ? 'Copied!' : 'Copy Prompt'}
+                </Button>
+              </div>
+            </div>
+            {externalNotice && (
+              <p className="text-[11px] text-[var(--qs-accent)] font-medium">{externalNotice}</p>
+            )}
+          </div>
+        )}
       </div>
 
       {scriptChanged && (
@@ -274,8 +397,24 @@ export function ThumbnailSection({
           <img
             src={draft.thumbnailUrl}
             alt="Post thumbnail preview"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth && img.naturalHeight) {
+                setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
+              }
+            }}
             className="w-full max-h-[320px] object-contain rounded bg-[var(--qs-raised)]"
           />
+          {imageDims && (
+            <div className="flex items-center justify-between text-[11px] text-[var(--qs-text-secondary)]">
+              <span>
+                Output: {imageDims.w} × {imageDims.h}px
+                {imageDims.w === activePreset.width && imageDims.h === activePreset.height
+                  ? ' (Matches preset)'
+                  : ` (Target: ${activePreset.width} × ${activePreset.height}px)`}
+              </span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               variant="secondary"
@@ -286,6 +425,14 @@ export function ThumbnailSection({
               {showEditor ? 'Done editing' : 'Edit'}
             </Button>
             <div className="flex items-center gap-2">
+              <a
+                href={draft.thumbnailUrl}
+                download={`thumbnail-${activePreset.platform}-${activePreset.contentType}.jpg`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-xs font-medium text-[var(--qs-text)] hover:bg-[var(--qs-raised)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </a>
               <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
                 Replace
               </Button>

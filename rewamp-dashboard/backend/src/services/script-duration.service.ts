@@ -1,0 +1,121 @@
+/**
+ * Duration, spoken-word counting, and timestamp synchronization utilities
+ * for multi-language script generation.
+ */
+
+export function getNarrationWpm(
+  language?: string,
+  tone?: string,
+  format?: string
+): number {
+  let wpm = 140;
+  const lang = (language || '').toLowerCase();
+  const t = (tone || '').toLowerCase();
+  const f = (format || '').toLowerCase();
+
+  if (lang.includes('hindi') || lang.includes('gujarati') || lang.includes('marathi') || lang.includes('tamil') || lang.includes('telugu') || lang.includes('bengali')) {
+    wpm -= 8;
+  }
+  if (t.includes('emotional') || t.includes('dramatic') || t.includes('storytelling') || t.includes('inspirational')) {
+    wpm -= 8;
+  } else if (t.includes('energetic') || t.includes('humorous') || t.includes('witty')) {
+    wpm += 8;
+  }
+  if (f.includes('documentary') || f.includes('podcast')) {
+    wpm -= 5;
+  } else if (f.includes('hook–value–cta') || f.includes('hook-value-cta')) {
+    wpm += 5;
+  }
+
+  return Math.max(115, Math.min(165, wpm));
+}
+
+export function stripNonSpokenScriptText(script: string): string {
+  if (!script) return '';
+  return script
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '';
+      // Drop pure section headings like "## Hook", "**[00:00] Hook**", "---"
+      if (/^#{1,6}\s+/.test(trimmed)) return '';
+      if (/^[-*_]{3,}$/.test(trimmed)) return '';
+      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[A-Za-z\s/&–-]{1,40}(\*\*|__)?$/.test(trimmed)) {
+        return '';
+      }
+      // Strip inline [VISUAL: ...] / [ON-SCREEN: ...] / [00:00] / (pause) / Speaker: labels
+      return trimmed
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\b/g, ' ')
+        .replace(/^(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO)\s*:\s*/i, '')
+        .replace(/[*_`~]/g, '');
+    })
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function countSpokenWords(script: string): number {
+  const clean = stripNonSpokenScriptText(script);
+  if (!clean) return 0;
+  // Match Unicode letters/numbers/combining marks so Devanagari, Gujarati, Tamil, etc. count accurately
+  const tokens = clean.match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu);
+  return tokens ? tokens.length : 0;
+}
+
+export function getTargetWordCount(
+  durationSeconds: number,
+  language?: string,
+  tone?: string,
+  format?: string
+): number {
+  const wpm = getNarrationWpm(language, tone, format);
+  return Math.max(20, Math.round((durationSeconds / 60) * wpm));
+}
+
+export function estimateDurationSeconds(
+  spokenWords: number,
+  language?: string,
+  tone?: string,
+  format?: string
+): number {
+  if (spokenWords <= 0) return 0;
+  const wpm = getNarrationWpm(language, tone, format);
+  return Math.max(1, Math.round((spokenWords / wpm) * 60));
+}
+
+export function formatMmSs(totalSeconds: number): string {
+  const sec = Math.max(0, Math.round(totalSeconds));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function synchronizeScriptTimestamps(
+  script: string,
+  language?: string,
+  tone?: string,
+  format?: string
+): string {
+  const lines = script.split('\n');
+  const wpm = getNarrationWpm(language, tone, format);
+  let cumulativeWords = 0;
+
+  return lines
+    .map((line) => {
+      const tsMatch = line.match(/^(\s*(?:\*\*)?)\[\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\](.*)$/);
+      if (tsMatch) {
+        const currentSec = Math.round((cumulativeWords / wpm) * 60);
+        const mm = String(Math.floor(currentSec / 60)).padStart(2, '0');
+        const ss = String(currentSec % 60).padStart(2, '0');
+        const wordsOnLine = countSpokenWords(tsMatch[2]);
+        cumulativeWords += wordsOnLine;
+        return `${tsMatch[1]}[${mm}:${ss}]${tsMatch[2]}`;
+      }
+      cumulativeWords += countSpokenWords(line);
+      return line;
+    })
+    .join('\n');
+}

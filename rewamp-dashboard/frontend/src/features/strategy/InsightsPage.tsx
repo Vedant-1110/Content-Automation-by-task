@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Compass } from 'lucide-react';
 import { PageHeader, Tabs } from '../../components/ui';
 import { StrategyCenterPage } from './StrategyCenterPage';
+import { PerformanceDashboard } from './PerformanceDashboard';
 
 export function InsightsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -21,7 +22,7 @@ export function InsightsPage() {
       />
 
       {activeTab === 'performance' ? (
-        <StrategyCenterPage defaultTab="profile" />
+        <PerformanceDashboard />
       ) : (
         <StrategyCenterPage defaultTab="research" />
       )}

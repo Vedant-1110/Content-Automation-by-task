@@ -50,11 +50,17 @@ export function InboxPage() {
     Array<{
       id: string;
       ruleName?: string;
+      matchedKeyword?: string;
       keyword?: string;
       platform?: string;
+      accountName?: string;
+      commenterName?: string;
+      commentText?: string;
       recipient?: string;
       status?: string;
+      lastError?: string;
       reason?: string;
+      at?: string;
       createdAt?: string;
     }>
   >([]);
@@ -82,10 +88,12 @@ export function InboxPage() {
 
   useEffect(() => {
     if (activeTab === 'automations') {
-      apiFetch<{ history?: typeof automationHistory; logs?: typeof automationHistory }>(
-        '/inbox/comment-to-dm/history'
-      )
-        .then((res) => setAutomationHistory(res.history || res.logs || []))
+      apiFetch<{
+        executions?: typeof automationHistory;
+        history?: typeof automationHistory;
+        logs?: typeof automationHistory;
+      }>('/inbox/automations/history')
+        .then((res) => setAutomationHistory(res.executions || res.history || res.logs || []))
         .catch(() => setAutomationHistory([]));
     } else {
       loadConversations();
@@ -167,28 +175,40 @@ export function InboxPage() {
               </p>
             ) : (
               <div className="divide-y divide-[var(--qs-divider)]">
-                {automationHistory.map((item) => (
-                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <p className="font-medium text-[var(--qs-text)] truncate">
-                        {item.ruleName || item.keyword || 'Automation'} · {item.recipient || 'User'}
-                      </p>
-                      {item.reason && (
-                        <p className="text-[var(--qs-text-secondary)] truncate">{item.reason}</p>
-                      )}
+                {automationHistory.map((item) => {
+                  const who = item.commenterName || item.recipient || 'User';
+                  const rule = item.ruleName || item.matchedKeyword || item.keyword || 'Automation';
+                  const detail = item.lastError || item.reason || item.commentText;
+                  const time = item.at || item.createdAt;
+                  return (
+                    <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-medium text-[var(--qs-text)] truncate">
+                          {rule} · {who}
+                          {item.platform ? ` (${item.platform})` : ''}
+                        </p>
+                        {detail && (
+                          <p className="text-[var(--qs-text-secondary)] truncate">{detail}</p>
+                        )}
+                        {time && (
+                          <p className="text-[11px] text-[var(--qs-text-secondary)]">
+                            {new Date(time).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                      <StatusChip
+                        label={item.status || 'Sent'}
+                        tone={
+                          (item.status || '').toLowerCase().includes('fail')
+                            ? 'danger'
+                            : (item.status || '').toLowerCase().includes('wait')
+                              ? 'warning'
+                              : 'success'
+                        }
+                      />
                     </div>
-                    <StatusChip
-                      label={item.status || 'Sent'}
-                      tone={
-                        (item.status || '').toLowerCase().includes('fail')
-                          ? 'danger'
-                          : (item.status || '').toLowerCase().includes('wait')
-                            ? 'warning'
-                            : 'success'
-                      }
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

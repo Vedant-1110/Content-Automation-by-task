@@ -1,21 +1,28 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useDashboard, UserRole } from '../providers/dashboard';
 import { LoginPage } from '../features/auth/LoginPage';
-import { AdminDashboard } from '../features/admin/AdminDashboard';
-import { YoutubeWorkspace } from '../features/youtube/Workspace';
-import { InstagramWorkspace } from '../features/instagram/Workspace';
-import { TrendDiscoveryPage } from '../features/trends/TrendDiscoveryPage';
-import { OnboardingPage } from '../features/onboarding/OnboardingPage';
-import { ApproverDashboard } from '../features/approvals/ApproverDashboard';
 import { QuietStudioLayout } from '../layouts/QuietStudioLayout';
-import { CreatePage } from '../features/composer/CreatePage';
-import { ComposerPage } from '../features/composer/ComposerPage';
-import { ContentPage } from '../features/content/ContentPage';
-import { HomePage } from '../features/overview/HomePage';
-import { InboxPage } from '../features/inbox/InboxPage';
-import { InsightsPage } from '../features/strategy/InsightsPage';
-import { SettingsPage } from '../features/settings/SettingsPage';
+
+const AdminDashboard = lazy(() => import('../features/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const YoutubeWorkspace = lazy(() => import('../features/youtube/Workspace').then((m) => ({ default: m.YoutubeWorkspace })));
+const InstagramWorkspace = lazy(() => import('../features/instagram/Workspace').then((m) => ({ default: m.InstagramWorkspace })));
+const TrendDiscoveryPage = lazy(() => import('../features/trends/TrendDiscoveryPage').then((m) => ({ default: m.TrendDiscoveryPage })));
+const OnboardingPage = lazy(() => import('../features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
+const ApproverDashboard = lazy(() => import('../features/approvals/ApproverDashboard').then((m) => ({ default: m.ApproverDashboard })));
+const CreatePage = lazy(() => import('../features/composer/CreatePage').then((m) => ({ default: m.CreatePage })));
+const ComposerPage = lazy(() => import('../features/composer/ComposerPage').then((m) => ({ default: m.ComposerPage })));
+const ContentPage = lazy(() => import('../features/content/ContentPage').then((m) => ({ default: m.ContentPage })));
+const HomePage = lazy(() => import('../features/overview/HomePage').then((m) => ({ default: m.HomePage })));
+const InboxPage = lazy(() => import('../features/inbox/InboxPage').then((m) => ({ default: m.InboxPage })));
+const InsightsPage = lazy(() => import('../features/strategy/InsightsPage').then((m) => ({ default: m.InsightsPage })));
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+function RouteFallback() {
+  return (
+    <div className="p-6 text-sm text-[var(--qs-text-secondary)]">Loading...</div>
+  );
+}
 
 function RequireAuth({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: UserRole[] }) {
   const { session } = useDashboard();
@@ -43,7 +50,8 @@ export function AppRoutes() {
   const { session } = useDashboard();
 
   return (
-    <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
       <Route
         path="/login"
         element={
@@ -161,5 +169,6 @@ export function AppRoutes() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }
