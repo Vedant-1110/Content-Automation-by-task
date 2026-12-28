@@ -46,8 +46,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     try {
-      const data = await apiFetch<{ user: AuthUser }>('/auth/me');
+      const data = await apiFetch<{ user: AuthUser; token?: string }>('/auth/me', {
+        skipCache: true,
+      });
+      if (data.token) setStoredToken(data.token);
       setSession({ status: 'authenticated', user: data.user });
+      // Non-blocking background sync of stale connected social accounts
+      void apiFetch('/accounts/sync-stale', { method: 'POST' }).catch(() => {});
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setStoredToken(null);
@@ -57,7 +62,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       // Retry once in case backend was restarting
       await new Promise((r) => setTimeout(r, 1000));
       try {
-        const data = await apiFetch<{ user: AuthUser }>('/auth/me');
+        const data = await apiFetch<{ user: AuthUser; token?: string }>('/auth/me', {
+          skipCache: true,
+        });
+        if (data.token) setStoredToken(data.token);
         setSession({ status: 'authenticated', user: data.user });
       } catch {
         setSession({ status: 'signed-out' });
@@ -67,6 +75,20 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshSession();
+  }, [refreshSession]);
+
+  // Synchronize auth state across browser tabs (login/logout in one tab updates others)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'rewamp-auth-token' && e.key !== 'rewamp_token') return;
+      if (!e.newValue) {
+        setSession({ status: 'signed-out' });
+      } else {
+        void refreshSession();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [refreshSession]);
 
   const login = async (email: string, password: string) => {

@@ -34,7 +34,10 @@ import {
   checkRequiredTopicCoverage,
   detectCrossSectionRepetition,
   evaluateFinalScriptQuality,
+  getLanguageDisplayLabel,
   HUMAN_NARRATION_RULES,
+  normalizeLanguageCode,
+  validateOutputLanguage,
   validateScriptQuality,
 } from './script-quality.service.js';
 import { buildInternalFactSheet } from './script-grounding.service.js';
@@ -73,20 +76,34 @@ function trimWords(text: string, maxWords: number): string {
   return words.length <= maxWords ? words.join(' ') : words.slice(0, maxWords).join(' ');
 }
 
-export async function loadCreatorContext(scope: Scope) {
-  const [brand, pref, topics, nicheBrief] = await Promise.all([
+export async function loadCreatorContext(scope: Scope & { nicheId?: string }) {
+  const workspaceId_userId = { workspaceId: scope.workspaceId, userId: scope.userId };
+  const [brand, pref, topics, explicitBrief, activeBrief] = await Promise.all([
     prisma.brandKit.findUnique({ where: { workspaceId: scope.workspaceId } }).catch(() => null),
     prisma.onboardingPreference
-      .findUnique({ where: { workspaceId_userId: scope } })
+      .findUnique({ where: { workspaceId_userId } })
       .catch(() => null),
     prisma.onboardingTopic
-      .findUnique({ where: { workspaceId_userId: scope } })
+      .findUnique({ where: { workspaceId_userId } })
       .catch(() => null),
+    scope.nicheId
+      ? prisma.nicheBrief
+          .findFirst({
+            where: {
+              workspaceId: scope.workspaceId,
+              isCurrent: true,
+              isArchived: false,
+              OR: [{ profileId: scope.nicheId }, { id: scope.nicheId }],
+            },
+            include: { pillars: { orderBy: { targetSharePercent: 'desc' } } },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
     prisma.nicheBrief
       .findFirst({
-        where: { workspaceId: scope.workspaceId, isCurrent: true },
-        include: { pillars: true },
-        orderBy: { version: 'desc' },
+        where: { workspaceId: scope.workspaceId, isCurrent: true, isArchived: false },
+        include: { pillars: { orderBy: { targetSharePercent: 'desc' } } },
+        orderBy: [{ isActiveProfile: 'desc' }, { version: 'desc' }],
       })
       .catch(() => null),
   ]);
@@ -95,7 +112,7 @@ export async function loadCreatorContext(scope: Scope) {
     brand,
     preferences: pref?.data || {},
     topics: topics?.data || {},
-    nicheBrief,
+    nicheBrief: explicitBrief || activeBrief,
   };
 }
 
@@ -284,7 +301,7 @@ async function describeReferenceImageForFlux(
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return userPrompt;
 
-  const visionModels = ['gemini-2.5-flash', 'gemini-3-flash-preview'];
+  const visionModels = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
   const instruction = `You are a visual prompt engineer for FLUX.1 image generation.
 Combine the visual subject, person/object details, lighting, color palette, and mood from the attached reference image with the user's thumbnail request: "${userPrompt}".
 Return ONLY a single concise descriptive image generation prompt (under 110 words) suitable for a dramatic, high-contrast social media thumbnail background with clean negative space and NO text/letters.`;
@@ -502,13 +519,17 @@ export async function generateAutomationScripts(
 ) {
   const explicitTopic = String(input.brief.topic || '').trim();
   const explicitNiche = String(input.brief.niche || '').trim();
-  const explicitLanguage = String(input.brief.language || '').trim();
+  const rawExplicitLang = String(input.brief.language || input.brief.languageCode || '').trim();
+  const draftLang = String(input.brief.draftLanguage || '').trim();
   const explicitTone = String(input.brief.tone || '').trim();
   const effectiveFormat = String(input.brief.scriptFormat || 'Auto — AI Recommended').trim();
   const targetCountry = typeof input.brief.targetCountry === 'string' ? input.brief.targetCountry.trim() : '';
 
   const [ctx, referenceBreakdowns, factSheet] = await Promise.all([
-    loadContext(scope),
+    loadContext({
+      ...scope,
+      nicheId: typeof input.brief.nicheId === 'string' ? input.brief.nicheId : undefined,
+    }),
     analyzeSelectedReferences(input.brief).catch(() => []),
     buildInternalFactSheet({
       topic: explicitTopic,
@@ -525,6 +546,26 @@ export async function generateAutomationScripts(
       requiredTopics: [],
     })),
   ]);
+
+  const savedPrefLang = Array.isArray((ctx.preferences as { contentLanguages?: unknown[] } | null)?.contentLanguages)
+    ? String((ctx.preferences as { contentLanguages: unknown[] }).contentLanguages[0] || '').trim()
+    : '';
+  const resolvedLanguage = rawExplicitLang || draftLang || savedPrefLang || 'English';
+  const languageScriptStyle = typeof input.brief.languageScriptStyle === 'string' ? input.brief.languageScriptStyle : undefined;
+  const languageCode = normalizeLanguageCode(resolvedLanguage, languageScriptStyle);
+  const explicitLanguage = getLanguageDisplayLabel(resolvedLanguage, languageCode);
+
+  const sanitizedPreferences =
+    ctx.preferences && typeof ctx.preferences === 'object'
+      ? (({
+          contentLanguages: _dropLangs,
+          languages: _dropLangs2,
+          language: _dropLang,
+          primaryLanguage: _dropPrimaryLang,
+          languageCode: _dropLangCode,
+          ...rest
+        }) => rest)(ctx.preferences as Record<string, unknown>)
+      : ctx.preferences;
 
   const isNewsMode = /news|trending|anchor/i.test(`${effectiveFormat} ${explicitTone}`);
   const newsReportingGuidance = buildNewsReportingGuidance(isNewsMode, factSheet.verifiedAvailable);
@@ -544,14 +585,31 @@ export async function generateAutomationScripts(
   const cleanBrief = useNicheBrief
     ? input.brief
     : (({ nicheBrief: _omit, ...rest }) => rest)(input.brief);
+  const resolvedBrief = (input.brief.nicheBrief || ctx.nicheBrief) as
+    | {
+        profileName?: string;
+        category?: string;
+        pillars?: Array<{ name: string; description?: string | null; targetSharePercent: number }>;
+      }
+    | null;
+  const weightedPillarSummary =
+    resolvedBrief?.pillars?.length
+      ? [...resolvedBrief.pillars]
+          .sort((a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0))
+          .map((pl) => `${pl.name} (${pl.targetSharePercent}%)`)
+          .join(', ')
+      : undefined;
+
   const mergedContext = JSON.stringify({
     ...cleanBrief,
+    language: explicitLanguage,
+    languageCode,
     ...(referenceBreakdowns.length ? { referenceBreakdowns } : {}),
     creatorProfile: {
       brand: ctx.brand,
-      preferences: ctx.preferences,
+      preferences: sanitizedPreferences,
       topics: ctx.topics,
-      ...(useNicheBrief ? { nicheBrief: input.brief.nicheBrief || ctx.nicheBrief } : {}),
+      ...(useNicheBrief ? { nicheBrief: resolvedBrief, weightedPillarSummary } : {}),
     },
   }).slice(0, 55000);
 
@@ -761,15 +819,29 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
           const secMaxTokens = Math.min(16384, Math.max(4096, wordsPerSection * 6));
           let secRes: ReturnType<typeof normalizeSectionResponse> | null = null;
           let secErr: Error | null = null;
+          let langMismatchHint = '';
           for (let secAttempt = 0; secAttempt < 2; secAttempt++) {
             try {
-              secRes = normalizeSectionResponse(
-                await geminiJson(secPrompt, {
-                  maxOutputTokens: secMaxTokens,
-                  timeoutMs: 90000,
-                  responseSchema: SECTION_RESPONSE_SCHEMA,
-                })
+              const candidateSec = normalizeSectionResponse(
+                await geminiJson(
+                  langMismatchHint ? `${secPrompt}\n\nCRITICAL LANGUAGE CORRECTION: ${langMismatchHint}` : secPrompt,
+                  {
+                    maxOutputTokens: secMaxTokens,
+                    timeoutMs: 90000,
+                    responseSchema: SECTION_RESPONSE_SCHEMA,
+                  }
+                )
               );
+              const langCheck = validateOutputLanguage(candidateSec.sectionScript, languageCode);
+              if (!langCheck.valid) {
+                langMismatchHint = langCheck.reason || `Must be strictly in ${explicitLanguage}.`;
+                correctionAttempts += 1;
+                if (secAttempt === 1) {
+                  throw new Error(`Language validation failed for section ${idx + 1} ("${sec.title}"): ${langMismatchHint}`);
+                }
+                continue;
+              }
+              secRes = candidateSec;
               break;
             } catch (err) {
               secErr = err as Error;
@@ -818,16 +890,21 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
         );
       }
 
-      if (
-        explicitLanguage.toLowerCase() === 'english' &&
-        /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai)\b/i.test(scriptText)
-      ) {
+      for (let langPass = 0; langPass < 2; langPass++) {
+        const langValidation = validateOutputLanguage(scriptText, languageCode);
+        if (langValidation.valid) break;
         correctionAttempts += 1;
         scriptText = normalizeScriptResponse(
           await geminiJson(
-            `REWRITE STRICTLY IN 100% ENGLISH. Remove all Hindi/Hinglish words while keeping the exact same topic, tone, CTA, and spoken word count (~${targetWordCount} words). Return JSON { "script": string }. Draft:\n${scriptText}`,
+            `CRITICAL LANGUAGE CORRECTION (${langValidation.reason}).\n${languageInstruction}\nTranslate/rewrite the ENTIRE spoken script strictly into ${explicitLanguage} (${languageCode}) while keeping the exact same topic, story, structure, CTA, and spoken word count (~${targetWordCount} words). Do NOT leave Hindi or Devanagari sentences when Gujarati is selected. Return JSON { "script": string }.\n\nDraft:\n${scriptText}`,
             { maxOutputTokens, timeoutMs: 90000, responseSchema: SCRIPT_RESPONSE_SCHEMA }
           )
+        );
+      }
+      const finalLangCheck = validateOutputLanguage(scriptText, languageCode);
+      if (!finalLangCheck.valid) {
+        throw new Error(
+          `Language validation failed (${explicitLanguage}): ${finalLangCheck.reason} Please try again.`
         );
       }
 
@@ -862,7 +939,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
             diffRatio > 0.05
               ? Math.max(80, isShort ? secWords + deltaWords : Math.max(60, secWords - deltaWords))
               : secWords;
-          const secAdjustPrompt = `${diffRatio > 0.05 ? (isShort ? `Expand ONLY this section by ~${deltaWords} meaningful spoken words` : `Tighten ONLY this section by ~${deltaWords} spoken words`) : 'Refine ONLY this section'} (target ~${desiredSecWords} spoken words).${qualityFixes}${compactFactSheetInstruction} Preserve continuity, language (${explicitLanguage || 'English'}), and tone (${explicitTone || 'Conversational'}). Return JSON { "sectionScript": string }.\n\nSection:\n${targetSec}`;
+          const secAdjustPrompt = `${diffRatio > 0.05 ? (isShort ? `Expand ONLY this section by ~${deltaWords} meaningful spoken words` : `Tighten ONLY this section by ~${deltaWords} spoken words`) : 'Refine ONLY this section'} (target ~${desiredSecWords} spoken words).${qualityFixes}${compactFactSheetInstruction}${languageInstruction} Preserve continuity, language (${explicitLanguage || 'English'}), and tone (${explicitTone || 'Conversational'}). Return JSON { "sectionScript": string }.\n\nSection:\n${targetSec}`;
           try {
             const adj = normalizeSectionResponse(
               await geminiJson(secAdjustPrompt, {
@@ -888,21 +965,31 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
               : `Tighten and trim ~${deltaWords} spoken words to match ${durationSeconds}s (~${targetWordCount} spoken words) without losing the hook, core story, or CTA.`
             : `Preserve the current length (~${spokenWords} spoken words).`;
 
-        const correctionPrompt = `${lengthFix}${qualityFixes} Keep language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), niche (${explicitNiche}), and CTA intact. Return JSON { "script": string }.\n\nCurrent script:\n${scriptText}`;
+        const correctionPrompt = `${lengthFix}${qualityFixes}${languageInstruction} Keep language (${explicitLanguage || 'English'}), tone (${explicitTone || 'Conversational'}), niche (${explicitNiche}), and CTA intact. Return JSON { "script": string }.\n\nCurrent script:\n${scriptText}`;
         try {
-          scriptText = normalizeScriptResponse(
+          const correctedScript = normalizeScriptResponse(
             await geminiJson(correctionPrompt, {
               maxOutputTokens,
               timeoutMs: 90000,
               responseSchema: SCRIPT_RESPONSE_SCHEMA,
             })
           );
-          sectionList = null;
-          spokenWords = countSpokenWords(scriptText);
-          estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+          if (validateOutputLanguage(correctedScript, languageCode).valid) {
+            scriptText = correctedScript;
+            sectionList = null;
+            spokenWords = countSpokenWords(scriptText);
+            estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
+          }
         } catch {
           break;
         }
+      }
+
+      if (!validateOutputLanguage(scriptText, languageCode).valid) {
+        const postCheck = validateOutputLanguage(scriptText, languageCode);
+        throw new Error(
+          `Language validation failed (${explicitLanguage}): ${postCheck.reason} Please try again.`
+        );
       }
 
       scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat);
@@ -928,6 +1015,11 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
         spokenWords,
         estimatedDurationSeconds,
         withinTolerance,
+        durationWarning:
+          !withinTolerance && durationSeconds > 0
+            ? `Estimated duration (${estimatedDurationSeconds}s) differs from requested target (${durationSeconds}s) after ${correctionAttempts} bounded refinement pass(es).`
+            : undefined,
+        detectedLanguage: explicitLanguage,
         qualityReport,
       };
     });
@@ -943,6 +1035,8 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
       estimatedDurationSeconds: unifiedResult.estimatedDurationSeconds,
       targetDurationSeconds: durationSeconds,
       withinTolerance: unifiedResult.withinTolerance,
+      durationWarning: unifiedResult.durationWarning,
+      detectedLanguage: unifiedResult.detectedLanguage,
       sources: factSheet.sources,
       groundingStatus: {
         requiresGrounding: factSheet.requiresGrounding,
@@ -966,19 +1060,47 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
           ? 'Instagram Reels (ultra-fast 2-second hook, pattern interrupts, punchy spoken cadence, on-screen text cues, and save/share CTA)'
           : 'Facebook Video & Post (relatable story hook, scroll-stopping mid-roll, community discussion/share CTA)';
 
-    const single = z
-      .object({ script: z.string().min(1) })
-      .parse(
-        await geminiJson(
-          `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${refInstruction}${countryInstruction}${personalizationInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
-            ' Context JSON: ' +
-            mergedContext
-        )
-      );
+    let singleText = normalizeScriptResponse(
+      await geminiJson(
+        `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${nicheGuidance}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
+          ' Context JSON: ' +
+          mergedContext,
+        { maxOutputTokens, timeoutMs: 90000, responseSchema: SCRIPT_RESPONSE_SCHEMA }
+      )
+    );
+
+    if (!validateOutputLanguage(singleText, languageCode).valid) {
+      try {
+        singleText = normalizeScriptResponse(
+          await geminiJson(
+            `CRITICAL LANGUAGE CORRECTION.\n${languageInstruction}\nRewrite strictly in ${explicitLanguage} (${languageCode}). Return JSON { "script": string }.\n\nDraft:\n${singleText}`,
+            { maxOutputTokens, timeoutMs: 90000, responseSchema: SCRIPT_RESPONSE_SCHEMA }
+          )
+        );
+      } catch {
+        // leave error to validation check below
+      }
+      const postLang = validateOutputLanguage(singleText, languageCode);
+      if (!postLang.valid) {
+        throw new Error(`Language validation failed (${explicitLanguage}): ${postLang.reason}`);
+      }
+    }
+
+    singleText = synchronizeScriptTimestamps(singleText, explicitLanguage, explicitTone, effectiveFormat);
+    const spokenWords = countSpokenWords(singleText);
+    const estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
 
     return {
       targetPlatform: target,
-      script: single.script,
+      script: singleText,
+      spokenWords,
+      estimatedDurationSeconds,
+      targetDurationSeconds: durationSeconds,
+      withinTolerance:
+        durationSeconds > 0
+          ? Math.abs(estimatedDurationSeconds - durationSeconds) / durationSeconds <= 0.05
+          : true,
+      detectedLanguage: explicitLanguage,
     };
   }
 
@@ -1048,9 +1170,22 @@ export async function generateAutomationMetadata(
     facebookHashtags: z.string(),
   });
 
+  const metaLang = String(brief.language || brief.languageCode || '').trim();
+  const metaLangCode = normalizeLanguageCode(
+    metaLang,
+    typeof brief.languageScriptStyle === 'string' ? brief.languageScriptStyle : undefined
+  );
+  const metaLangInstruction = metaLang
+    ? buildLanguageBalanceGuidance(
+        getLanguageDisplayLabel(metaLang, metaLangCode),
+        typeof brief.languageScriptStyle === 'string' ? brief.languageScriptStyle : undefined,
+        typeof brief.languageMix === 'string' ? brief.languageMix : undefined
+      )
+    : '';
+
   return schema.parse(
     await geminiJson(
-      `Generate platform-specific publishing metadata from the brief and final scripts for YouTube, Instagram Reels, and Facebook.
+      `Generate platform-specific publishing metadata from the brief and final scripts for YouTube, Instagram Reels, and Facebook.${metaLangInstruction}
 Return JSON with:
 - "titles": 5 distinct high-CTR hook titles (under 100 chars each)
 - "youtubeTitle": Best YouTube video title (under 100 chars)
@@ -1227,9 +1362,14 @@ export async function generateAutomationThumbnail(
       variantCount: 1,
       hasUserFacePhoto: Boolean(refImg) || Boolean(input.brief.includeUserFace),
     });
+    const fallbackH = topic.split(/\s+/).slice(0, 5).join(' ') || 'Watch Now';
+    const headlineOptions = plan.headlineOptions?.length
+      ? plan.headlineOptions
+      : [plan.ideas[0].headline || fallbackH];
     return {
       prompt: plan.ideas[0].prompt,
-      headline: plan.ideas[0].headline || topic.split(/\s+/).slice(0, 5).join(' '),
+      headline: headlineOptions[0] || plan.ideas[0].headline || fallbackH,
+      headlineOptions,
       headlineRecommendation: plan.headlineRecommendation,
       detectedNiche: { id: plan.niche, styleName: plan.styleName },
       width: targetDim.w,
@@ -1254,17 +1394,29 @@ export async function generateAutomationThumbnail(
         ? `Combine the visual hooks of these ${creatorThumbParts.length} creator thumbnails cleanly for "${topic}"`
         : `Recreate the creator reference thumbnail layout for "${topic}", replacing subject & props cleanly`);
 
-    let meta: { headline?: string; accent?: string } | null = null;
+    let meta: { headline?: string; headlineOptions?: string[]; placement?: string; contrastStyle?: string; accent?: string } | null = null;
     try {
+      const customLang = typeof input.brief.language === 'string' ? input.brief.language : 'English';
       meta = z
         .object({
           headline: z.string().trim().min(1).max(60),
+          headlineOptions: z.array(z.string().trim().min(1).max(60)).min(1).max(3).optional(),
+          placement: z.string().optional(),
+          contrastStyle: z.string().optional(),
           accent: z.string().optional().catch(undefined),
         })
         .parse(
           await geminiJson(
-            'Based on this custom thumbnail prompt and brief, return JSON { "headline": "2-4 punchy viewer hook words", "accent": "#RRGGBB hex color" }. Context: ' +
-              JSON.stringify({ prompt: effectiveRawPrompt, topic, title: input.brief.title, language: input.brief.language }).slice(0, 8000)
+            `Based on this thumbnail brief, script, and topic, return JSON with 3 DISTINCT 2-6 word high-CTR headline hooks in ${customLang} (use native Gujarati script for Gujarati, Devanagari for Hindi, never copy the full video title verbatim): { "headline": "strongest 2-6 word hook", "headlineOptions": ["option 1", "option 2", "option 3"], "placement": "top or bottom negative space", "contrastStyle": "bold high-contrast white/yellow over dark scrim", "accent": "#RRGGBB hex color" }. Context: ` +
+              JSON.stringify({
+                prompt: effectiveRawPrompt,
+                topic,
+                script: finalScript.slice(0, 1200),
+                title: input.brief.title,
+                language: customLang,
+                platform: input.platform || preset?.platform,
+                aspectRatio: effectiveAspectRatio,
+              }).slice(0, 8000)
           )
         );
     } catch {
@@ -1338,15 +1490,31 @@ export async function generateAutomationThumbnail(
       }
     }
 
+    const primaryCustomHeadline = meta?.headline || topic.split(/\s+/).slice(0, 5).join(' ');
+    const customHeadlineOptions = Array.from(
+      new Set([primaryCustomHeadline, ...(meta?.headlineOptions || [])].map((s) => s.trim()).filter(Boolean))
+    ).slice(0, 3);
+
     return {
       detectedNiche: { id: bp.id, styleName: bp.styleName },
       width: targetDim.w,
       height: targetDim.h,
       aspectRatio: effectiveAspectRatio,
+      headline: primaryCustomHeadline,
+      headlineOptions: customHeadlineOptions,
+      headlineRecommendation: {
+        primary: primaryCustomHeadline,
+        alternative: customHeadlineOptions[1],
+        alternatives: customHeadlineOptions.slice(1),
+        headlineOptions: customHeadlineOptions,
+        placement: meta?.placement || safeZoneHint || 'Clean negative space opposite focal subject',
+        contrastStyle: meta?.contrastStyle || 'High-contrast bold text with subtle dark backdrop scrim',
+      },
       ideas: [
         {
           i: 0,
-          headline: meta?.headline || topic.split(/\s+/).slice(0, 5).join(' '),
+          headline: primaryCustomHeadline,
+          headlineOptions: customHeadlineOptions,
           accent: meta?.accent || bp.defaultAccentHex,
           composition: 'studio' as const,
           prompt: usedPrompt,

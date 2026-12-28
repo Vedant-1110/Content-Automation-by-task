@@ -39,11 +39,14 @@ export function IdeaFinderSection({
   >('best_performing');
   const [showFilters, setShowFilters] = useState(false);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
+  const [pillars, setPillars] = useState<Array<{ name: string; targetSharePercent: number }>>([]);
+  const [pillarsLoaded, setPillarsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [lastFetched, setLastFetched] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
+  const pillarSeqRef = useRef(0);
 
   useEffect(() => {
     searchSeqRef.current += 1;
@@ -52,6 +55,53 @@ export function IdeaFinderSection({
     setInfoMessage(null);
     setError(null);
   }, [country, platform, nicheId, nicheName]);
+
+  useEffect(() => {
+    const fetchActivePillars = () => {
+      const seq = ++pillarSeqRef.current;
+      setPillars([]);
+      setPillarsLoaded(false);
+      void apiFetch<{
+        profiles?: Array<{
+          id: string;
+          profileId?: string;
+          profileName?: string;
+          category?: string;
+          isActiveProfile?: boolean;
+          pillars?: Array<{ name: string; targetSharePercent: number }>;
+        }>;
+      }>('/niche-brief/profiles', { skipCache: true })
+        .then((res) => {
+          if (seq !== pillarSeqRef.current) return;
+          const list = res.profiles || [];
+          const normName = (nicheName || '').trim().toLowerCase();
+          const hasExplicitNiche = Boolean(nicheId || normName);
+          const match =
+            (nicheId && list.find((p) => p.profileId === nicheId || p.id === nicheId)) ||
+            (normName &&
+              list.find(
+                (p) =>
+                  (p.profileName || '').trim().toLowerCase() === normName ||
+                  (p.category || '').trim().toLowerCase() === normName
+              )) ||
+            (hasExplicitNiche ? undefined : list.find((p) => p.isActiveProfile) || list[0]);
+          const sorted = [...(match?.pillars || [])].sort(
+            (a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0)
+          );
+          setPillars(sorted);
+          setQuery(sorted[0]?.name || '');
+          setPillarsLoaded(true);
+        })
+        .catch(() => {
+          if (seq !== pillarSeqRef.current) return;
+          setPillars([]);
+          setPillarsLoaded(true);
+        });
+    };
+    fetchActivePillars();
+    window.addEventListener('rewamp:niche-changed', fetchActivePillars);
+    return () => window.removeEventListener('rewamp:niche-changed', fetchActivePillars);
+  }, [nicheId, nicheName]);
 
   const fetchIdeas = async () => {
     const seq = ++searchSeqRef.current;
@@ -132,6 +182,12 @@ export function IdeaFinderSection({
         </button>
       </div>
 
+      {country !== 'WW' && (
+        <p className="text-[11px] text-[var(--qs-text-secondary)]">
+          Country filtering uses YouTube region signals plus public channel country metadata; channels without a public country cannot be strictly verified.
+        </p>
+      )}
+
       {showFilters && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
           <div>
@@ -161,6 +217,28 @@ export function IdeaFinderSection({
           </div>
         </div>
       )}
+
+      {pillars.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[var(--qs-text-secondary)] font-medium">Weighted pillars:</span>
+          {pillars.map((pl, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setQuery(pl.name);
+              }}
+              className="rounded-[var(--qs-radius-chip)] border border-[var(--qs-divider)]/40 bg-[var(--qs-surface)] px-2.5 py-1 hover:bg-[var(--qs-raised)] transition-colors"
+            >
+              {pl.name} <strong className="text-[var(--qs-accent)]">{pl.targetSharePercent}%</strong>
+            </button>
+          ))}
+        </div>
+      ) : pillarsLoaded ? (
+        <p className="text-xs text-[var(--qs-text-secondary)]">
+          No content pillars configured for this niche.
+        </p>
+      ) : null}
 
       <div className="flex flex-col sm:flex-row gap-2 items-end">
         <div className="flex-1 w-full">

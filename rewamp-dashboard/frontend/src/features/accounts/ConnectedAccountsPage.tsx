@@ -23,7 +23,11 @@ export interface SocialAccount {
   name: string;
   handle: string | null;
   avatarUrl: string | null;
-  status: 'ACTIVE' | 'DISCONNECTED' | 'ERROR';
+  status: 'ACTIVE' | 'DISCONNECTED' | 'ERROR' | 'REAUTH_REQUIRED';
+  connectionStatus?: string;
+  connectionStatusLabel?: string;
+  lastSyncError?: string | null;
+  needsReconnect?: boolean;
   followerCount: number;
   lastSyncedAt: string | null;
   _count?: { videos: number; conversations: number };
@@ -314,11 +318,29 @@ export function ConnectedAccountsPage() {
                     <p className="text-xs text-slate-500 truncate">{acc.handle || acc.externalId}</p>
                   </div>
                 </div>
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full ${acc.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-rose-100 text-rose-700'}`}>
-                  {acc.status === 'ACTIVE' ? <CheckCircle2 className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
-                  {acc.status}
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full ${
+                    acc.connectionStatus === 'CONNECTED' || (!acc.connectionStatus && acc.status === 'ACTIVE')
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : acc.connectionStatus === 'STALE' || acc.connectionStatus === 'SYNCING'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                  }`}
+                  title={acc.lastSyncError || undefined}
+                >
+                  {acc.connectionStatus === 'CONNECTED' || (!acc.connectionStatus && acc.status === 'ACTIVE') ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <AlertCircle className="h-3 w-3" />
+                  )}
+                  {acc.connectionStatusLabel || acc.status}
                 </span>
               </div>
+              {acc.lastSyncError && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 line-clamp-2">
+                  {acc.lastSyncError}
+                </p>
+              )}
 
               <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-slate-100 dark:border-slate-800 text-center">
                 <div>
@@ -354,7 +376,9 @@ export function ConnectedAccountsPage() {
                   {acc.connectionType === 'PUBLIC_TRACKED' ? 'Public Channel' : 'OAuth Authorized'}
                 </span>
                 <span>
-                  {acc.lastSyncedAt ? `Synced ${new Date(acc.lastSyncedAt).toLocaleDateString()}` : 'Not synced'}
+                  {acc.lastSyncedAt
+                    ? `Synced ${new Date(acc.lastSyncedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                    : 'Not synced yet'}
                 </span>
               </div>
 
@@ -367,19 +391,28 @@ export function ConnectedAccountsPage() {
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingId === acc.id ? 'animate-spin' : ''}`} />
                   {syncingId === acc.id ? 'Syncing...' : 'Sync Now'}
                 </button>
-                {(acc.status !== 'ACTIVE' || acc.connectionType === 'PUBLIC_TRACKED') && acc.platform === 'YOUTUBE' && (
+                {(acc.needsReconnect || acc.status !== 'ACTIVE' || (acc.connectionType === 'PUBLIC_TRACKED' && acc.platform === 'YOUTUBE')) && (
                   <button
                     onClick={async () => {
                       setError(null);
                       try {
-                        const res = await apiFetch<{ url: string }>('/accounts/oauth/google/url');
-                        window.location.href = res.url;
+                        const info = await apiFetch<{ authorizationEndpoint?: string }>(`/accounts/${acc.id}/reconnect`, {
+                          method: 'POST',
+                        });
+                        if (acc.platform === 'FACEBOOK' || acc.platform === 'INSTAGRAM') {
+                          window.location.href = `/api/auth/${acc.platform.toLowerCase()}`;
+                          return;
+                        }
+                        if (info.authorizationEndpoint) {
+                          const res = await apiFetch<{ url: string }>(info.authorizationEndpoint);
+                          window.location.href = res.url;
+                        }
                       } catch (err) {
                         setError((err as Error).message);
                       }
                     }}
                     className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-                    title="Reconnect / Authorize with Google OAuth"
+                    title={`Reconnect ${acc.platform}`}
                   >
                     Reconnect
                   </button>

@@ -32,6 +32,12 @@ import {
 } from '../services/instagram.service.js';
 import { consumeOAuthTransaction, createOAuthTransaction, redactOAuthError } from '../services/oauth-transaction.service.js';
 import { signInWithGoogle } from '../services/google-auth.service.js';
+import {
+  computeConnectionStatus,
+  syncAccountSafely,
+  syncWorkspaceStaleAccounts,
+} from '../services/account-sync.service.js';
+import { emitNotification } from '../services/notification.service.js';
 
 const router = Router();
 
@@ -143,7 +149,13 @@ router.use(requireAuth);
 
 const publicAccount = (account: Record<string, unknown>) => {
   const { accessTokenEncrypted: _access, refreshTokenEncrypted: _refresh, ...safe } = account;
-  return safe;
+  const computed = computeConnectionStatus(
+    account as Parameters<typeof computeConnectionStatus>[0]
+  );
+  return {
+    ...safe,
+    ...computed,
+  };
 };
 
 router.get('/providers', (_req: AuthRequest, res: Response): void => {
@@ -279,6 +291,16 @@ router.post('/youtube/public', async (req: AuthRequest, res: Response): Promise<
   }
 });
 
+router.post('/sync-stale', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const force = req.query.force === '1' || req.body?.force === true;
+    const summary = await syncWorkspaceStaleAccounts(req.user!.workspaceId, force);
+    res.json({ ok: true, ...summary });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Auto-sync failed' });
+  }
+});
+
 router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
@@ -291,31 +313,14 @@ router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> 
       return;
     }
 
-    if (account.platform === 'YOUTUBE') {
-      const syncResult = await syncYouTubeAccount(account.id);
-      res.json({ ok: true, syncResult });
+    const syncOutcome = await syncAccountSafely(account.id);
+    if (!syncOutcome.ok) {
+      res.status(syncOutcome.skipped ? 409 : 502).json({
+        error: syncOutcome.error || 'Synchronization failed',
+      });
       return;
     }
-
-    if (account.platform === 'LINKEDIN') {
-      const syncResult = await syncLinkedInAccount(account.id);
-      res.json({ ok: true, syncResult });
-      return;
-    }
-
-    if (account.platform === 'FACEBOOK') {
-      const syncResult = await syncFacebookAccount(account.id);
-      res.json({ ok: true, syncResult });
-      return;
-    }
-
-    if (account.platform === 'INSTAGRAM') {
-      const syncResult = await syncInstagramAccount(account.id);
-      res.json({ ok: true, syncResult });
-      return;
-    }
-
-    res.status(400).json({ error: `Sync for ${account.platform} is not yet configured.` });
+    res.json({ ok: true, syncResult: syncOutcome.result });
   } catch (err) {
     console.error('Manual sync error:', err);
     res.status(500).json({ error: (err as Error).message || 'Synchronization failed' });
@@ -344,6 +349,15 @@ router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => 
         details: { platform: account.platform, name: account.name },
       },
     });
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'warning',
+      category: 'accounts',
+      title: `${account.platform} account disconnected`,
+      message: `${account.name} was disconnected from your workspace.`,
+      link: '/dashboard/accounts',
+    }).catch(() => {});
 
     res.json({ ok: true });
   } catch (err) {
@@ -639,6 +653,16 @@ router.post('/facebook/token', async (req: AuthRequest, res: Response): Promise<
           details: { externalId: acc.externalId, name: acc.name, via: 'access_token' },
         },
       });
+      void emitNotification({
+        userId: req.user!.id,
+        workspaceId: req.user!.workspaceId,
+        type: 'success',
+        category: 'accounts',
+        title: 'Facebook account connected',
+        message: `${acc.name} is now connected and ready.`,
+        link: '/dashboard/accounts',
+        dedupeKey: `account-connect:${acc.id}`,
+      }).catch(() => {});
     }
 
     res.status(201).json({ accounts, account: accounts[0] });

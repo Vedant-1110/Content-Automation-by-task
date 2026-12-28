@@ -29,7 +29,7 @@ export const googleTrendsConnector: TrendConnector = {
     const category = target.category?.trim() || undefined;
 
     if (query) {
-      const kwData = await getKeywordTrends(query, region);
+      const kwData = await getKeywordTrends({ q: query, geo: region });
       const latestPoint = kwData.interestOverTime.at(-1);
       const parsedKw = NormalizedTrendKeywordSchema.safeParse({
         keyword: kwData.query,

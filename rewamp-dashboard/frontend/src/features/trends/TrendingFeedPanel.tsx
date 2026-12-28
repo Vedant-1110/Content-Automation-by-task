@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Database, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
@@ -51,6 +52,7 @@ const CLASSIFICATION_BADGE: Record<string, string> = {
 };
 
 export function TrendingFeedPanel() {
+  const navigate = useNavigate();
   const [source, setSource] = useState('all');
   const [region, setRegion] = useState('IN');
   const [category, setCategory] = useState('');
@@ -292,19 +294,32 @@ export function TrendingFeedPanel() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                 <span>
                   Score: <strong className="text-slate-800 dark:text-slate-200">{item.trendScore}</strong>
                   {item.growthPercent !== 0 && ` (${item.growthPercent > 0 ? '+' : ''}${item.growthPercent}%)`}
                 </span>
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-indigo-600 hover:underline"
-                >
-                  Open <ExternalLink className="h-3 w-3" />
-                </a>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/dashboard/composer', {
+                        state: { initialTopic: item.title || '', section: 'script' },
+                      })
+                    }
+                    className="font-semibold text-[var(--qs-accent)] hover:underline"
+                  >
+                    Use idea →
+                  </button>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-indigo-600 hover:underline"
+                  >
+                    Open <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               </div>
             </div>
             </VideoAnalyticsHoverCard>

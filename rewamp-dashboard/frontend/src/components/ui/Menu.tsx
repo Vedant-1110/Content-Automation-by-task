@@ -53,7 +53,7 @@ export function Menu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-1 min-w-[180px] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-1 shadow-lg"
+          className="absolute right-0 z-40 mt-1.5 min-w-[190px] rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-1.5 shadow-[var(--qs-shadow-sm)]"
         >
           {items.map((item) => (
             <button

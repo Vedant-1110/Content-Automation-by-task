@@ -37,10 +37,10 @@ export function stripNonSpokenScriptText(script: string): string {
     .map((line) => {
       const trimmed = line.trim();
       if (!trimmed) return '';
-      // Drop pure section headings like "## Hook", "**[00:00] Hook**", "---"
+      // Drop pure section headings like "## Hook", "**[00:00] Hook**", "**[00:00] પરિચય**", "---"
       if (/^#{1,6}\s+/.test(trimmed)) return '';
       if (/^[-*_]{3,}$/.test(trimmed)) return '';
-      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[A-Za-z\s/&–-]{1,40}(\*\*|__)?$/.test(trimmed)) {
+      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[\p{L}\p{N}\s/&–()-]{1,48}(\*\*|__)?$/u.test(trimmed)) {
         return '';
       }
       // Strip inline [VISUAL: ...] / [ON-SCREEN: ...] / [00:00] / (pause) / Speaker: labels
@@ -48,7 +48,7 @@ export function stripNonSpokenScriptText(script: string): string {
         .replace(/\[[^\]]*\]/g, ' ')
         .replace(/\([^)]*\)/g, ' ')
         .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\b/g, ' ')
-        .replace(/^(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO)\s*:\s*/i, '')
+        .replace(/^(?:\*\*|__)?(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO|Anchor)(?:\*\*|__)?\s*:\s*/i, '')
         .replace(/[*_`~]/g, '');
     })
     .filter(Boolean)

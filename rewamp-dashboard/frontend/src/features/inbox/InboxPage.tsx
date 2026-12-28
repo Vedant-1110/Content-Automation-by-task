@@ -162,17 +162,20 @@ export function InboxPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Inbox" />
+    <div className="space-y-6">
+      <PageHeader
+        title="Inbox & Automations"
+        subtitle="Reply manually to viewer comments and DMs, or configure automated Comment-to-DM workflows."
+      />
 
       <Tabs
         activeId={activeTab}
         onChange={(id) => setSearchParams({ tab: id })}
         items={[
-          { id: 'needs_you', label: 'Needs you' },
-          { id: 'all', label: 'All' },
+          { id: 'needs_you', label: 'Needs you (Manual)' },
+          { id: 'all', label: 'All Conversations' },
           { id: 'dms', label: 'Direct Messages' },
-          { id: 'automations', label: 'Automations' },
+          { id: 'automations', label: 'Automations & History' },
         ]}
       />
 

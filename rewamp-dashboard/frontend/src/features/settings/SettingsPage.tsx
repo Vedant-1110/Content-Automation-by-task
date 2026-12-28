@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useDashboard } from '../../providers/dashboard';
 import { Button, PageHeader, Tabs } from '../../components/ui';
 import { AccountSettingsPage } from './AccountSettingsPage';
-import { NicheBriefPage } from '../niche-brief/NicheBriefPage';
+import { NichesPage } from '../niches/NichesPage';
 import { ConnectedAccountsPage } from '../accounts/ConnectedAccountsPage';
 
 export function SettingsPage() {
@@ -11,8 +11,15 @@ export function SettingsPage() {
   const activeTab = searchParams.get('tab') || 'profile';
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Settings" />
+    <div className="space-y-6">
+      <PageHeader
+        title={activeTab === 'accounts' ? 'Connected Accounts' : 'Settings'}
+        subtitle={
+          activeTab === 'accounts'
+            ? 'Connect YouTube, Instagram, Facebook, and LinkedIn, inspect sync health, and reconnect expired tokens.'
+            : 'Configure your creator profile, niches, notification alerts, and theme preferences.'
+        }
+      />
 
       <Tabs
         activeId={activeTab}
@@ -26,10 +33,10 @@ export function SettingsPage() {
       />
 
       {activeTab === 'profile' && <AccountSettingsPage />}
-      {activeTab === 'niches' && <NicheBriefPage />}
+      {activeTab === 'niches' && <NichesPage embedded />}
       {activeTab === 'accounts' && <ConnectedAccountsPage />}
       {activeTab === 'appearance' && (
-        <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 space-y-4 max-w-lg">
+        <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-4 max-w-lg">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-[var(--qs-text)]">Theme</p>

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from '../utils/prisma.js';
 import { decryptSecret } from '../utils/crypto.js';
+import { emitNotification } from './notification.service.js';
 
 export type ActionDeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
 
@@ -558,6 +559,23 @@ export async function processMetaCommentEvent(event: {
   }
   matchingRule.stats.lastExecutedAt = new Date().toISOString();
   await saveAutomationRule(account.workspaceId, account.userId, matchingRule).catch(() => {});
+
+  void emitNotification({
+    userId: account.userId,
+    workspaceId: account.workspaceId,
+    type: overallStatus === 'FAILED' ? 'error' : overallStatus === 'PARTIAL' ? 'warning' : 'success',
+    category: 'inbox',
+    title:
+      overallStatus === 'FAILED'
+        ? `Comment automation failed (${matchingRule.name})`
+        : `Comment automation triggered (${matchingRule.name})`,
+    message:
+      overallStatus === 'FAILED'
+        ? combinedError || `Failed responding to ${event.commenterName || 'commenter'} on ${event.platform}.`
+        : `Processed keyword "${matchingRule.keywords[0] || ''}" from ${event.commenterName || 'user'} on ${event.platform}.`,
+    link: '/dashboard/inbox',
+    dedupeKey: `comment-auto:${event.commentId}`,
+  }).catch(() => {});
 
   return {
     matched: true,

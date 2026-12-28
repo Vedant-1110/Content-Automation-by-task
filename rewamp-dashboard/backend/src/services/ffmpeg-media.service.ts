@@ -99,12 +99,31 @@ function getFfmpegBin(): string {
   return ffmpegPath;
 }
 
-function getFontArg(): string {
-  const candidates = [
-    'C:\\Windows\\Fonts\\arialbd.ttf',
-    'C:\\Windows\\Fonts\\arial.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-  ];
+function hasIndicOrNonAsciiText(text?: string): boolean {
+  return Boolean(text && /[^\x00-\x7F]/.test(text));
+}
+
+function getFontArg(text?: string): string {
+  const indicFirst = hasIndicOrNonAsciiText(text);
+  const candidates = indicFirst
+    ? [
+        'C:\\Windows\\Fonts\\Nirmala.ttc',
+        'C:\\Windows\\Fonts\\NirmalaB.ttf',
+        'C:\\Windows\\Fonts\\Shruti.ttf',
+        'C:\\Windows\\Fonts\\Mangal.ttf',
+        '/usr/share/fonts/truetype/noto/NotoSansGujarati-Bold.ttf',
+        '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf',
+        '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        'C:\\Windows\\Fonts\\arialbd.ttf',
+      ]
+    : [
+        'C:\\Windows\\Fonts\\impact.ttf',
+        'C:\\Windows\\Fonts\\arialbd.ttf',
+        'C:\\Windows\\Fonts\\Nirmala.ttc',
+        'C:\\Windows\\Fonts\\arial.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+      ];
   for (const c of candidates) {
     if (existsSync(c)) {
       const escaped = c.replace(/\\/g, '/').replace(/:/g, '\\:');
@@ -112,6 +131,10 @@ function getFontArg(): string {
     }
   }
   return '';
+}
+
+function escapeDrawTextFilePath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/:/g, '\\:');
 }
 
 function escapeDrawText(text: string): string {
@@ -158,34 +181,40 @@ async function buildBackgroundPrompt(headline: string, userPrompt?: string): Pro
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return base.slice(0, 220);
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: `Write a single concise image generation prompt (max 30 words, no text/words in the image) for a thumbnail background.\nTitle: ${headline}\nUser direction: ${userPrompt?.trim() || 'engaging cinematic scene'}\nReturn ONLY the prompt text.`,
-                },
-              ],
-            },
-          ],
-        }),
+  for (const model of ['gemini-3-flash-preview', 'gemini-3.5-flash-lite']) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          signal: AbortSignal.timeout(20000),
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    text: `Write a single concise image generation prompt (max 30 words, no text/words in the image) for a thumbnail background.\nTitle: ${headline}\nUser direction: ${userPrompt?.trim() || 'engaging cinematic scene'}\nReturn ONLY the prompt text.`,
+                  },
+                ],
+              },
+            ],
+          }),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return `${text.replace(/[\r\n]+/g, ' ').slice(0, 200)}, no text`;
       }
-    );
-    if (res.ok) {
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (text) return `${text.replace(/[\r\n]+/g, ' ').slice(0, 200)}, no text`;
+    } catch (err) {
+      console.warn(`Gemini (${model}) thumbnail prompt fallback:`, (err as Error).message);
     }
-  } catch (err) {
-    console.warn('Gemini thumbnail prompt fallback:', (err as Error).message);
   }
 
   return base.slice(0, 220);
@@ -216,14 +245,16 @@ export async function generateThumbnailWithFfmpeg(opts: {
   const height = opts.height || 720;
   const primary = normalizeHex(opts.primaryColor, '#4f46e5');
   const secondary = normalizeHex(opts.secondaryColor, '#0f172a');
-  const brand = escapeDrawText((opts.brandName || 'REWAMP').slice(0, 24));
-  const lines = wrapLines(opts.headline, width >= 1200 ? 26 : 20, 3);
-  const fontArg = getFontArg();
+  const brand = (opts.brandName || 'REWAMP').replace(/[\r\n]+/g, ' ').trim().slice(0, 24) || 'REWAMP';
+  const lines = wrapLines(opts.headline, width >= 1200 ? 24 : 18, 3);
+  const headlineFontArg = getFontArg(opts.headline);
+  const brandFontArg = getFontArg(brand);
 
   const outDir = path.join(getMediaRootDir(), opts.packageId);
   await fs.mkdir(outDir, { recursive: true });
   const bgPath = path.join(outDir, 'thumbnail-bg.jpg');
   const filePath = path.join(outDir, 'thumbnail.png');
+  const textDir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-thumb-txt-'));
 
   const resolvedPrompt = await buildBackgroundPrompt(opts.headline, opts.backgroundPrompt);
   let usedAiBackground = false;
@@ -244,42 +275,48 @@ export async function generateThumbnailWithFfmpeg(opts: {
     console.warn('Cloudflare FLUX thumbnail background fallback:', aiError);
   }
 
-  const overlayFilters: string[] = [
-    ...(usedAiBackground
-      ? [
-          `scale=${width}:${height}:force_original_aspect_ratio=increase`,
-          `crop=${width}:${height}`,
-          `drawbox=x=0:y=0:w=${width}:h=${height}:color=black@0.45:t=fill`,
-        ]
-      : []),
-    `drawbox=x=0:y=0:w=18:h=${height}:color=${primary}:t=fill`,
-    `drawbox=x=64:y=64:w=260:h=48:color=${primary}@0.88:t=fill`,
-    `drawtext=${fontArg}text='${brand}':fontcolor=white:fontsize=22:x=84:y=78`,
-  ];
+  try {
+    const brandFile = path.join(textDir, 'brand.txt');
+    const ctaFile = path.join(textDir, 'cta.txt');
+    await fs.writeFile(brandFile, brand, 'utf8');
+    await fs.writeFile(ctaFile, 'WATCH NOW', 'utf8');
 
-  const startY = Math.round(height * 0.36);
-  const fontSize = width >= 1200 ? 58 : 46;
-  lines.forEach((line, idx) => {
-    const safe = escapeDrawText(line);
-    if (safe) {
+    const overlayFilters: string[] = [
+      ...(usedAiBackground
+        ? [
+            `scale=${width}:${height}:force_original_aspect_ratio=increase`,
+            `crop=${width}:${height}`,
+            `drawbox=x=0:y=0:w=${width}:h=${height}:color=black@0.48:t=fill`,
+          ]
+        : []),
+      `drawbox=x=0:y=0:w=18:h=${height}:color=${primary}:t=fill`,
+      `drawbox=x=64:y=64:w=260:h=48:color=${primary}@0.90:t=fill`,
+      `drawtext=${brandFontArg}textfile='${escapeDrawTextFilePath(brandFile)}':text_shaping=1:fontcolor=white:fontsize=22:x=84:y=78`,
+    ];
+
+    const startY = Math.round(height * 0.34);
+    const fontSize = width >= 1200 ? 58 : 44;
+    for (let idx = 0; idx < lines.length; idx++) {
+      const lineText = lines[idx]?.trim();
+      if (!lineText) continue;
+      const lineFile = path.join(textDir, `line-${idx}.txt`);
+      await fs.writeFile(lineFile, lineText, 'utf8');
       overlayFilters.push(
-        `drawtext=${fontArg}text='${safe}':fontcolor=white:fontsize=${fontSize}:x=64:y=${
-          startY + idx * (fontSize + 18)
+        `drawtext=${headlineFontArg}textfile='${escapeDrawTextFilePath(lineFile)}':text_shaping=1:fontcolor=white:shadowcolor=black@0.85:shadowx=3:shadowy=3:fontsize=${fontSize}:x=64:y=${
+          startY + idx * (fontSize + 20)
         }`
       );
     }
-  });
 
-  overlayFilters.push(
-    `drawbox=x=64:y=${height - 110}:w=240:h=50:color=white:t=fill`,
-    `drawtext=${fontArg}text='WATCH NOW':fontcolor=${secondary}:fontsize=22:x=96:y=${height - 95}`
-  );
+    overlayFilters.push(
+      `drawbox=x=64:y=${height - 110}:w=240:h=50:color=white:t=fill`,
+      `drawtext=${brandFontArg}textfile='${escapeDrawTextFilePath(ctaFile)}':text_shaping=1:fontcolor=${secondary}:fontsize=22:x=96:y=${height - 95}`
+    );
 
-  const inputArgs = usedAiBackground
-    ? ['-i', bgPath]
-    : ['-f', 'lavfi', '-i', `color=c=${secondary}:s=${width}x${height}:d=1`];
+    const inputArgs = usedAiBackground
+      ? ['-i', bgPath]
+      : ['-f', 'lavfi', '-i', `color=c=${secondary}:s=${width}x${height}:d=1`];
 
-  try {
     await execFileAsync(ffmpeg, [
       '-y',
       ...inputArgs,
@@ -291,6 +328,8 @@ export async function generateThumbnailWithFfmpeg(opts: {
     ]);
   } catch (ffmpegErr) {
     throw new Error(`FFmpeg thumbnail processing failed: ${(ffmpegErr as Error).message}`);
+  } finally {
+    await fs.rm(textDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   return {

@@ -409,7 +409,10 @@ export async function fetchFacebookTrendsViaApify(options: {
     if (cached && cached.expiresAt > Date.now()) {
       return cached.data;
     }
-    const dbCached = await getCachedTrends('FACEBOOK', hashtag, region).catch(() => []);
+    const dbCached =
+      mode === 'top' && format === 'videos'
+        ? await getCachedTrends('FACEBOOK', hashtag, region).catch(() => [])
+        : [];
     if (dbCached.length >= 5 || options.cacheOnly) {
       return {
         ok: true,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Bell,
   Bot,
   Briefcase,
   Building2,
@@ -98,6 +99,21 @@ export function AccountSettingsPage() {
   const [replyTone, setReplyTone] = useState('match_brand');
   const [savingReplySettings, setSavingReplySettings] = useState(false);
   const [replySettingsMessage, setReplySettingsMessage] = useState<string | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState({
+    inAppAlerts: true,
+    emailAlerts: true,
+    weeklyDigest: true,
+    frequency: 'instant' as 'instant' | 'daily' | 'weekly',
+    categories: {
+      content: true,
+      publishing: true,
+      inbox: true,
+      accounts: true,
+      trends: true,
+    },
+  });
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
+  const [notifPrefsMsg, setNotifPrefsMsg] = useState<string | null>(null);
   const [rules, setRules] = useState<Array<{ id: string; name: string; platform: string; conditions: { keywords?: string[] }; actionConfig: { replyText?: string } }>>([]);
   const [ruleName, setRuleName] = useState('');
   const [ruleKeywords, setRuleKeywords] = useState('');
@@ -139,7 +155,29 @@ export function AccountSettingsPage() {
   useEffect(() => {
     void loadProfile();
     void loadRules();
+    void apiFetch<{ preferences?: typeof notifPrefs }>('/notifications/preferences')
+      .then((res) => {
+        if (res.preferences) setNotifPrefs(res.preferences);
+      })
+      .catch(() => {});
   }, [loadProfile, loadRules]);
+
+  const saveNotifPreferences = async () => {
+    setSavingNotifPrefs(true);
+    setNotifPrefsMsg(null);
+    try {
+      const res = await apiFetch<{ preferences?: typeof notifPrefs }>('/notifications/preferences', {
+        method: 'PUT',
+        body: JSON.stringify(notifPrefs),
+      });
+      if (res.preferences) setNotifPrefs(res.preferences);
+      setNotifPrefsMsg('Notification preferences saved.');
+    } catch (err) {
+      setNotifPrefsMsg((err as Error).message || 'Could not save notification preferences.');
+    } finally {
+      setSavingNotifPrefs(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,8 +448,6 @@ export function AccountSettingsPage() {
                 <ProfileField label="Posting Frequency" value={formatLabel(prefs.postingFrequency)} />
                 <ProfileField label="Best Posting Times" value={formatLabel(prefs.bestPostingTimes)} />
                 <ProfileField label="Preferred Formats & Length" value={`${formatLabel(prefs.preferredFormats)} · ${formatLabel(prefs.preferredVideoLength)}`} />
-                <ProfileField label="AI Creativity & Hashtags" value={`Creativity ${String(prefs.creativity ?? 60)}% · ${String(prefs.hashtagsPerPost ?? 5)} hashtags/post`} />
-                <ProfileField label="Team Size & Budget" value={`${formatLabel(prefs.teamSize)} · ${formatLabel(prefs.monthlyBudget)}`} />
                 <ProfileField label="Alerts" value={`Email: ${formatLabel(prefs.emailAlerts)} · Digest: ${formatLabel(prefs.weeklyDigest)}`} />
                 {Boolean(prefs.shortBio) && (
                   <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70">
@@ -486,7 +522,7 @@ export function AccountSettingsPage() {
                   <Layers className="h-4 w-4 text-indigo-600" />
                   Active Niche Brief {profile.nicheBrief ? `(v${profile.nicheBrief.version})` : ''}
                 </h2>
-                <Link to="/dashboard/niche-brief" className="text-xs font-medium text-indigo-600 hover:underline">
+                <Link to="/dashboard/niches" className="text-xs font-medium text-indigo-600 hover:underline">
                   Manage Brief →
                 </Link>
               </div>
@@ -585,6 +621,112 @@ export function AccountSettingsPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">Signed in as {session.user.email}</p>
         </section>
       )}
+
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <Bell className="h-5 w-5 text-indigo-600 mt-0.5" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Notification preferences</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Choose which real-time alerts appear in your bell feed and which are sent by email.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 cursor-pointer">
+            <span>In-app notifications</span>
+            <input
+              type="checkbox"
+              checked={notifPrefs.inAppAlerts}
+              onChange={(e) => setNotifPrefs((p) => ({ ...p, inAppAlerts: e.target.checked }))}
+              className="accent-indigo-600"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 cursor-pointer">
+            <span>Email alerts</span>
+            <input
+              type="checkbox"
+              checked={notifPrefs.emailAlerts}
+              onChange={(e) => setNotifPrefs((p) => ({ ...p, emailAlerts: e.target.checked }))}
+              className="accent-indigo-600"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5 cursor-pointer">
+            <span>Weekly digest</span>
+            <input
+              type="checkbox"
+              checked={notifPrefs.weeklyDigest}
+              onChange={(e) => setNotifPrefs((p) => ({ ...p, weeklyDigest: e.target.checked }))}
+              className="accent-indigo-600"
+            />
+          </label>
+          <label className="block rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+            <span className="text-slate-500 block mb-1">Email frequency</span>
+            <select
+              value={notifPrefs.frequency}
+              onChange={(e) =>
+                setNotifPrefs((p) => ({
+                  ...p,
+                  frequency: e.target.value as 'instant' | 'daily' | 'weekly',
+                }))
+              }
+              className="w-full bg-transparent text-sm font-medium focus:outline-none"
+            >
+              <option value="instant">Instant alerts</option>
+              <option value="daily">Daily summary</option>
+              <option value="weekly">Weekly digest only</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Categories</p>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+            {(
+              [
+                ['content', 'Scripts & thumbnails'],
+                ['publishing', 'Publishing & schedule'],
+                ['inbox', 'Smart Inbox & DM rules'],
+                ['accounts', 'Account sync & auth'],
+                ['trends', 'Trend updates'],
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-2 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.categories[key]}
+                  onChange={(e) =>
+                    setNotifPrefs((p) => ({
+                      ...p,
+                      categories: { ...p.categories, [key]: e.target.checked },
+                    }))
+                  }
+                  className="accent-indigo-600"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void saveNotifPreferences()}
+            disabled={savingNotifPrefs}
+            className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-50"
+          >
+            {savingNotifPrefs ? 'Saving...' : 'Save notification preferences'}
+          </button>
+          {notifPrefsMsg && (
+            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{notifPrefsMsg}</span>
+          )}
+        </div>
+      </section>
 
       <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-6">
         <div className="flex items-start gap-3">

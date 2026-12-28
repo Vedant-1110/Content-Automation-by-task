@@ -12,6 +12,44 @@ function getYouTubeClient(): youtube_v3.Youtube {
   return google.youtube({ version: 'v3', auth: apiKey });
 }
 
+function sanitizeYouTubeError(err: unknown): Error {
+  const anyErr = err as {
+    code?: number;
+    status?: number;
+    message?: string;
+    errors?: Array<{ reason?: string; message?: string }>;
+    response?: { status?: number; data?: { error?: { message?: string; errors?: Array<{ reason?: string }> } } };
+  };
+  const status = anyErr?.code ?? anyErr?.status ?? anyErr?.response?.status;
+  const reasons = [
+    ...(anyErr?.errors || []),
+    ...(anyErr?.response?.data?.error?.errors || []),
+  ]
+    .map((e) => e.reason || '')
+    .join(' ');
+  const rawMsg =
+    anyErr?.response?.data?.error?.message ||
+    anyErr?.message ||
+    'YouTube Data API request failed.';
+  const safeMsg = rawMsg
+    .replace(/key=[A-Za-z0-9_-]+/gi, 'key=[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+
+  if (status === 403 && /quotaExceeded|dailyLimitExceeded/i.test(`${reasons} ${safeMsg}`)) {
+    return new Error('YouTube API daily quota exceeded. Please try again later or reduce refresh frequency.');
+  }
+  if (status === 403 && /accessNotConfigured|forbidden/i.test(`${reasons} ${safeMsg}`)) {
+    return new Error('YouTube Data API v3 access is not enabled for the configured API key.');
+  }
+  if (status === 400 && /keyInvalid|API key not valid/i.test(`${reasons} ${safeMsg}`)) {
+    return new Error('YouTube API key is invalid or misconfigured on the backend.');
+  }
+  if (/timeout|aborted|ETIMEDOUT/i.test(safeMsg)) {
+    return new Error('YouTube API request timed out. Please try again.');
+  }
+  return new Error(safeMsg);
+}
+
 async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 800): Promise<T> {
   try {
     return await fn();
@@ -21,7 +59,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 800): P
       await new Promise((r) => setTimeout(r, delayMs));
       return withRetry(fn, retries - 1, delayMs * 2);
     }
-    throw err;
+    throw sanitizeYouTubeError(err);
   }
 }
 
@@ -454,6 +492,19 @@ function mapYouTubeTrendItem(v: {
   } | null;
   contentDetails?: { duration?: string | null } | null;
 }) {
+  const viewCount =
+    v.statistics?.viewCount !== undefined && v.statistics?.viewCount !== null
+      ? Number(v.statistics.viewCount)
+      : null;
+  const likeCount =
+    v.statistics?.likeCount !== undefined && v.statistics?.likeCount !== null
+      ? Number(v.statistics.likeCount)
+      : null;
+  const commentCount =
+    v.statistics?.commentCount !== undefined && v.statistics?.commentCount !== null
+      ? Number(v.statistics.commentCount)
+      : null;
+
   return {
     id: v.id,
     title: v.snippet?.title,
@@ -461,15 +512,20 @@ function mapYouTubeTrendItem(v: {
     tags: Array.isArray(v.snippet?.tags) ? v.snippet!.tags.slice(0, 12) : [],
     channelTitle: v.snippet?.channelTitle,
     publishedAt: v.snippet?.publishedAt,
-    missing: [!v.statistics?.viewCount, !v.statistics?.likeCount, !v.statistics?.commentCount],
+    missing: [viewCount === null, likeCount === null, commentCount === null],
+    statsAvailability: {
+      views: viewCount !== null,
+      likes: likeCount !== null,
+      comments: commentCount !== null,
+    },
     channelId: v.snippet?.channelId,
     thumbnailUrl:
       v.snippet?.thumbnails?.maxres?.url ||
       v.snippet?.thumbnails?.high?.url ||
       v.snippet?.thumbnails?.medium?.url,
-    viewCount: Number(v.statistics?.viewCount || 0),
-    likeCount: Number(v.statistics?.likeCount || 0),
-    commentCount: Number(v.statistics?.commentCount || 0),
+    viewCount,
+    likeCount,
+    commentCount,
     duration: v.contentDetails?.duration || null,
     url: `https://www.youtube.com/watch?v=${v.id}`,
   };
@@ -483,8 +539,9 @@ export async function searchYouTubeTrends(opts: {
   publishedAfter?: string; publishedBefore?: string;
   format?: 'all' | 'shorts' | 'long';
   strictCountry?: boolean;
+  ytClient?: youtube_v3.Youtube;
 }) {
-  const yt = getYouTubeClient();
+  const yt = opts.ytClient ?? getYouTubeClient();
   const maxResults = Math.min(opts.maxResults || 12, 50);
 
   if (!opts.query?.trim()) {
@@ -499,11 +556,23 @@ export async function searchYouTubeTrends(opts: {
     );
     const rawItems = (res.data.items || []).map(mapYouTubeTrendItem);
     const scoreById = new Map(rankTrendVideos(rawItems).map((r) => [r.id, r]));
-    const chartOrdered = rawItems.map((item) => scoreById.get(item.id) || {
-      ...item,
-      engagementRate: 0,
-      viewsPerDay: 0,
-      trendScore: 0,
+    const channelIds = [...new Set(rawItems.map((v) => v.channelId).filter((id): id is string => Boolean(id)))].slice(0, 50);
+    const channels = channelIds.length
+      ? await withRetry(() => yt.channels.list({ part: ['snippet'], id: channelIds })).catch(() => null)
+      : null;
+    const chartOrdered = rawItems.map((item) => {
+      const scored = scoreById.get(item.id) || {
+        ...item,
+        engagementRate: null,
+        viewsPerDay: null,
+        trendScore: 0,
+      };
+      const ch = channels?.data.items?.find((c) => c.id === item.channelId);
+      return {
+        ...scored,
+        avatar: ch?.snippet?.thumbnails?.default?.url,
+        channelCountry: ch?.snippet?.country,
+      };
     });
     return chartOrdered.filter((v) => {
       const [h, m, s] = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration || '')?.slice(1).map((n) => Number(n || 0)) || [];
@@ -512,6 +581,11 @@ export async function searchYouTubeTrends(opts: {
     });
   }
 
+  // Fetch up to 50 search candidates in a single 100-unit search.list call so country/format filtering has a full pool
+  const searchPoolSize = opts.regionCode && opts.regionCode !== 'WW'
+    ? Math.min(50, Math.max(36, maxResults * 2))
+    : Math.min(50, Math.max(25, maxResults));
+
   const searchRes = await withRetry(() =>
     yt.search.list({
       part: ['snippet'],
@@ -519,16 +593,20 @@ export async function searchYouTubeTrends(opts: {
       type: ['video'],
       regionCode: opts.regionCode && opts.regionCode !== 'WW' ? opts.regionCode : undefined,
       videoCategoryId: opts.videoCategoryId || undefined,
-      maxResults,
+      maxResults: searchPoolSize,
       order: opts.regionCode && opts.regionCode !== 'WW' ? 'relevance' : 'viewCount',
       publishedAfter: opts.publishedAfter, publishedBefore:opts.publishedBefore,
       videoDuration: opts.format === 'shorts' ? 'short' : undefined,
     })
   );
 
-  const ids = (searchRes.data.items || [])
-    .map((i) => i.id?.videoId)
-    .filter((id): id is string => Boolean(id));
+  const ids = Array.from(
+    new Set(
+      (searchRes.data.items || [])
+        .map((i) => i.id?.videoId)
+        .filter((id): id is string => Boolean(id))
+    )
+  ).slice(0, 50);
 
   if (ids.length === 0) return [];
 
@@ -540,14 +618,17 @@ export async function searchYouTubeTrends(opts: {
   );
 
   const ranked = rankTrendVideos((videosRes.data.items || []).map(mapYouTubeTrendItem));
-  const channels=await yt.channels.list({part:['snippet'],id:[...new Set(ranked.map(v=>v.channelId).filter((id):id is string=>!!id))]}).catch(()=>null)
-  const formatFiltered = ranked.filter(v=>{
-    const [h,m,s]=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration||'')?.slice(1).map(n=>Number(n||0))||[]
-    const seconds=h*3600+m*60+s
-    return opts.format==='shorts'?seconds<=180:opts.format==='long'?seconds>180:true
-  }).map(v=>{
-    const ch = channels?.data.items?.find(c=>c.id===v.channelId);
-    return {...v, avatar: ch?.snippet?.thumbnails?.default?.url, channelCountry: ch?.snippet?.country};
+  const uniqueChannelIds = [...new Set(ranked.map((v) => v.channelId).filter((id): id is string => Boolean(id)))].slice(0, 50);
+  const channels = uniqueChannelIds.length
+    ? await withRetry(() => yt.channels.list({ part: ['snippet'], id: uniqueChannelIds })).catch(() => null)
+    : null;
+  const formatFiltered = ranked.filter((v) => {
+    const [h, m, s] = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration || '')?.slice(1).map((n) => Number(n || 0)) || [];
+    const seconds = h * 3600 + m * 60 + s;
+    return opts.format === 'shorts' ? seconds <= 180 : opts.format === 'long' ? seconds > 180 : true;
+  }).map((v) => {
+    const ch = channels?.data.items?.find((c) => c.id === v.channelId);
+    return { ...v, avatar: ch?.snippet?.thumbnails?.default?.url, channelCountry: ch?.snippet?.country };
   });
 
   if (opts.regionCode && opts.regionCode !== 'WW') {
@@ -556,28 +637,87 @@ export async function searchYouTubeTrends(opts: {
       (v) => v.channelCountry?.toUpperCase() === targetCountry
     );
     if (opts.strictCountry) {
-      return countryMatched.map((v) => ({ ...v, countryVerified: true }));
+      return countryMatched.slice(0, maxResults).map((v) => ({ ...v, countryVerified: true }));
     }
     // Exclude clearly mismatched countries even when strictCountry is false
     const nonMismatched = formatFiltered.filter(
       (v) => !v.channelCountry || v.channelCountry.toUpperCase() === targetCountry
     );
-    return nonMismatched.map((v) => ({
+    return nonMismatched.slice(0, maxResults).map((v) => ({
       ...v,
       countryVerified: v.channelCountry?.toUpperCase() === targetCountry,
     }));
   }
-  return formatFiltered.map((v) => ({ ...v, countryVerified: false }));
+  return formatFiltered.slice(0, maxResults).map((v) => ({ ...v, countryVerified: false }));
 }
-export type RankedTrendVideo = { missing?:boolean[];channelId?:string|null; id: string | null | undefined; title: string | null | undefined; description?: string; tags?: string[]; channelTitle: string | null | undefined; publishedAt: string | null | undefined; thumbnailUrl: string | null | undefined; viewCount: number; likeCount: number; commentCount: number; duration: string | null; url: string; engagementRate: number; viewsPerDay: number; trendScore: number };
+export type RankedTrendVideo = {
+  missing?: boolean[];
+  statsAvailability?: { views: boolean; likes: boolean; comments: boolean };
+  channelId?: string | null;
+  id: string | null | undefined;
+  title: string | null | undefined;
+  description?: string;
+  tags?: string[];
+  channelTitle: string | null | undefined;
+  publishedAt: string | null | undefined;
+  thumbnailUrl: string | null | undefined;
+  viewCount: number | null;
+  likeCount: number | null;
+  commentCount: number | null;
+  duration: string | null;
+  url: string;
+  engagementRate: number | null;
+  viewsPerDay: number | null;
+  trendScore: number;
+};
 
 /** Public-API ranking; views/day is an age-based estimate rather than historical growth. */
 export function rankTrendVideos(videos: Array<Omit<RankedTrendVideo, 'engagementRate' | 'viewsPerDay' | 'trendScore'>>): RankedTrendVideo[] {
   const now = Date.now();
-  const enriched = videos.map((video) => { const ageDays = Math.max(1 / 24, (now - new Date(video.publishedAt || now).getTime()) / 86_400_000); return { ...video, engagementRate: video.viewCount ? ((video.likeCount + video.commentCount) / video.viewCount) * 100 : 0, viewsPerDay: video.viewCount / ageDays, recency: 1 / Math.max(1, ageDays) }; });
-  const max = (key: 'viewCount' | 'likeCount' | 'engagementRate' | 'viewsPerDay' | 'recency') => Math.max(0, ...enriched.map((item) => item[key]));
-  const [views, likes, engagement, velocity, recency] = [max('viewCount'), max('likeCount'), max('engagementRate'), max('viewsPerDay'), max('recency')]; const score = (value: number, maximum: number) => maximum ? value / maximum : 0;
-  return enriched.map(({ recency: freshness, ...video }) => ({ ...video, trendScore: Math.round(100 * (score(video.viewCount, views) * .3 + score(video.likeCount, likes) * .2 + score(video.engagementRate, engagement) * .2 + score(video.viewsPerDay, velocity) * .2 + score(freshness, recency) * .1)) })).sort((a, b) => b.trendScore - a.trendScore);
+  const enriched = videos.map((video) => {
+    const ageDays = Math.max(1 / 24, (now - new Date(video.publishedAt || now).getTime()) / 86_400_000);
+    const views = typeof video.viewCount === 'number' ? video.viewCount : null;
+    const likes = typeof video.likeCount === 'number' ? video.likeCount : null;
+    const comments = typeof video.commentCount === 'number' ? video.commentCount : null;
+    const engagementRate =
+      views !== null && views > 0 && (likes !== null || comments !== null)
+        ? (((likes ?? 0) + (comments ?? 0)) / views) * 100
+        : null;
+    const viewsPerDay = views !== null ? views / ageDays : null;
+    return {
+      ...video,
+      engagementRate,
+      viewsPerDay,
+      _normViews: views ?? 0,
+      _normLikes: likes ?? 0,
+      _normEng: engagementRate ?? 0,
+      _normVpd: viewsPerDay ?? 0,
+      recency: 1 / Math.max(1, ageDays),
+    };
+  });
+  const max = (key: '_normViews' | '_normLikes' | '_normEng' | '_normVpd' | 'recency') =>
+    Math.max(0, ...enriched.map((item) => item[key]));
+  const [viewsMax, likesMax, engMax, vpdMax, recencyMax] = [
+    max('_normViews'),
+    max('_normLikes'),
+    max('_normEng'),
+    max('_normVpd'),
+    max('recency'),
+  ];
+  const score = (value: number, maximum: number) => (maximum ? value / maximum : 0);
+  return enriched
+    .map(({ recency: freshness, _normViews, _normLikes, _normEng, _normVpd, ...video }) => ({
+      ...video,
+      trendScore: Math.round(
+        100 *
+          (score(_normViews, viewsMax) * 0.3 +
+            score(_normLikes, likesMax) * 0.2 +
+            score(_normEng, engMax) * 0.2 +
+            score(_normVpd, vpdMax) * 0.2 +
+            score(freshness, recencyMax) * 0.1)
+      ),
+    }))
+    .sort((a, b) => b.trendScore - a.trendScore);
 }
 
 export async function getYouTubeCategories(regionCode = 'US') {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
@@ -26,6 +27,7 @@ const fmt = (n = 0) =>
       : String(n);
 
 export function TrendingFacebookVideosPanel() {
+  const navigate = useNavigate();
   const [niche, setNiche] = useState('finance');
   const [custom, setCustom] = useState('');
   const [mode, setMode] = useState<'top' | 'recent'>('top');
@@ -211,19 +213,35 @@ export function TrendingFacebookVideosPanel() {
               <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-3">
                 {video.caption || video.title || 'No caption'}
               </p>
-              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-auto">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-auto pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
                 <span>👁️ {fmt(video.viewCount)}</span>
                 {video.likeCount > 0 && <span>❤️ {fmt(video.likeCount)}</span>}
                 {video.commentCount > 0 && <span>💬 {fmt(video.commentCount)}</span>}
                 {video.shareCount > 0 && <span>🔁 {fmt(video.shareCount)}</span>}
-                <a
-                  href={video.permalink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ml-auto text-blue-600 hover:underline"
-                >
-                  Watch ↗
-                </a>
+                <div className="ml-auto flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/dashboard/composer', {
+                        state: {
+                          initialTopic: (video.title || video.caption || `Facebook video idea #${index + 1}`).slice(0, 140),
+                          section: 'script',
+                        },
+                      })
+                    }
+                    className="font-semibold text-[var(--qs-accent)] hover:underline"
+                  >
+                    Use idea →
+                  </button>
+                  <a
+                    href={video.permalink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline"
+                  >
+                    Watch ↗
+                  </a>
+                </div>
               </div>
             </div>
             </VideoAnalyticsHoverCard>

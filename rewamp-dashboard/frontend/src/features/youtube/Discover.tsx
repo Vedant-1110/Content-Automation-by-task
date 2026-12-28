@@ -23,11 +23,11 @@ export type Video = {
   thumbnailUrl: string;
   duration: string;
   url: string;
-  viewCount: number;
-  likeCount: number;
-  commentCount: number;
-  viewsPerDay: number;
-  engagementRate: number;
+  viewCount: number | null;
+  likeCount: number | null;
+  commentCount: number | null;
+  viewsPerDay: number | null;
+  engagementRate: number | null;
   trendScore: number;
   missing?: boolean[];
 };
@@ -61,7 +61,8 @@ export function Discover({ choose }: { choose: (v: Video) => void }) {
     [top, filter] = useState(false),
     [channel, focusChannel] = useState('');
   const sorted = [...items].sort(
-    (a, b) => b[sort] - a[sort] || b.trendScore - a.trendScore,
+    (a, b) =>
+      Number(b[sort] ?? -1) - Number(a[sort] ?? -1) || b.trendScore - a.trendScore,
   );
   const seen = new Set<string>();
   const leaders = sorted
@@ -298,14 +299,17 @@ export function Discover({ choose }: { choose: (v: Video) => void }) {
                     </small>
                   </div>
                   <div className="row">
-                    {[Eye, ThumbsUp, MessageSquare].map((Icon, j) => (
-                      <span key={j} className="inline-flex items-center gap-1">
-                        <Icon />
-                        {v.missing?.[j]
-                          ? '—'
-                          : n([v.viewCount, v.likeCount, v.commentCount][j])}
-                      </span>
-                    ))}
+                    {[Eye, ThumbsUp, MessageSquare].map((Icon, j) => {
+                      const statVal = [v.viewCount, v.likeCount, v.commentCount][j];
+                      return (
+                        <span key={j} className="inline-flex items-center gap-1">
+                          <Icon />
+                          {v.missing?.[j] || typeof statVal !== 'number'
+                            ? 'Unavailable'
+                            : n(statVal)}
+                        </span>
+                      );
+                    })}
                   </div>
                   <div className="row">
                     <strong
@@ -320,10 +324,10 @@ export function Discover({ choose }: { choose: (v: Video) => void }) {
                       {v.trendScore}/100
                     </strong>
                     <small>
-                      {v.missing?.some(Boolean)
-                        ? '—'
-                        : v.engagementRate.toFixed(1) + '%'}{' '}
-                      engagement · {v.missing?.[0] ? '—' : n(v.viewsPerDay)}
+                      {typeof v.engagementRate === 'number'
+                        ? v.engagementRate.toFixed(1) + '%'
+                        : 'Unavailable'}{' '}
+                      engagement · {typeof v.viewsPerDay === 'number' ? n(v.viewsPerDay) : 'Unavailable'}
                       /day
                     </small>
                   </div>

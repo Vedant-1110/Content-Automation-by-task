@@ -86,6 +86,37 @@ export function buildNicheWritingGuidance(niche: string, format: string): string
   return ` NICHE & FORMAT STYLE (${niche || 'Creator'}): Adapt structure, examples, and pacing specifically to ${niche || 'this topic'} with an authentic creator voice.${autoFormatHint}`;
 }
 
+import { stripNonSpokenScriptText } from './script-duration.service.js';
+
+export type CanonicalLanguageCode = 'en' | 'hi' | 'gu' | 'gu-Latn' | 'hinglish' | 'other';
+
+export function normalizeLanguageCode(
+  language?: string,
+  scriptStyle?: string
+): CanonicalLanguageCode {
+  const raw = (language || '').trim().toLowerCase();
+  if (!raw || raw === 'en' || raw === 'english') return 'en';
+  if (raw === 'gu-latn' || raw === 'roman gujarati' || raw === 'gujarati roman' || raw === 'gujarati_roman') {
+    return 'gu-Latn';
+  }
+  if (raw === 'gu' || raw.includes('gujarati') || raw.includes('ગુજરાતી')) {
+    return scriptStyle === 'roman' ? 'gu-Latn' : 'gu';
+  }
+  if (raw === 'hinglish' || raw.includes('hinglish')) return 'hinglish';
+  if (raw === 'hi' || raw === 'hindi' || raw.includes('hindi')) return 'hi';
+  return 'other';
+}
+
+export function getLanguageDisplayLabel(language?: string, code?: CanonicalLanguageCode): string {
+  const resolved = code || normalizeLanguageCode(language);
+  if (resolved === 'en') return 'English';
+  if (resolved === 'hi') return 'Hindi';
+  if (resolved === 'gu') return 'Gujarati';
+  if (resolved === 'gu-Latn') return 'Roman Gujarati';
+  if (resolved === 'hinglish') return 'Hinglish';
+  return (language || 'English').trim();
+}
+
 export function buildLanguageBalanceGuidance(
   language: string,
   scriptStyle?: string,
@@ -93,9 +124,31 @@ export function buildLanguageBalanceGuidance(
 ): string {
   const lang = language.trim();
   if (!lang) return '';
-  if (lang.toLowerCase() === 'english') {
-    return ' STRICT LANGUAGE: Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Hinglish, or Romanized Hindi words or sentences anywhere in the script.';
+  const code = normalizeLanguageCode(lang, scriptStyle);
+
+  if (code === 'en') {
+    return ' STRICT LANGUAGE (en / English): Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Gujarati, Hinglish, or Romanized Hindi words or sentences anywhere in the script.';
   }
+
+  if (code === 'gu') {
+    return ` STRICT LANGUAGE (gu / Gujarati):
+You must generate the complete spoken script in natural, conversational Gujarati using Gujarati script (ગુજરાતી લિપિ).
+Use Gujarati vocabulary, grammar, sentence structure and expressions appropriate for native Gujarati speakers.
+Do not generate Hindi sentences.
+Do not use Devanagari script.
+Do not generate Hinglish.
+Do not write Gujarati using English letters unless Roman Gujarati has been explicitly selected.
+The hook, introduction, main content, examples, transitions, conclusion and call to action must all be in Gujarati.
+English brand names and necessary technical terms may be retained where natural.
+The language of the reference material, saved profile preferences, or topic title must never override the selected Gujarati output language.`;
+  }
+
+  if (code === 'gu-Latn') {
+    return ` STRICT LANGUAGE (gu-Latn / Roman Gujarati):
+You must generate the complete spoken script in natural, conversational Gujarati written using English (Roman) letters (for example: "Shu tame kyarey vicharyu chhe ke dar mahine kamani karva chhata pan tamara paisa kem bachta nathi?").
+Do NOT use Devanagari script, do NOT use Gujarati Unicode script, and do NOT switch into Hindi or Hinglish ("kya", "nahi", "aap", "kaise"). Keep Gujarati grammar and expressions (e.g. "chhe", "tame", "aapne", "kevi rite", "kem").`;
+  }
+
   const mixLabel =
     languageMix === '70_30'
       ? '70% primary regional language + 30% natural English terms'
@@ -106,7 +159,89 @@ export function buildLanguageBalanceGuidance(
           : '';
   const styleNote = scriptStyle ? ` using ${scriptStyle} script` : '';
   const mixNote = mixLabel ? ` (${mixLabel})` : '';
-  return ` STRICT LANGUAGE: Write 100% in ${lang}${styleNote}${mixNote}. Mix languages naturally as a real speaker would—never translate common technical/everyday English terms awkwardly, and NEVER repeat the same sentence in both languages.`;
+  return ` STRICT LANGUAGE (${code} / ${lang}): Write 100% in ${lang}${styleNote}${mixNote}. Mix languages naturally as a real speaker would—never translate common technical/everyday English terms awkwardly, and NEVER repeat the same sentence in both languages. The language of reference material must never override the selected output language.`;
+}
+
+export interface LanguageValidationResult {
+  valid: boolean;
+  reason?: string;
+  stats: {
+    gujaratiChars: number;
+    devanagariChars: number;
+    latinChars: number;
+  };
+}
+
+export function validateOutputLanguage(
+  script: string,
+  codeOrLanguage: CanonicalLanguageCode | string
+): LanguageValidationResult {
+  const code = normalizeLanguageCode(String(codeOrLanguage));
+  const spoken = stripNonSpokenScriptText(script);
+  const gujaratiChars = (spoken.match(/[\u0A80-\u0AFF]/g) || []).length;
+  const devanagariChars = (spoken.match(/[\u0900-\u097F]/g) || []).length;
+  const latinChars = (spoken.match(/[A-Za-z]/g) || []).length;
+  const totalAlpha = Math.max(1, gujaratiChars + devanagariChars + latinChars);
+
+  const stats = { gujaratiChars, devanagariChars, latinChars };
+
+  if (code === 'en') {
+    const hasRomanHindi = /\b(aap|nahi|karo|toh|kya|kaise|bhai|yaar|rahe ho|hota hai|kyunki)\b/i.test(spoken);
+    if (devanagariChars > 0 || gujaratiChars > 0 || hasRomanHindi) {
+      return { valid: false, reason: 'English script contained non-English or Hindi/Hinglish words.', stats };
+    }
+    return { valid: true, stats };
+  }
+
+  if (code === 'gu') {
+    const devanagariRatio = devanagariChars / totalAlpha;
+    if (devanagariChars > 3 || devanagariRatio > 0.05) {
+      return {
+        valid: false,
+        reason: `Output contained Devanagari/Hindi characters (${devanagariChars}) instead of Gujarati script.`,
+        stats,
+      };
+    }
+    const gujaratiRatio = gujaratiChars / totalAlpha;
+    const minGujChars = spoken.length < 40 ? 6 : 20;
+    if (gujaratiChars < minGujChars || gujaratiRatio < 0.45) {
+      return {
+        valid: false,
+        reason: `Spoken content was not predominantly Gujarati Unicode script (gujaratiRatio=${gujaratiRatio.toFixed(2)}).`,
+        stats,
+      };
+    }
+    return { valid: true, stats };
+  }
+
+  if (code === 'gu-Latn') {
+    if (devanagariChars > 0 || gujaratiChars > 0) {
+      return {
+        valid: false,
+        reason: 'Roman Gujarati must use English (Roman) letters, not Devanagari or Gujarati script.',
+        stats,
+      };
+    }
+    const hindiOnlyHits = (spoken.match(/\b(kya|kaise|kyunki|nahi|aapka|mera|humara|hota hai|karna chahiye)\b/gi) || []).length;
+    const gujaratiMarkers = (spoken.match(/\b(chhe|che|tame|tamne|tamara|tamaru|aapne|aapde|kevi|kem|nathi|hoy|pan|ane|mate|karvi|karvu)\b/gi) || []).length;
+    if (hindiOnlyHits > gujaratiMarkers + 1) {
+      return {
+        valid: false,
+        reason: 'Roman Gujarati output drifted into Roman Hindi/Hinglish vocabulary.',
+        stats,
+      };
+    }
+    if (spoken.split(/\s+/).filter(Boolean).length >= 8 && gujaratiMarkers === 0) {
+      return {
+        valid: false,
+        reason: 'Roman Gujarati output lacked Gujarati phrasing markers and appeared to be another language.',
+        stats,
+      };
+    }
+    return { valid: true, stats };
+  }
+
+  return { valid: true, stats };
 }
 
 export function buildToneProgressionGuidance(tone: string): string {

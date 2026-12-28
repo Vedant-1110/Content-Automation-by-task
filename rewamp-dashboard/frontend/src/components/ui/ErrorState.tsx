@@ -14,7 +14,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-[var(--qs-radius-panel)] border border-[var(--qs-danger)]/30 bg-[var(--qs-danger-bg)] px-4 py-3 text-sm text-[var(--qs-danger)] sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-danger-bg)] px-5 py-4 text-sm text-[var(--qs-danger)] sm:flex-row sm:items-center sm:justify-between"
     >
       <div>
         <p className="font-semibold">{title}</p>

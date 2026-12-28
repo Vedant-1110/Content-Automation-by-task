@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, Sparkles, FileText } from 'lucide-react';
-import { Button } from '../../components/ui';
+import { Upload, Sparkles, FileText, ArrowRight, Video, PenLine } from 'lucide-react';
+import { Button, PageHeader } from '../../components/ui';
 
 export function CreatePage() {
   const navigate = useNavigate();
@@ -44,17 +44,53 @@ export function CreatePage() {
   };
 
   return (
-    <div className="mx-auto max-w-[720px] py-6 sm:py-12 space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--qs-text)]">
-          What do you have?
-        </h1>
-        <p className="text-sm text-[var(--qs-text-secondary)]">
-          Start with a topic, an existing script, or a ready video. You can skip any step you do not need.
-        </p>
+    <div className="mx-auto max-w-[840px] py-4 sm:py-8 space-y-8">
+      <PageHeader
+        title="Create Content"
+        subtitle="Pick any starting point below—skip straight to what you need, or follow all 7 stages through Review & Publish."
+      />
+
+      {/* Starting Options Overview */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard/composer', { state: { section: 'idea' } })}
+          className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-lavender)] p-4 text-left shadow-[var(--qs-shadow-sm)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-transform space-y-1.5"
+        >
+          <Sparkles className="h-4 w-4 text-[var(--qs-text)]" />
+          <p className="font-bold text-[var(--qs-text)]">Start with an Idea</p>
+          <p className="text-[11px] text-[var(--qs-text-secondary)]">Pick a niche topic or explore trends</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => document.getElementById('create-input')?.focus()}
+          className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-blue)] p-4 text-left shadow-[var(--qs-shadow-sm)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-transform space-y-1.5"
+        >
+          <PenLine className="h-4 w-4 text-[var(--qs-text)]" />
+          <p className="font-bold text-[var(--qs-text)]">Paste a Script</p>
+          <p className="text-[11px] text-[var(--qs-text-secondary)]">Jump straight into production</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-yellow)] p-4 text-left shadow-[var(--qs-shadow-sm)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-transform space-y-1.5"
+        >
+          <Video className="h-4 w-4 text-[var(--qs-text)]" />
+          <p className="font-bold text-[var(--qs-text)]">Upload Video</p>
+          <p className="text-[11px] text-[var(--qs-text-secondary)]">Add cover, details &amp; schedule</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard/drafts')}
+          className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-green)] p-4 text-left shadow-[var(--qs-shadow-sm)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-transform space-y-1.5"
+        >
+          <FileText className="h-4 w-4 text-[var(--qs-text)]" />
+          <p className="font-bold text-[var(--qs-text)]">Continue Draft</p>
+          <p className="text-[11px] text-[var(--qs-text-secondary)]">Resume saved Composer work</p>
+        </button>
       </div>
 
-      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 space-y-4">
+      <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-4">
         <label htmlFor="create-input" className="block text-[13px] font-medium text-[var(--qs-text)]">
           Type a topic or paste a script
         </label>
@@ -64,7 +100,7 @@ export function CreatePage() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="e.g. 3 SIP mistakes beginners make in India — or paste your full script here"
-          className="w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-3 text-sm text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]"
+          className="w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-3.5 text-sm text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]"
         />
         <div className="flex items-center justify-end">
           <Button variant="primary" onClick={handleContinueText} disabled={!text.trim()}>
@@ -110,22 +146,16 @@ export function CreatePage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-6 pt-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--qs-divider)]/20 text-xs text-[var(--qs-text-secondary)]">
+        <span>
+          Workflow: 1. Idea → 2. Personalize → 3. Script → 4. Video → 5. Thumbnail → 6. Post Details → 7. Review &amp; Publish
+        </span>
         <button
           type="button"
-          onClick={() => navigate('/dashboard/composer', { state: { section: 'idea' } })}
-          className="inline-flex items-center gap-1.5 text-[var(--qs-accent)] hover:underline font-medium"
+          onClick={() => navigate('/dashboard/drafts')}
+          className="inline-flex items-center gap-1 text-[var(--qs-accent)] hover:underline font-semibold shrink-0"
         >
-          <Sparkles className="h-4 w-4" />
-          Find me an idea
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard/content?status=draft')}
-          className="inline-flex items-center gap-1.5 text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)] font-medium"
-        >
-          <FileText className="h-4 w-4" />
-          Continue a draft
+          Open Drafts <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

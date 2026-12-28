@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { sendEmail } from '../utils/mailer.js';
-import { AuthRequest, requireAuth, signToken } from '../middleware/auth.js';
+import { AuthRequest, invalidateAuthCache, requireAuth, signToken } from '../middleware/auth.js';
 import { getGoogleSignInUrl, signInWithGoogle } from '../services/google-auth.service.js';
 import { consumeOAuthTransaction, createOAuthTransaction, redactOAuthError } from '../services/oauth-transaction.service.js';
 import { connectFacebookWithCode, connectInstagramWithUnifiedLogin, getMetaAuthorizationUrl } from '../services/meta-oauth.service.js';
@@ -114,7 +114,11 @@ router.get('/facebook/callback', async (req, res: Response): Promise<void> => {
 router.get('/instagram', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const state = await createOAuthTransaction({ provider: 'INSTAGRAM', userId: req.user!.id, workspaceId: req.user!.workspaceId });
-    res.redirect(getMetaAuthorizationUrl('instagram', state, metaCallbackUri(req, 'instagram')));
+    const authUrl = getMetaAuthorizationUrl('instagram', state, metaCallbackUri(req, 'instagram'));
+    const safeUrl = new URL(authUrl);
+    safeUrl.searchParams.set('state', '[REDACTED]');
+    console.info('[MetaOAuth] Redirecting to Instagram Business Login:', safeUrl.toString());
+    res.redirect(authUrl);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
@@ -265,9 +269,18 @@ router.post('/login', async (req, res: Response): Promise<void> => {
   }
 });
 
-router.post('/logout', (_req, res: Response): void => {
+router.post('/logout', (req: AuthRequest, res: Response): void => {
+  if (req.user?.id) {
+    invalidateAuthCache(req.user.id);
+  }
   res.clearCookie('auth_token', { path: '/' });
   res.json({ ok: true });
+});
+
+router.post('/refresh', requireAuth, (req: AuthRequest, res: Response): void => {
+  const token = signToken({ userId: req.user!.id, role: req.user!.role });
+  res.cookie('auth_token', token, COOKIE_OPTIONS);
+  res.json({ token, user: req.user });
 });
 
 router.delete('/account', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
@@ -287,7 +300,10 @@ router.delete('/account', requireAuth, async (req: AuthRequest, res: Response): 
 });
 
 router.get('/me', requireAuth, (req: AuthRequest, res: Response): void => {
-  res.json({ user: req.user });
+  // Sliding session renewal so active browser sessions stay signed in across refreshes
+  const token = signToken({ userId: req.user!.id, role: req.user!.role });
+  res.cookie('auth_token', token, COOKIE_OPTIONS);
+  res.json({ user: req.user, token });
 });
 
 router.get('/profile', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {

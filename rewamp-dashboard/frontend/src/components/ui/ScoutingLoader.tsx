@@ -1,4 +1,4 @@
-export function ScoutingLoader(_props: {
+export function ScoutingLoader(props: {
   title: string;
   stages: string[];
   accent?: string;
@@ -6,5 +6,6 @@ export function ScoutingLoader(_props: {
   sticky?: boolean;
   compact?: boolean;
 }) {
+  void props;
   return null;
 }

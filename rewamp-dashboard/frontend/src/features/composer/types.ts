@@ -10,6 +10,7 @@ export interface ComposerDraftState {
   scriptVersion: number;
   thumbnailGeneratedForVersion?: number;
   detailsGeneratedForVersion?: number;
+  nicheId?: string;
   nicheName: string;
   language: string;
   customLanguage?: string;
@@ -37,6 +38,18 @@ export interface ComposerDraftState {
   videoName: string;
   videoSize?: number;
   thumbnailUrl: string;
+  thumbnailBaseUrl?: string;
+  thumbnailHeadline?: string;
+  thumbnailHeadlineOptions?: string[];
+  thumbnailOverlay?: {
+    enabled?: boolean;
+    position?: 'auto' | 'top' | 'bottom' | 'left' | 'right';
+    style?: 'bold_contrast' | 'clean_shadow' | 'highlighted_pill';
+    accentColor?: string;
+    placementHint?: string;
+    contrastHint?: string;
+  };
+  thumbnailSource?: 'manual' | 'ai';
   thumbnailPrompt?: string;
   thumbnailComponents?: Array<{ name: string; description: string; role: string }>;
   scriptSources?: Array<{

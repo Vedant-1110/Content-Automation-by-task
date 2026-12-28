@@ -44,11 +44,16 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
 
   useEffect(() => {
     void loadProfiles();
+    const onNicheChanged = () => {
+      void loadProfiles();
+    };
+    window.addEventListener('rewamp:niche-changed', onNicheChanged);
+    return () => window.removeEventListener('rewamp:niche-changed', onNicheChanged);
   }, []);
 
   const handleChange = async (value: string) => {
     if (value === '__create__') {
-      navigate('/dashboard/niche-brief?new=1');
+      navigate('/dashboard/niches?new=1');
       return;
     }
     setLoading(true);
@@ -58,6 +63,7 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
       });
       setActiveId(value);
       const selected = profiles.find((p) => p.profileId === value || p.id === value) || null;
+      window.dispatchEvent(new CustomEvent('rewamp:niche-changed', { detail: selected }));
       onNicheChange?.(selected);
     } finally {
       setLoading(false);
@@ -87,7 +93,7 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
       </select>
       <button
         type="button"
-        onClick={() => navigate('/dashboard/niche-brief?new=1')}
+        onClick={() => navigate('/dashboard/niches?new=1')}
         title="Create New Niche"
         className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
       >

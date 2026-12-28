@@ -10,7 +10,7 @@ import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
 import { extractVideoFrames, getMediaRootDir, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
-import { isLocalOrPrivateUrl, resolveLocalDraftVideo } from '../services/media-asset.service.js';
+import { isLocalOrPrivateUrl, resolveLocalDraftVideo, resolveLocalThumbnail } from '../services/media-asset.service.js';
 import { searchYouTubeTrends } from '../services/youtube.service.js';
 import { filterDedupeAndRankIdeas, type IdeaSortOption } from '../services/idea-ranking.service.js';
 import {
@@ -19,6 +19,8 @@ import {
   generateAutomationThumbnail,
   loadCreatorContext,
 } from '../services/automation-creative.service.js';
+import { emitNotification } from '../services/notification.service.js';
+import { captureWorkspaceSnapshots } from '../services/analytics-snapshots.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -135,6 +137,9 @@ export function extractBase64Image(thumbnail?: string): { coverUrl?: string; cov
   if (!trimmed) return {};
   if (/^https?:\/\//i.test(trimmed)) {
     return { coverUrl: trimmed };
+  }
+  if (trimmed.startsWith('/api/media/thumbnails/')) {
+    return {};
   }
   const dataUriMatch = trimmed.match(/^data:image\/[\w.+-]+;base64,(.+)$/i);
   if (dataUriMatch) {
@@ -301,7 +306,7 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
             isArchived: false,
             OR: [{ profileId: nicheIdParam }, { id: nicheIdParam }],
           },
-          include: { pillars: true },
+          include: { pillars: { orderBy: { targetSharePercent: 'desc' } } },
         })
       : nicheNameParam
         ? await prisma.nicheBrief.findFirst({
@@ -314,9 +319,13 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
                 { category: { equals: nicheNameParam, mode: 'insensitive' } },
               ],
             },
-            include: { pillars: true },
+            include: { pillars: { orderBy: { targetSharePercent: 'desc' } } },
           })
-        : null;
+        : await prisma.nicheBrief.findFirst({
+            where: { workspaceId, isCurrent: true, isArchived: false },
+            include: { pillars: { orderBy: { targetSharePercent: 'desc' } } },
+            orderBy: [{ isActiveProfile: 'desc' }, { version: 'desc' }],
+          });
 
     const nicheSignature = selectedNiche
       ? `${selectedNiche.id}-v${selectedNiche.version}-${selectedNiche.updatedAt.getTime()}`
@@ -348,13 +357,24 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
     };
 
     let suggestedTopics: string[] = [];
-    if (hasExplicitNiche) {
+    if (hasExplicitNiche || selectedNiche) {
       const activeNiche =
         selectedNiche?.profileName ||
         selectedNiche?.category ||
         nicheNameParam;
-      const nichePillars = selectedNiche?.pillars?.map((p) => p.name).filter(Boolean) || [];
-      suggestedTopics = [...new Set([activeNiche, ...nichePillars])]
+      const weightedPillars = [...(selectedNiche?.pillars || [])]
+        .sort((a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0))
+        .map((p) => p.name)
+        .filter(Boolean);
+      const nicheMeta =
+        selectedNiche?.metadata && typeof selectedNiche.metadata === 'object'
+          ? (selectedNiche.metadata as Record<string, unknown>)
+          : {};
+      const metaTopics = [
+        ...extractStrings(nicheMeta.topics),
+        ...extractStrings(nicheMeta.keywords),
+      ];
+      suggestedTopics = [...new Set([activeNiche, ...weightedPillars, ...metaTopics])]
         .map((t) => t.trim())
         .filter(Boolean)
         .slice(0, 6);
@@ -434,6 +454,14 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
       )
     );
 
+    const weightedPillarDefs = [...(selectedNiche?.pillars || [])].map((p) => ({
+      tokens: p.name
+        .toLowerCase()
+        .split(/[\s,&/]+/)
+        .filter((w) => w.length > 2),
+      weight: Math.max(0, Number(p.targetSharePercent) || 0) / 100,
+    }));
+
     const deduped = filterDedupeAndRankIdeas({
       candidates: rawItems,
       country,
@@ -449,9 +477,16 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
           phraseMatched ||
           matchedTokens.length >= Math.min(2, topicTokens.length);
         if (!isRelevant) return null;
-        return phraseMatched
-          ? Math.min(1, 0.75 + matchedTokens.length * 0.1)
+        let pillarWeightBoost = 0;
+        for (const wp of weightedPillarDefs) {
+          if (wp.tokens.some((tok) => hay.includes(tok))) {
+            pillarWeightBoost = Math.max(pillarWeightBoost, wp.weight * 0.25);
+          }
+        }
+        const baseScore = phraseMatched
+          ? Math.min(1, 0.72 + matchedTokens.length * 0.08)
           : Math.min(1, matchedTokens.length / Math.min(3, Math.max(1, topicTokens.length)));
+        return Math.min(1, baseScore + pillarWeightBoost);
       },
     });
 
@@ -507,6 +542,15 @@ router.post('/scripts', async (req: AuthRequest, res: Response) => {
       { userId: req.user!.id, workspaceId: req.user!.workspaceId },
       parsed
     );
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'success',
+      category: 'content',
+      title: 'Script generated',
+      message: `${parsed.action} script is ready (${String(parsed.brief?.topic || 'Untitled')}).`,
+      link: '/dashboard/composer',
+    }).catch(() => {});
     res.json(result);
   } catch (err) {
     console.error(
@@ -517,6 +561,15 @@ router.post('/scripts', async (req: AuthRequest, res: Response) => {
       err instanceof z.ZodError
         ? `Invalid AI response format (${err.issues.map((i) => i.path.join('.')).filter(Boolean).join(', ') || 'schema mismatch'}). Please try again.`
         : (err as Error).message || 'Script generation failed. Please try again.';
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'error',
+      category: 'content',
+      title: 'Script generation failed',
+      message,
+      link: '/dashboard/composer',
+    }).catch(() => {});
     res.status(502).json({ error: message });
   }
 });
@@ -559,9 +612,28 @@ router.post('/thumbnail', async (req: AuthRequest, res: Response) => {
       { userId: req.user!.id, workspaceId: req.user!.workspaceId },
       parsed
     );
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'success',
+      category: 'content',
+      title: parsed.mode === 'script_prompt' ? 'Thumbnail prompt ready' : 'Thumbnail generated',
+      message: `${parsed.platform ? parsed.platform.toUpperCase() : 'Composer'} thumbnail asset finished processing.`,
+      link: '/dashboard/composer',
+    }).catch(() => {});
     res.json(result);
   } catch (err) {
-    res.status(400).json({ error: (err as Error).message || 'Thumbnail generation failed.' });
+    const errMsg = (err as Error).message || 'Thumbnail generation failed.';
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'error',
+      category: 'content',
+      title: 'Thumbnail generation failed',
+      message: errMsg,
+      link: '/dashboard/composer',
+    }).catch(() => {});
+    res.status(400).json({ error: errMsg });
   }
 });
 
@@ -621,10 +693,11 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
   try {
   const workspaceId = req.user!.workspaceId;
   const light = req.query.light === '1' || req.query.light === 'true';
+  const draftsOnly = req.query.draftsOnly === '1' || req.query.draftsOnly === 'true';
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 25));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const bypassCache = req.query.refresh === '1';
-  const cacheKey = `${workspaceId}:${light ? 'light' : 'full'}:${limit}:${offset}`;
+  const cacheKey = `${workspaceId}:${draftsOnly ? 'drafts' : light ? 'light' : 'full'}:${limit}:${offset}`;
 
   if (!bypassCache) {
     const cached = historyCache.get(cacheKey);
@@ -645,9 +718,76 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
     results?: unknown;
     targets?: unknown;
     thumbnail?: string | null;
+    lastOpenSection?: string | null;
+    contentType?: string | null;
+    completedSteps?: number;
   };
 
   const fetchContentRecords = (): Promise<HistoryDraftRow[]> => {
+    if (draftsOnly) {
+      return prisma.$queryRaw<
+        Array<
+          HistoryDraftRow & {
+            hasTopic?: boolean;
+            hasPersonalize?: boolean;
+            hasScript?: boolean;
+            hasVideo?: boolean;
+            hasThumbnail?: boolean;
+            hasDetails?: boolean;
+          }
+        >
+      >`
+        SELECT
+          c.id,
+          c.title,
+          c.platform::text AS platform,
+          c.status::text AS status,
+          c."scheduledFor",
+          c."createdAt",
+          c."updatedAt",
+          j.parsed->>'lastOpenSection' AS "lastOpenSection",
+          (length(trim(COALESCE(j.parsed->>'topic', ''))) > 0) AS "hasTopic",
+          (j.parsed->'personalize' IS NOT NULL AND j.parsed->'personalize'::text <> '{}') AS "hasPersonalize",
+          (length(trim(COALESCE(j.parsed->>'script', j.parsed->>'finalScript', ''))) > 0) AS "hasScript",
+          (length(trim(COALESCE(j.parsed->>'videoUrl', ''))) > 0) AS "hasVideo",
+          (length(trim(COALESCE(j.parsed->>'thumbnailUrl', j.parsed->>'thumbnail', ''))) > 0) AS "hasThumbnail",
+          (length(trim(COALESCE(j.parsed->>'caption', ''))) > 0) AS "hasDetails",
+          CASE
+            WHEN (j.parsed->>'thumbnailUrl') LIKE 'http%' OR (j.parsed->>'thumbnailUrl') LIKE '/api/media/%' THEN j.parsed->>'thumbnailUrl'
+            WHEN (j.parsed->>'thumbnail') LIKE 'http%' OR (j.parsed->>'thumbnail') LIKE '/api/media/%' THEN j.parsed->>'thumbnail'
+            ELSE NULL
+          END AS thumbnail
+        FROM "ContentDraft" c
+        LEFT JOIN LATERAL (
+          SELECT CASE WHEN pg_input_is_valid(c.body, 'jsonb') THEN c.body::jsonb ELSE NULL END AS parsed
+        ) j ON true
+        WHERE c."workspaceId" = ${workspaceId}
+          AND c.status = 'DRAFT'
+          AND c.title NOT LIKE '__COMMENT_%'
+        ORDER BY c."updatedAt" DESC
+        LIMIT ${limit}
+        OFFSET ${offset}
+      `.then((rows) =>
+        rows.map((r) => ({
+          ...r,
+          contentType: r.hasVideo
+            ? 'Video'
+            : r.hasScript
+              ? 'Script'
+              : r.hasTopic
+                ? 'Idea'
+                : 'Draft',
+          completedSteps: [
+            Boolean(r.hasTopic),
+            Boolean(r.hasPersonalize),
+            Boolean(r.hasScript),
+            Boolean(r.hasVideo),
+            Boolean(r.hasThumbnail),
+            Boolean(r.hasDetails),
+          ].filter(Boolean).length,
+        }))
+      );
+    }
     if (light) {
       return prisma.contentDraft.findMany({
         where: {
@@ -680,7 +820,7 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         j.parsed->'results' AS results,
         j.parsed->'targets' AS targets,
         CASE
-          WHEN (j.parsed->>'thumbnail') LIKE 'http%' THEN j.parsed->>'thumbnail'
+          WHEN (j.parsed->>'thumbnail') LIKE 'http%' OR (j.parsed->>'thumbnail') LIKE '/api/media/%' THEN j.parsed->>'thumbnail'
           ELSE NULL
         END AS thumbnail
       FROM "ContentDraft" c
@@ -818,6 +958,9 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         thumbnailUrl,
         error: errorSummary,
         platformResults,
+        ...(r.lastOpenSection ? { lastOpenSection: r.lastOpenSection } : {}),
+        ...(r.contentType ? { contentType: r.contentType } : {}),
+        ...(typeof r.completedSteps === 'number' ? { completedSteps: r.completedSteps } : {}),
       };
     }),
     ...youtubeRecords.map((r) => ({
@@ -1045,9 +1188,16 @@ async function publish(req: AuthRequest, res: Response) {
     }
   }
 
-  const ytThumb = extractBase64Image(input.thumbnails?.youtube || input.thumbnail);
-  const igThumb = extractBase64Image(input.thumbnails?.instagram || input.thumbnail);
-  const fbThumb = extractBase64Image(input.thumbnails?.facebook || input.thumbnail);
+  const resolveThumb = async (
+    raw?: string
+  ): Promise<{ coverUrl?: string; coverDataUri?: string; buffer?: Buffer }> => {
+    const localThumb = await resolveLocalThumbnail(raw);
+    if (localThumb) return localThumb;
+    return extractBase64Image(raw);
+  };
+  const ytThumb = await resolveThumb(input.thumbnails?.youtube || input.thumbnail);
+  const igThumb = await resolveThumb(input.thumbnails?.instagram || input.thumbnail);
+  const fbThumb = await resolveThumb(input.thumbnails?.facebook || input.thumbnail);
 
   const jobs: Array<Promise<void>> = [];
 
@@ -1222,6 +1372,39 @@ async function publish(req: AuthRequest, res: Response) {
 
   const errorSummary = summarizePublishFailure(results);
   invalidateHistoryCache(req.user!.workspaceId);
+  if (status !== 'failed') {
+    void captureWorkspaceSnapshots(req.user!.workspaceId).catch(() => {});
+  }
+
+  const resultEntries = Object.entries(results) as Array<
+    [string, { status?: string } | undefined]
+  >;
+  const succeededPlatforms = resultEntries
+    .filter(([, r]) => r && (r.status === 'success' || r.status === 'scheduled'))
+    .map(([p, r]) => `${p.toUpperCase()} (${r?.status})`);
+  const hasScheduled = resultEntries.some(([, r]) => r?.status === 'scheduled');
+  void emitNotification({
+    userId: req.user!.id,
+    workspaceId: req.user!.workspaceId,
+    type: status === 'failed' ? 'error' : status === 'partial' ? 'warning' : 'success',
+    category: 'publishing',
+    title:
+      status === 'failed'
+        ? `Publish failed: ${input.title}`
+        : status === 'partial'
+          ? `Partially published: ${input.title}`
+          : hasScheduled
+            ? `Post scheduled: ${input.title}`
+            : `Published: ${input.title}`,
+    message:
+      status === 'failed'
+        ? errorSummary || 'Publishing failed on all selected platforms.'
+        : status === 'partial'
+          ? `Succeeded: ${succeededPlatforms.join(', ')}. ${errorSummary || ''}`.trim()
+          : `Completed on ${succeededPlatforms.join(', ') || 'selected platforms'}.`,
+    link: '/dashboard/content',
+    dedupeKey: `publish:${id}:${status}`,
+  }).catch(() => {});
 
   res.status(status === 'failed' ? 502 : 200).json({
     automationId: id,
@@ -1368,6 +1551,53 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message || 'Retry failed.' });
+  }
+});
+
+router.post('/:id/duplicate', async (req: AuthRequest, res: Response) => {
+  try {
+    const contentId = String(req.params.id);
+    const workspaceId = req.user!.workspaceId;
+    const existing = await prisma.contentDraft.findFirst({
+      where: { id: contentId, workspaceId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Draft not found.' });
+      return;
+    }
+
+    let bodyObj: Record<string, unknown> = {};
+    try {
+      bodyObj = JSON.parse(existing.body) as Record<string, unknown>;
+    } catch {
+      bodyObj = {};
+    }
+
+    const copyTitle = `${existing.title || 'Untitled post'} (Copy)`.slice(0, 190);
+    const { results: _dropResults, ...cleanBody } = bodyObj;
+    const duplicated = await prisma.contentDraft.create({
+      data: {
+        workspaceId,
+        userId: req.user!.id,
+        title: copyTitle,
+        body: JSON.stringify({
+          ...cleanBody,
+          title: copyTitle,
+          automationCenter: true,
+        }),
+        platform: existing.platform,
+        status: 'DRAFT',
+      },
+    });
+    invalidateHistoryCache(workspaceId);
+    res.status(201).json({
+      id: duplicated.id,
+      title: duplicated.title,
+      status: duplicated.status,
+      updatedAt: duplicated.updatedAt,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Could not duplicate draft.' });
   }
 });
 

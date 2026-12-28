@@ -23,6 +23,7 @@ const LANGUAGES = [
   'Hindi',
   'Hinglish',
   'Gujarati',
+  'Roman Gujarati',
   'Marathi',
   'Tamil',
   'Telugu',
@@ -113,14 +114,14 @@ function countSpokenWords(text: string): number {
       const trimmed = line.trim();
       if (!trimmed) return '';
       if (/^#{1,6}\s+/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) return '';
-      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[A-Za-z\s/&–-]{1,40}(\*\*|__)?$/.test(trimmed)) {
+      if (/^(\*\*|__)?\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?(\*\*|__)?\s*[\p{L}\p{N}\s/&–()-]{1,48}(\*\*|__)?$/u.test(trimmed)) {
         return '';
       }
       return trimmed
         .replace(/\[[^\]]*\]/g, ' ')
         .replace(/\([^)]*\)/g, ' ')
         .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\b/g, ' ')
-        .replace(/^(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO)\s*:\s*/i, '')
+        .replace(/^(?:\*\*|__)?(?:Host|Narrator|Speaker\s*\d*|Creator|Voiceover|VO|Anchor)(?:\*\*|__)?\s*:\s*/i, '')
         .replace(/[*_`~]/g, '');
     })
     .filter(Boolean)
@@ -141,6 +142,7 @@ export function ScriptSection({
 }) {
   const [generating, setGenerating] = useState(false);
   const [generationStatus, setGenerationStatus] = useState<string | null>(null);
+  const [durationNotice, setDurationNotice] = useState<string | null>(null);
   const [serverEstimatedSec, setServerEstimatedSec] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -207,6 +209,7 @@ export function ScriptSection({
         : `Generating ${formatMmSs(nextDurationSec)} script…`
     );
     setError(null);
+    setDurationNotice(null);
     try {
       const res = await apiFetch<{
         script?: string;
@@ -214,6 +217,7 @@ export function ScriptSection({
         estimatedDurationSeconds?: number;
         targetDurationSeconds?: number;
         withinTolerance?: boolean;
+        durationWarning?: string;
         sources?: ComposerDraftState['scriptSources'];
       }>('/automation/scripts', {
         method: 'POST',
@@ -223,8 +227,24 @@ export function ScriptSection({
           targetPlatform: 'unified',
           brief: {
             topic: topicToUse,
+            nicheId: draft.nicheId,
             niche: draft.nicheName,
             language: effectiveLanguage,
+            languageCode:
+              effectiveLanguage === 'Gujarati'
+                ? draft.languageScriptStyle === 'roman'
+                  ? 'gu-Latn'
+                  : 'gu'
+                : effectiveLanguage === 'Roman Gujarati'
+                  ? 'gu-Latn'
+                  : effectiveLanguage === 'Hindi'
+                    ? 'hi'
+                    : effectiveLanguage === 'Hinglish'
+                      ? 'hinglish'
+                      : effectiveLanguage === 'English'
+                        ? 'en'
+                        : effectiveLanguage,
+            draftLanguage: draft.language,
             languageScriptStyle: draft.languageScriptStyle || 'mixed',
             languageMix: draft.languageMix || '50_50',
             tone: effectiveTone,
@@ -243,6 +263,13 @@ export function ScriptSection({
         setServerEstimatedSec(
           typeof res.estimatedDurationSeconds === 'number' ? res.estimatedDurationSeconds : null
         );
+        if (res.durationWarning) {
+          setDurationNotice(res.durationWarning);
+        } else if (res.withinTolerance === false && typeof res.estimatedDurationSeconds === 'number') {
+          setDurationNotice(
+            `Estimated duration (${formatMmSs(res.estimatedDurationSeconds)}) differs slightly from target (${formatMmSs(res.targetDurationSeconds || nextDurationSec)}). Use Longer, Shorter, or edit directly.`
+          );
+        }
         onChange({
           durationSec: res.targetDurationSeconds || nextDurationSec,
           scriptPrevious: draft.script,
@@ -345,7 +372,15 @@ export function ScriptSection({
           >
             {LANGUAGES.map((l) => (
               <option key={l} value={l}>
-                {l === 'Hinglish' ? 'Hinglish — Hindi + English' : l === 'Custom' ? 'Other / Custom' : l}
+                {l === 'Hinglish'
+                  ? 'Hinglish — Hindi + English'
+                  : l === 'Gujarati'
+                    ? 'Gujarati (ગુજરાતી)'
+                    : l === 'Roman Gujarati'
+                      ? 'Roman Gujarati (Gujarati in English letters)'
+                      : l === 'Custom'
+                        ? 'Other / Custom'
+                        : l}
               </option>
             ))}
           </select>
@@ -466,6 +501,11 @@ export function ScriptSection({
       )}
 
       {error && <ErrorState message={error} onRetry={() => runScriptAction('Generate')} />}
+      {durationNotice && !error && (
+        <div className="rounded-[var(--qs-radius-control)] border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
+          {durationNotice}
+        </div>
+      )}
 
       <Input
         label="Topic"

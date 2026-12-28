@@ -114,6 +114,11 @@ export function ContentPage() {
   }, [items.length]);
 
   useEffect(() => {
+    const paramStatus = (searchParams.get('status') || 'all').toLowerCase();
+    setStatusFilter(paramStatus);
+  }, [searchParams]);
+
+  useEffect(() => {
     void loadItems();
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,6 +178,15 @@ export function ContentPage() {
     loadItems();
   };
 
+  const duplicateItem = async (id: string) => {
+    try {
+      await apiFetch(`/automation/${id}/duplicate`, { method: 'POST' });
+      await loadItems({ forceRefresh: true });
+    } catch (err) {
+      setError((err as Error).message || 'Could not duplicate post.');
+    }
+  };
+
   const deleteItem = async (id: string) => {
     try {
       await apiFetch(`/automation/${id}`, { method: 'DELETE' });
@@ -199,10 +213,14 @@ export function ContentPage() {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <PageHeader
-        title="Content"
-        subtitle={activeTab === 'calendar' ? `Timezone: ${timezone}` : undefined}
+        title={activeTab === 'calendar' ? 'Content Calendar' : 'Published Content'}
+        subtitle={
+          activeTab === 'calendar'
+            ? `Schedule and track upcoming posts (${timezone})`
+            : 'Filter drafts, scheduled posts, published results, and failed runs.'
+        }
         action={
           <Button
             variant="primary"
@@ -240,10 +258,10 @@ export function ContentPage() {
                   key={f.id}
                   type="button"
                   onClick={() => setStatusFilter(f.id)}
-                  className={`rounded-[var(--qs-radius-chip)] px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`rounded-[var(--qs-radius-chip)] border-2 px-3 py-1.5 text-xs font-semibold transition-colors ${
                     statusFilter === f.id
-                      ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
-                      : 'bg-[var(--qs-surface)] text-[var(--qs-text-secondary)] border border-[var(--qs-divider)] hover:text-[var(--qs-text)]'
+                      ? 'border-[var(--qs-divider)] bg-[var(--qs-primary-fill)] text-[var(--qs-primary-fg)]'
+                      : 'border-[var(--qs-divider)] bg-[var(--qs-surface)] text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)]'
                   }`}
                 >
                   {f.label}
@@ -257,7 +275,7 @@ export function ContentPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search posts..."
-              className="h-9 w-full sm:w-64 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+              className="h-10 w-full sm:w-64 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
             />
           </div>
 
@@ -296,7 +314,7 @@ export function ContentPage() {
             />
           ) : filtered.length > 0 ? (
             <div className="space-y-3">
-              <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)]">
+              <div className="divide-y-2 divide-[var(--qs-divider)]/20 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)]">
               {filtered.map((item) => {
                 const st = (item.status || 'DRAFT').toUpperCase();
                 return (
@@ -361,6 +379,12 @@ export function ContentPage() {
                             label: 'Open in Composer',
                             icon: <Copy className="h-3.5 w-3.5" />,
                             onClick: () => navigate(`/dashboard/composer/${item.id}`),
+                          },
+                          {
+                            id: 'duplicate',
+                            label: 'Duplicate as Draft',
+                            icon: <Copy className="h-3.5 w-3.5" />,
+                            onClick: () => void duplicateItem(item.id),
                           },
                           {
                             id: 'delete',

@@ -38,9 +38,9 @@ export function Dialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-0 text-[var(--qs-text)] shadow-xl backdrop:bg-black/40"
+      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-0 text-[var(--qs-text)] shadow-[var(--qs-shadow)] backdrop:bg-black/45"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-[var(--qs-divider)] px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b-2 border-[var(--qs-divider)] px-5 py-4">
         <div>
           <h2 className="text-base font-semibold">{title}</h2>
           {description && (

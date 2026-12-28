@@ -14,14 +14,29 @@ const pillarSchema = z.object({
   targetSharePercent: z.number().int().min(0).max(100),
 });
 
+const nicheMetadataSchema = z
+  .object({
+    description: z.string().max(600).optional(),
+    language: z.string().max(60).optional(),
+    tone: z.string().max(60).optional(),
+    keywords: z.array(z.string().max(80)).max(40).optional(),
+    topics: z.array(z.string().max(120)).max(40).optional(),
+    audienceInterests: z.string().max(500).optional(),
+    knowledgeLevel: z.string().max(80).optional(),
+    expectations: z.string().max(500).optional(),
+    pillarTopics: z.record(z.string(), z.array(z.string().max(120))).optional(),
+  })
+  .optional();
+
 const nicheBriefSchema = z
   .object({
     profileName: z.string().min(2, 'Profile name is required').max(100).optional(),
     category: z.string().min(2, 'Category is required').max(100),
-    painPoint: z.string().min(5, 'Audience pain point is required').max(500),
-    persona: z.string().min(5, 'Audience persona is required').max(500),
-    positioningStatement: z.string().min(5, 'Positioning statement is required').max(500),
+    painPoint: z.string().min(2, 'Audience pain point is required').max(500),
+    persona: z.string().min(2, 'Audience persona is required').max(500),
+    positioningStatement: z.string().min(2, 'Positioning statement is required').max(500),
     pillars: z.array(pillarSchema).min(3, 'Add at least 3 content pillars').max(5, 'Maximum 5 content pillars'),
+    metadata: nicheMetadataSchema,
     activate: z.boolean().optional(),
   })
   .refine(
@@ -122,6 +137,7 @@ router.post('/profiles', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req:
         painPoint: parsed.data.painPoint,
         persona: parsed.data.persona,
         positioningStatement: parsed.data.positioningStatement,
+        ...(parsed.data.metadata ? { metadata: parsed.data.metadata as never } : {}),
         pillars: {
           create: parsed.data.pillars.map((p) => ({
             name: p.name,
@@ -187,6 +203,7 @@ router.put('/profiles/:profileId', requireRole('ADMIN', 'STRATEGIST', 'USER'), a
         painPoint: parsed.data.painPoint,
         persona: parsed.data.persona,
         positioningStatement: parsed.data.positioningStatement,
+        metadata: (parsed.data.metadata ?? existing.metadata ?? undefined) as never,
         pillars: {
           create: parsed.data.pillars.map((p) => ({
             name: p.name,
@@ -290,6 +307,7 @@ router.post('/profiles/:profileId/duplicate', requireRole('ADMIN', 'STRATEGIST',
         painPoint: existing.painPoint,
         persona: existing.persona,
         positioningStatement: existing.positioningStatement,
+        ...(existing.metadata ? { metadata: existing.metadata as never } : {}),
         pillars: {
           create: existing.pillars.map((p) => ({
             name: p.name,
@@ -402,6 +420,7 @@ router.post('/profiles/:profileId/restore/:versionId', requireRole('ADMIN', 'STR
         painPoint: oldVersion.painPoint,
         persona: oldVersion.persona,
         positioningStatement: oldVersion.positioningStatement,
+        ...(oldVersion.metadata ? { metadata: oldVersion.metadata as never } : {}),
         pillars: {
           create: oldVersion.pillars.map((p) => ({
             name: p.name,

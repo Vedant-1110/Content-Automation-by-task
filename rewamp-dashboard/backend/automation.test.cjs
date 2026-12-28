@@ -450,7 +450,7 @@ test('FLUX.2-dev image service: sends native width/height + input_image_0 refere
   m.mock.mockImplementation(async () => new Response('{"errors":[{"code":4006,"message":"daily free allocation exceeded"}]}', { status: 429 }));
   await assert.rejects(
     () => generateImageWithCloudflareFlux({ prompt: 'Test prompt', outPath: outFile }),
-    /quota exceeded/i
+    /quota (?:or credits )?exceeded/i
   );
 });
 
@@ -508,8 +508,8 @@ test('Thumbnail niche blueprints: detects Finance vs Entertainment niches and al
     visualProof: 'glowing 3D ₹1 Crore compound chart',
     accentColorName: 'emerald green',
   });
-  assert.match(built, /Modern fintech editorial thumbnail design/i);
+  assert.match(built, /Authentic editorial photograph/i);
   assert.match(built, /glowing 3D ₹1 Crore compound chart/i);
-  assert.match(built, /emerald green/i);
+  assert.match(built, /Indian finance creator/i);
   assert.doesNotMatch(built, /\[FORMAT|\[VISUAL PROOF|\[NEGATIVE SPACE|\[ACCENT COLOR/);
 });

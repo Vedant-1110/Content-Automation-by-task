@@ -11,13 +11,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[var(--qs-accent)] text-[var(--qs-accent-fg)] hover:bg-[var(--qs-accent-hover)] border-2 border-[var(--qs-divider)] font-semibold',
+    'bg-[var(--qs-primary-fill)] text-[var(--qs-primary-fg)] hover:bg-[var(--qs-accent-hover)] border border-transparent shadow-xs font-medium',
   secondary:
-    'bg-[var(--qs-surface)] text-[var(--qs-text)] border-2 border-[var(--qs-divider)] hover:bg-[var(--qs-raised)] font-semibold',
+    'bg-[var(--qs-surface)] text-[var(--qs-text)] border border-[var(--qs-divider)] hover:bg-[var(--qs-raised)] shadow-2xs font-medium',
   ghost:
-    'bg-transparent text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)] hover:bg-[var(--qs-raised)] border-2 border-transparent font-medium',
+    'bg-transparent text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)] hover:bg-[var(--qs-raised)] border border-transparent font-medium',
   destructive:
-    'bg-[var(--qs-danger-bg)] text-[var(--qs-danger)] hover:opacity-90 border-2 border-[var(--qs-divider)] font-semibold',
+    'bg-[var(--qs-danger-bg)] text-[var(--qs-danger)] hover:opacity-90 border border-[var(--qs-danger)]/20 font-medium',
 };
 
 export function Button({

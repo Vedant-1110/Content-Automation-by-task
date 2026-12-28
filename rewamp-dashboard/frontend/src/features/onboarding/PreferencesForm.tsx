@@ -5,11 +5,9 @@ import { toast } from 'sonner';
 import { savePreferences } from './api';
 import {
   ChipGroup,
-  RangeField,
   Section,
   SelectField,
   SubmitBar,
-  TagInput,
   TextArea,
   TextField,
   Toggle,
@@ -21,20 +19,13 @@ import {
   BRAND_VOICE_OPTIONS,
   CONTENT_LANGUAGE_OPTIONS,
   COUNTRY_OPTIONS,
-  EMOJI_USAGE_OPTIONS,
   FORMAT_OPTIONS,
-  getCountryCurrencyCode,
   getDefaultTimezoneForCountry,
-  getMonthlyBudgetOptions,
   GOAL_OPTIONS,
   INDUSTRY_OPTIONS,
   PLATFORM_OPTIONS,
   POSTING_FREQUENCY_OPTIONS,
   POSTING_TIME_OPTIONS,
-  REPLY_TONE_OPTIONS,
-  SMART_INBOX_MODE_OPTIONS,
-  SUBTITLE_STYLE_OPTIONS,
-  TEAM_SIZE_OPTIONS,
   TIMEZONE_OPTIONS,
   VIDEO_LENGTH_OPTIONS,
 } from './options';
@@ -74,8 +65,6 @@ export function PreferencesForm({
 
   const selectedCountry = watch('country');
   const prevCountryRef = useRef(selectedCountry);
-  const monthlyBudgetOptions = getMonthlyBudgetOptions(selectedCountry);
-  const currencyCode = getCountryCurrencyCode(selectedCountry);
 
   useEffect(() => {
     if (defaultValues) {
@@ -279,106 +268,16 @@ export function PreferencesForm({
         </Section>
 
         <Section
-          id="pref-ai"
-          step={4}
-          title="AI and automation"
-          hint="Control how creative Content Studio is and how Smart Inbox handles replies."
-        >
-          <RangeField<PreferencesFormValues>
-            name="creativity"
-            label="Creativity level"
-            hint="Lower keeps copy predictable and on-template; higher explores bolder angles."
-            min={0}
-            max={100}
-            unit="%"
-          />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <ChipGroup<PreferencesFormValues>
-              name="emojiUsage"
-              label="Emoji usage"
-              options={EMOJI_USAGE_OPTIONS}
-              multiple={false}
-            />
-            <RangeField<PreferencesFormValues>
-              name="hashtagsPerPost"
-              label="Hashtags per post"
-              min={0}
-              max={30}
-            />
-          </div>
-
-          <SelectField<PreferencesFormValues>
-            name="subtitleStyle"
-            label="Subtitle style"
-            options={SUBTITLE_STYLE_OPTIONS}
-          />
-
-          <Toggle<PreferencesFormValues>
-            name="approveBeforePublishing"
-            label="Approve posts before publishing"
-            description="Require manual sign-off before any scheduled post goes live."
-          />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField<PreferencesFormValues>
-              name="smartInboxReplyMode"
-              label="Smart Inbox reply mode"
-              options={SMART_INBOX_MODE_OPTIONS}
-            />
-            <SelectField<PreferencesFormValues>
-              name="replyTone"
-              label="Reply tone"
-              options={REPLY_TONE_OPTIONS}
-            />
-          </div>
-        </Section>
-
-        <Section
-          id="pref-budget"
-          step={5}
-          title="Budget and team"
-          hint="Optional context for Analytics recommendations and collaboration."
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField<PreferencesFormValues>
-              name="monthlyBudget"
-              label="Monthly budget range"
-              hint={`Shown in ${currencyCode} based on your selected country.`}
-              options={monthlyBudgetOptions}
-            />
-            <SelectField<PreferencesFormValues>
-              name="teamSize"
-              label="Team size"
-              options={TEAM_SIZE_OPTIONS}
-            />
-          </div>
-
-          <Toggle<PreferencesFormValues>
-            name="openToPaidPromotion"
-            label="Open to paid promotion"
-            description="Include boosted post and ad-spend suggestions in Analytics."
-          />
-
-          <TagInput<PreferencesFormValues>
-            name="toolsUsedToday"
-            label="Tools used today"
-            hint="Press Enter or comma to add a tool (e.g. Canva, Notion, CapCut)."
-            placeholder="Add a tool and press Enter"
-          />
-        </Section>
-
-        <Section
           id="pref-notifications"
-          step={6}
+          step={4}
           title="Notifications"
-          hint="Choose how you want to hear about trends, approvals, and performance."
+          hint="Choose how you want to hear about trends, publishing updates, and performance."
         >
           <div className="space-y-3">
             <Toggle<PreferencesFormValues>
               name="emailAlerts"
               label="Email alerts"
-              description="Receive approval reminders and publishing alerts by email."
+              description="Receive publishing and account alerts by email."
             />
             <Toggle<PreferencesFormValues>
               name="inAppAlerts"

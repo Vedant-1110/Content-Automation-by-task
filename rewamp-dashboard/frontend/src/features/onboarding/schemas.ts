@@ -32,30 +32,36 @@ export const preferencesSchema = z.object({
   preferredFormats: z.array(z.string()),
   preferredVideoLength: z.string(),
 
-  // 4. AI and automation
-  creativity: z.number().min(0).max(100),
-  emojiUsage: z.enum(['none', 'a_few', 'lots']),
-  hashtagsPerPost: z.number().min(0).max(30),
-  subtitleStyle: z.string(),
-  approveBeforePublishing: z.boolean(),
-  smartInboxReplyMode: z.enum([
-    'review_every',
-    'auto_faq_review_rest',
-    'send_all',
-    'no_ai_replies',
-  ]),
-  replyTone: z.string(),
+  // Optional legacy/module defaults preserved cleanly for existing stored user profiles
+  creativity: z.number().min(0).max(100).optional(),
+  emojiUsage: z.enum(['none', 'a_few', 'lots']).optional(),
+  hashtagsPerPost: z.number().min(0).max(30).optional(),
+  subtitleStyle: z.string().optional(),
+  approveBeforePublishing: z.boolean().optional(),
+  smartInboxReplyMode: z
+    .enum(['review_every', 'auto_faq_review_rest', 'send_all', 'no_ai_replies'])
+    .optional(),
+  replyTone: z.string().optional(),
 
-  // 5. Budget and team
-  monthlyBudget: z.string(),
-  openToPaidPromotion: z.boolean(),
-  toolsUsedToday: z.array(z.string()),
-  teamSize: z.string(),
+  monthlyBudget: z.string().optional(),
+  openToPaidPromotion: z.boolean().optional(),
+  toolsUsedToday: z.array(z.string()).optional(),
+  teamSize: z.string().optional(),
 
-  // 6. Notifications
+  // 4. Notifications
   emailAlerts: z.boolean(),
   inAppAlerts: z.boolean(),
   weeklyDigest: z.boolean(),
+  notificationFrequency: z.enum(['instant', 'daily', 'weekly']).optional(),
+  notificationCategories: z
+    .object({
+      content: z.boolean(),
+      publishing: z.boolean(),
+      inbox: z.boolean(),
+      accounts: z.boolean(),
+      trends: z.boolean(),
+    })
+    .optional(),
 });
 
 export type PreferencesFormValues = z.infer<typeof preferencesSchema>;
@@ -99,6 +105,14 @@ export const preferencesDefaultValues: PreferencesFormValues = {
   emailAlerts: true,
   inAppAlerts: true,
   weeklyDigest: true,
+  notificationFrequency: 'instant',
+  notificationCategories: {
+    content: true,
+    publishing: true,
+    inbox: true,
+    accounts: true,
+    trends: true,
+  },
 };
 
 export const topicPlanSchema = z.object({
@@ -128,10 +142,11 @@ export const topicsSchema = z.object({
   keywordsToTrack: z.array(z.string()),
   topicsToAvoid: z.array(z.string()),
 
-  // 3. Content you want to create
+  // Optional legacy field kept non-mandatory for backwards compatibility
   topicPlans: z
     .array(topicPlanSchema)
-    .max(10, 'You can add up to 10 topic plans'),
+    .max(10, 'You can add up to 10 topic plans')
+    .optional(),
 });
 
 export type TopicsFormValues = z.infer<typeof topicsSchema>;

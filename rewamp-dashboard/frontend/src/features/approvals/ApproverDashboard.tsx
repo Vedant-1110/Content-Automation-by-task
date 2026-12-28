@@ -14,13 +14,31 @@ interface DraftItem {
 export function ApproverDashboard() {
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch<{ drafts: DraftItem[] }>('/workspace/studio/drafts')
       .then((d) => setDrafts(d.drafts))
-      .catch(() => {})
+      .catch((err) => setError((err as Error).message || 'Failed to load approval queue'))
       .finally(() => setLoading(false));
   }, []);
+
+  const handleDecision = async (id: string, decision: 'approve' | 'reject') => {
+    setActingId(id);
+    setError(null);
+    try {
+      await apiFetch(`/workspace/studio/drafts/${encodeURIComponent(id)}/decision`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      });
+      setDrafts((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      setError((err as Error).message || `Failed to ${decision} draft`);
+    } finally {
+      setActingId(null);
+    }
+  };
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -33,6 +51,12 @@ export function ApproverDashboard() {
           Review and approve scheduled posts, scripts, and AI-drafted replies before publishing.
         </p>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-3">
@@ -61,10 +85,20 @@ export function ApproverDashboard() {
                 <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{d.body}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <button className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">
+                <button
+                  type="button"
+                  disabled={actingId === d.id}
+                  onClick={() => void handleDecision(d.id, 'approve')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                 </button>
-                <button className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50">
+                <button
+                  type="button"
+                  disabled={actingId === d.id}
+                  onClick={() => void handleDecision(d.id, 'reject')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
                   <XCircle className="h-3.5 w-3.5" /> Reject
                 </button>
               </div>

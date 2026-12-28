@@ -18,15 +18,12 @@ const PREFERENCES_NAV: SectionNavItem[] = [
   { id: 'pref-about', step: 1, label: 'About you' },
   { id: 'pref-brand', step: 2, label: 'Brand and audience' },
   { id: 'pref-platforms', step: 3, label: 'Platforms and schedule' },
-  { id: 'pref-ai', step: 4, label: 'AI and automation' },
-  { id: 'pref-budget', step: 5, label: 'Budget and team' },
-  { id: 'pref-notifications', step: 6, label: 'Notifications' },
+  { id: 'pref-notifications', step: 4, label: 'Notifications' },
 ];
 
 const TOPICS_NAV: SectionNavItem[] = [
   { id: 'topics-interests', step: 1, label: 'Your interests' },
   { id: 'topics-trends', step: 2, label: 'Trend research' },
-  { id: 'topics-plans', step: 3, label: 'Content you want to create' },
 ];
 
 export function OnboardingPage() {

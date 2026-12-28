@@ -42,3 +42,27 @@ export async function resolveLocalDraftVideo(
   const data = await fs.promises.readFile(filePath);
   return { filePath, mimeType, size: stat.size, data };
 }
+
+export async function resolveLocalThumbnail(
+  thumbnailUrl?: string
+): Promise<{ coverDataUri: string; buffer: Buffer; mimeType: string } | undefined> {
+  if (!thumbnailUrl) return undefined;
+  const match = thumbnailUrl.match(/\/api\/media\/thumbnails\/([^/?#]+)/);
+  if (!match?.[1]) return undefined;
+
+  const safeName = path.basename(match[1]);
+  const filePath = path.join(getMediaRootDir(), 'thumbnails', safeName);
+  if (!fs.existsSync(filePath)) return undefined;
+
+  const buffer = await fs.promises.readFile(filePath);
+  if (!buffer.length) return undefined;
+
+  const ext = path.extname(safeName).toLowerCase();
+  const mimeType =
+    ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  return {
+    mimeType,
+    buffer,
+    coverDataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
+  };
+}

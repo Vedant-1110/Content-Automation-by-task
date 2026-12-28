@@ -26,7 +26,15 @@ test('Facebook trends: returns unconfigured when APIFY_API_TOKEN is missing', as
 test('Facebook trends: hashtag search filters videos, scores with shares, and caps at Top 10', async (t) => {
   clearFacebookTrendsCache();
   const prev = process.env.APIFY_API_TOKEN;
+  const prevTdb = process.env.TRENDING_DATABASE_URL;
   process.env.APIFY_API_TOKEN = 'apify_test_token';
+  delete process.env.TRENDING_DATABASE_URL;
+  t.after(() => {
+    if (prev === undefined) delete process.env.APIFY_API_TOKEN;
+    else process.env.APIFY_API_TOKEN = prev;
+    if (prevTdb === undefined) delete process.env.TRENDING_DATABASE_URL;
+    else process.env.TRENDING_DATABASE_URL = prevTdb;
+  });
 
   const calls = [];
   t.mock.method(global, 'fetch', async (url, init) => {
@@ -169,6 +177,7 @@ test('Facebook trends: Facebook URL uses apify~facebook-reels-scraper', async (t
       query: 'https://www.facebook.com/NASA',
       mode: 'top',
       format: 'videos',
+      bypassCache: true,
     });
     assert.match(calls[0].url, /apify~facebook-reels-scraper/);
     assert.deepEqual(calls[0].body.startUrls, [{ url: 'https://www.facebook.com/NASA' }]);

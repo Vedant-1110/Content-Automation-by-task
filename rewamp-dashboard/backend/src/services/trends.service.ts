@@ -1,4 +1,6 @@
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+import { redactProviderSecrets } from '../trending/types.js';
+
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour for keyword searches, avoids stale results
 
 interface CacheEntry<T> {
   data: T;
@@ -6,6 +8,7 @@ interface CacheEntry<T> {
 }
 
 const cache = new Map<string, CacheEntry<unknown>>();
+const inFlight = new Map<string, Promise<unknown>>();
 
 function getCached<T>(key: string): T | null {
   const entry = cache.get(key);
@@ -17,8 +20,8 @@ function getCached<T>(key: string): T | null {
   return entry.data as T;
 }
 
-function setCached<T>(key: string, data: T): void {
-  cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+function setCached<T>(key: string, data: T, ttlMs = CACHE_TTL_MS): void {
+  cache.set(key, { data, expiresAt: Date.now() + ttlMs });
 }
 
 export interface TrendingTopic {
@@ -30,121 +33,300 @@ export interface TrendingTopic {
   serpapiLink?: string;
 }
 
-export async function getTrendingNow(geo = 'IN', hours = 24, categoryId?: string): Promise<{
-  cached: boolean;
-  geo: string;
-  trends: TrendingTopic[];
-}> {
-  const apiKey = process.env.SERPAPI_KEY;
-  if (!apiKey) {
-    throw new Error('SERPAPI_KEY is not configured in backend/.env');
-  }
-
-  const cacheKey = `trending:${geo}:${hours}:${categoryId || 'all'}`;
-  const cachedData = getCached<{ geo: string; trends: TrendingTopic[] }>(cacheKey);
-  if (cachedData) {
-    return { cached: true, ...cachedData };
-  }
-
-  const url = new URL('https://serpapi.com/search.json');
-  url.searchParams.set('engine', 'google_trends_trending_now');
-  url.searchParams.set('geo', geo);
-  url.searchParams.set('hours', String(hours));
-  if (categoryId && categoryId !== 'all') {
-    url.searchParams.set('category_id', categoryId);
-  }
-  url.searchParams.set('api_key', apiKey);
-
-  const response = await fetch(url.toString());
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`SerpApi error (${response.status}): ${text}`);
-  }
-
-  const json = (await response.json()) as {
-    trending_searches?: Array<{
-      query?: string;
-      search_volume?: number;
-      increase_percentage?: number;
-      categories?: Array<{ name?: string }>;
-      trend_breakdown?: string[];
-      serpapi_google_trends_link?: string;
-    }>;
-  };
-
-  const trends: TrendingTopic[] = (json.trending_searches || []).map((item) => ({
-    query: item.query || '',
-    searchVolume: item.search_volume,
-    increasePercentage: item.increase_percentage,
-    categories: (item.categories || []).map((c) => c.name || '').filter(Boolean),
-    trendBreakdown: item.trend_breakdown || [],
-    serpapiLink: item.serpapi_google_trends_link,
-  }));
-
-  const result = { geo, trends };
-  setCached(cacheKey, result);
-  return { cached: false, ...result };
+export interface KeywordTrendItem {
+  query: string;
+  title?: string;
+  type?: string;
+  value?: string | number;
+  extractedValue?: number;
+  category: 'rising' | 'top';
 }
 
-export async function getKeywordTrends(q: string, geo = 'IN'): Promise<{
+export interface KeywordTrendsResponse {
   cached: boolean;
   query: string;
   geo: string;
+  date: string;
+  hl: string;
+  categoryId?: string;
+  searchType: string;
+  source: string;
+  lastUpdatedAt: string;
+  interestNote: string;
   interestOverTime: Array<{ date: string; value: number }>;
-  relatedQueries: Array<{ query: string; value?: string | number }>;
+  relatedQueries: KeywordTrendItem[];
+  relatedTopics: KeywordTrendItem[];
+}
+
+const DATE_RANGE_MAP: Record<string, string> = {
+  '24h': 'now 1-d',
+  '7d': 'now 7-d',
+  '30d': 'today 1-m',
+  '90d': 'today 3-m',
+  '12m': 'today 12-m',
+  'now 1-d': 'now 1-d',
+  'now 7-d': 'now 7-d',
+  'today 1-m': 'today 1-m',
+  'today 3-m': 'today 3-m',
+  'today 12-m': 'today 12-m',
+};
+
+function detectLanguageForQuery(q: string, explicitHl?: string): string {
+  if (explicitHl && explicitHl.trim()) return explicitHl.trim().toLowerCase();
+  if (/[\u0A80-\u0AFF]/.test(q)) return 'gu';
+  if (/[\u0900-\u097F]/.test(q)) return 'hi';
+  return 'en';
+}
+
+async function fetchSerpApiJson<T>(url: URL): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), { signal: AbortSignal.timeout(15000) });
+  } catch (err) {
+    throw new Error(`Google Trends request failed: ${(err as Error).message}`);
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Invalid or unauthorized SERPAPI_KEY for Google Trends.');
+    }
+    if (response.status === 429) {
+      throw new Error('SerpAPI quota exhausted for Google Trends. Please try again later.');
+    }
+    throw new Error(redactProviderSecrets(`SerpAPI error (${response.status}): ${text.slice(0, 200)}`));
+  }
+
+  const json = (await response.json()) as { error?: string } & T;
+  if (json.error) {
+    throw new Error(redactProviderSecrets(json.error));
+  }
+  return json;
+}
+
+export async function getTrendingNow(geo = 'IN', hours = 24, categoryId?: string): Promise<{
+  cached: boolean;
+  geo: string;
+  source: string;
+  lastUpdatedAt: string;
+  trends: TrendingTopic[];
 }> {
-  const apiKey = process.env.SERPAPI_KEY;
+  const apiKey = process.env.SERPAPI_KEY?.trim();
   if (!apiKey) {
     throw new Error('SERPAPI_KEY is not configured in backend/.env');
   }
 
-  const cacheKey = `keyword:${geo}:${q.toLowerCase()}`;
+  const cleanGeo = geo.trim().toUpperCase() === 'WW' ? '' : geo.trim().toUpperCase() || 'IN';
+  const cleanHours = [4, 24, 48, 168].includes(hours) ? hours : 24;
+  const cacheKey = `trending:v2:${cleanGeo || 'WW'}:${cleanHours}:${categoryId || 'all'}`;
   const cachedData = getCached<{
-    query: string;
     geo: string;
-    interestOverTime: Array<{ date: string; value: number }>;
-    relatedQueries: Array<{ query: string; value?: string | number }>;
+    source: string;
+    lastUpdatedAt: string;
+    trends: TrendingTopic[];
   }>(cacheKey);
   if (cachedData) {
     return { cached: true, ...cachedData };
   }
 
-  const url = new URL('https://serpapi.com/search.json');
-  url.searchParams.set('engine', 'google_trends');
-  url.searchParams.set('q', q);
-  url.searchParams.set('geo', geo);
-  url.searchParams.set('data_type', 'TIMESERIES');
-  url.searchParams.set('api_key', apiKey);
-
-  const response = await fetch(url.toString());
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`SerpApi error (${response.status}): ${text}`);
+  const existing = inFlight.get(cacheKey);
+  if (existing) {
+    return existing as Promise<{
+      cached: boolean;
+      geo: string;
+      source: string;
+      lastUpdatedAt: string;
+      trends: TrendingTopic[];
+    }>;
   }
 
-  const json = (await response.json()) as {
-    interest_over_time?: {
-      timeline_data?: Array<{
-        date?: string;
-        values?: Array<{ extracted_value?: number }>;
+  const job = (async () => {
+    const url = new URL('https://serpapi.com/search.json');
+    url.searchParams.set('engine', 'google_trends_trending_now');
+    if (cleanGeo) url.searchParams.set('geo', cleanGeo);
+    url.searchParams.set('hours', String(cleanHours));
+    if (categoryId && categoryId !== 'all') {
+      url.searchParams.set('category_id', categoryId);
+    }
+    url.searchParams.set('api_key', apiKey);
+
+    const json = await fetchSerpApiJson<{
+      trending_searches?: Array<{
+        query?: string;
+        search_volume?: number;
+        increase_percentage?: number;
+        categories?: Array<{ name?: string }>;
+        trend_breakdown?: string[];
+        serpapi_google_trends_link?: string;
       }>;
+    }>(url);
+
+    const trends: TrendingTopic[] = (json.trending_searches || []).map((item) => ({
+      query: item.query || '',
+      searchVolume: item.search_volume,
+      increasePercentage: item.increase_percentage,
+      categories: (item.categories || []).map((c) => c.name || '').filter(Boolean),
+      trendBreakdown: item.trend_breakdown || [],
+      serpapiLink: item.serpapi_google_trends_link,
+    }));
+
+    const result = {
+      geo: cleanGeo || 'WW',
+      source: 'SerpAPI · Google Trends Trending Now',
+      lastUpdatedAt: new Date().toISOString(),
+      trends,
     };
-    related_queries?: {
-      rising?: Array<{ query?: string; value?: string | number }>;
+    setCached(cacheKey, result, 30 * 60 * 1000);
+    return { cached: false, ...result };
+  })();
+
+  inFlight.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    inFlight.delete(cacheKey);
+  }
+}
+
+export async function getKeywordTrends(params: {
+  q: string;
+  geo?: string;
+  date?: string;
+  hl?: string;
+  cat?: string;
+  gprop?: string;
+}): Promise<KeywordTrendsResponse> {
+  const apiKey = process.env.SERPAPI_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('SERPAPI_KEY is not configured in backend/.env');
+  }
+
+  const q = params.q.trim();
+  const cleanGeo =
+    params.geo && params.geo.trim().toUpperCase() !== 'WW'
+      ? params.geo.trim().toUpperCase()
+      : '';
+  const mappedDate = DATE_RANGE_MAP[(params.date || '30d').trim()] || 'today 1-m';
+  const hl = detectLanguageForQuery(q, params.hl);
+  const cat = params.cat && params.cat !== 'all' ? params.cat.trim() : '';
+  const gprop = params.gprop && params.gprop !== 'web' && params.gprop !== 'all' ? params.gprop.trim() : '';
+
+  const cacheKey = `keyword:v2:${q.toLowerCase()}:${cleanGeo || 'WW'}:${mappedDate}:${hl}:${cat || 'all'}:${gprop || 'web'}`;
+  const cachedData = getCached<Omit<KeywordTrendsResponse, 'cached'>>(cacheKey);
+  if (cachedData) {
+    return { cached: true, ...cachedData };
+  }
+
+  const existing = inFlight.get(cacheKey);
+  if (existing) {
+    return existing as Promise<KeywordTrendsResponse>;
+  }
+
+  const job = (async () => {
+    const buildUrl = (dataType: 'TIMESERIES' | 'RELATED_QUERIES' | 'RELATED_TOPICS') => {
+      const url = new URL('https://serpapi.com/search.json');
+      url.searchParams.set('engine', 'google_trends');
+      url.searchParams.set('q', q);
+      if (cleanGeo) url.searchParams.set('geo', cleanGeo);
+      url.searchParams.set('date', mappedDate);
+      url.searchParams.set('hl', hl);
+      if (cat) url.searchParams.set('cat', cat);
+      if (gprop) url.searchParams.set('gprop', gprop);
+      url.searchParams.set('data_type', dataType);
+      url.searchParams.set('api_key', apiKey);
+      return url;
     };
-  };
 
-  const interestOverTime = (json.interest_over_time?.timeline_data || []).map((point) => ({
-    date: point.date || '',
-    value: point.values?.[0]?.extracted_value ?? 0,
-  }));
+    const [timeseriesRes, queriesRes, topicsRes] = await Promise.all([
+      fetchSerpApiJson<{
+        interest_over_time?: {
+          timeline_data?: Array<{
+            date?: string;
+            values?: Array<{ extracted_value?: number }>;
+          }>;
+        };
+      }>(buildUrl('TIMESERIES')),
+      fetchSerpApiJson<{
+        related_queries?: {
+          rising?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
+          top?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
+        };
+      }>(buildUrl('RELATED_QUERIES')).catch(() => ({ related_queries: undefined })),
+      fetchSerpApiJson<{
+        related_topics?: {
+          rising?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
+          top?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
+        };
+      }>(buildUrl('RELATED_TOPICS')).catch(() => ({ related_topics: undefined })),
+    ]);
 
-  const relatedQueries = (json.related_queries?.rising || []).map((item) => ({
-    query: item.query || '',
-    value: item.value,
-  }));
+    const interestOverTime = (timeseriesRes.interest_over_time?.timeline_data || []).map((point) => ({
+      date: point.date || '',
+      value: point.values?.[0]?.extracted_value ?? 0,
+    }));
 
-  const result = { query: q, geo, interestOverTime, relatedQueries };
-  setCached(cacheKey, result);
-  return { cached: false, ...result };
+    const mapQueryList = (
+      arr: Array<{ query?: string; value?: string | number; extracted_value?: number }> | undefined,
+      category: 'rising' | 'top'
+    ): KeywordTrendItem[] =>
+      (arr || [])
+        .filter((i) => i.query)
+        .map((i) => ({
+          query: i.query!,
+          value: i.value,
+          extractedValue: i.extracted_value,
+          category,
+        }));
+
+    const relatedQueries: KeywordTrendItem[] = [
+      ...mapQueryList(queriesRes.related_queries?.rising, 'rising'),
+      ...mapQueryList(queriesRes.related_queries?.top, 'top'),
+    ];
+
+    const mapTopicList = (
+      arr: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }> | undefined,
+      category: 'rising' | 'top'
+    ): KeywordTrendItem[] =>
+      (arr || [])
+        .filter((i) => i.topic?.title)
+        .map((i) => ({
+          query: i.topic!.title!,
+          title: i.topic!.title!,
+          type: i.topic!.type,
+          value: i.value,
+          extractedValue: i.extracted_value,
+          category,
+        }));
+
+    const relatedTopics: KeywordTrendItem[] = [
+      ...mapTopicList(topicsRes.related_topics?.rising, 'rising'),
+      ...mapTopicList(topicsRes.related_topics?.top, 'top'),
+    ];
+
+    const result: Omit<KeywordTrendsResponse, 'cached'> = {
+      query: q,
+      geo: cleanGeo || 'WW',
+      date: mappedDate,
+      hl,
+      categoryId: cat || 'all',
+      searchType: gprop || 'web',
+      source: 'SerpAPI · Google Trends',
+      lastUpdatedAt: new Date().toISOString(),
+      interestNote:
+        'Interest values represent Google Trends relative search interest (0–100 index) for the selected region and time window, not absolute search volume.',
+      interestOverTime,
+      relatedQueries,
+      relatedTopics,
+    };
+
+    setCached(cacheKey, result);
+    return { cached: false, ...result };
+  })();
+
+  inFlight.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    inFlight.delete(cacheKey);
+  }
 }

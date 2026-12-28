@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, TrendingUp, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
+import { Search, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { TrendingReelsPanel } from './TrendingReelsPanel';
 import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
 import { TrendingFeedPanel } from './TrendingFeedPanel';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
-import { Button, PageHeader, Tabs } from '../../components/ui';
+import { PageHeader, Tabs } from '../../components/ui';
+import { NicheSelector, type NicheProfileSummary } from '../../components/ui/NicheSelector';
 
 interface GoogleTrendTopic {
   query: string;
@@ -24,12 +25,12 @@ interface TrendVideo {
   channelTitle: string;
   publishedAt: string;
   thumbnailUrl: string | null;
-  viewCount: number;
-  likeCount: number;
-  commentCount: number;
+  viewCount: number | null;
+  likeCount: number | null;
+  commentCount: number | null;
   duration: string | null;
-  engagementRate: number;
-  viewsPerDay: number;
+  engagementRate: number | null;
+  viewsPerDay: number | null;
   trendScore: number;
   url: string;
 }
@@ -52,52 +53,97 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleGeo, setGoogleGeo] = useState('IN');
   const [googleCategory, setGoogleCategory] = useState('all');
+  const [googleDateRange, setGoogleDateRange] = useState<'24h' | '7d' | '30d' | '90d' | '12m'>('30d');
+  const [googleSearchType, setGoogleSearchType] = useState<'web' | 'news' | 'youtube'>('web');
   const [googleQuery, setGoogleQuery] = useState('');
+  const [googleLastUpdated, setGoogleLastUpdated] = useState<string | null>(null);
+  const [googleSource, setGoogleSource] = useState<string | null>(null);
   const [keywordResults, setKeywordResults] = useState<{
     query: string;
-    relatedQueries: Array<{ query: string; value?: string | number }>;
+    geo?: string;
+    date?: string;
+    interestNote?: string;
+    source?: string;
+    lastUpdatedAt?: string;
+    relatedQueries: Array<{ query: string; value?: string | number; category?: 'rising' | 'top' }>;
+    relatedTopics?: Array<{ query: string; type?: string; value?: string | number; category?: 'rising' | 'top' }>;
     interestOverTime: Array<{ date: string; value: number }>;
   } | null>(null);
+  const googleAbortRef = useRef<AbortController | null>(null);
 
   const loadGoogleTrends = async (region = googleGeo, category = googleCategory) => {
+    googleAbortRef.current?.abort();
+    const controller = new AbortController();
+    googleAbortRef.current = controller;
     setGoogleLoading(true);
     setGoogleError(null);
     try {
       const params = new URLSearchParams({ geo: region });
       if (category && category !== 'all') params.set('category', category);
-      const data = await apiFetch<{ trends: GoogleTrendTopic[] }>(`/trends/trending?${params.toString()}`);
+      const data = await apiFetch<{
+        trends: GoogleTrendTopic[];
+        source?: string;
+        lastUpdatedAt?: string;
+      }>(`/trends/trending?${params.toString()}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setGoogleTrends(data.trends || []);
+      setGoogleSource(data.source || 'Google Trends');
+      setGoogleLastUpdated(data.lastUpdatedAt || new Date().toISOString());
       setHasLoadedGoogle(true);
     } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
       setGoogleError((err as Error).message);
       setHasLoadedGoogle(true);
     } finally {
-      setGoogleLoading(false);
+      if (!controller.signal.aborted) setGoogleLoading(false);
+    }
+  };
+
+  const runGoogleKeywordSearch = async (
+    qText = googleQuery,
+    geoVal = googleGeo,
+    dateVal = googleDateRange,
+    catVal = googleCategory,
+    typeVal = googleSearchType
+  ) => {
+    const cleanQ = qText.trim();
+    if (!cleanQ) {
+      setKeywordResults(null);
+      return;
+    }
+    googleAbortRef.current?.abort();
+    const controller = new AbortController();
+    googleAbortRef.current = controller;
+    setGoogleLoading(true);
+    setGoogleError(null);
+    try {
+      const params = new URLSearchParams({
+        q: cleanQ,
+        geo: geoVal,
+        date: dateVal,
+        category: catVal,
+        gprop: typeVal,
+      });
+      const data = await apiFetch<NonNullable<typeof keywordResults>>(
+        `/trends/search?${params.toString()}`,
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
+      setKeywordResults(data);
+      setGoogleSource(data.source || 'SerpAPI · Google Trends');
+      setGoogleLastUpdated(data.lastUpdatedAt || new Date().toISOString());
+      setHasLoadedGoogle(true);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setGoogleError((err as Error).message);
+    } finally {
+      if (!controller.signal.aborted) setGoogleLoading(false);
     }
   };
 
   const handleGoogleKeywordSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!googleQuery.trim()) {
-      setKeywordResults(null);
-      return;
-    }
-    setGoogleLoading(true);
-    setGoogleError(null);
-    try {
-      const params = new URLSearchParams({ q: googleQuery.trim(), geo: googleGeo });
-      const data = await apiFetch<{
-        query: string;
-        relatedQueries: Array<{ query: string; value?: string | number }>;
-        interestOverTime: Array<{ date: string; value: number }>;
-      }>(`/trends/search?${params.toString()}`);
-      setKeywordResults(data);
-      setHasLoadedGoogle(true);
-    } catch (err) {
-      setGoogleError((err as Error).message);
-    } finally {
-      setGoogleLoading(false);
-    }
+    await runGoogleKeywordSearch();
   };
 
   const loadTrends = async (q = query, region = regionCode) => {
@@ -127,16 +173,67 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
     void loadTrends(query, regionCode);
   };
 
+  const [activeNiche, setActiveNiche] = useState<NicheProfileSummary | null>(null);
+
+  useEffect(() => {
+    const loadActiveNiche = () => {
+      void apiFetch<{ profiles: NicheProfileSummary[]; activeProfileId: string | null }>(
+        '/niche-brief/profiles'
+      )
+        .then((res) => {
+          const found =
+            (res.profiles || []).find((p) => p.isActiveProfile) || res.profiles?.[0] || null;
+          setActiveNiche(found);
+        })
+        .catch(() => {});
+    };
+    loadActiveNiche();
+    window.addEventListener('rewamp:niche-changed', loadActiveNiche);
+    return () => window.removeEventListener('rewamp:niche-changed', loadActiveNiche);
+  }, []);
+
   return (
-    <div className="qs-trends space-y-4">
+    <div className="qs-trends space-y-5">
       <PageHeader
-        title={youtubeAutomation ? 'YouTube Content Automation' : 'Discover'}
+        title={youtubeAutomation ? 'YouTube Content Automation' : 'Discover Ideas'}
         subtitle={
           youtubeAutomation
             ? 'Find top-performing reference videos, generate original content, then continue to Script Studio.'
-            : 'Find trending videos, reels, and topics across YouTube, Instagram, Facebook, and Google.'
+            : 'Explore trending topics and high-performing posts across platforms, then send any idea straight into the Composer.'
         }
+        action={<NicheSelector onNicheChange={(p) => setActiveNiche(p)} />}
       />
+
+      {activeNiche && activeNiche.pillars?.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-[var(--qs-text-secondary)]">
+            {activeNiche.profileName || activeNiche.category} Pillars:
+          </span>
+          {[...activeNiche.pillars]
+            .sort((a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0))
+            .map((pl, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'google') {
+                    setGoogleQuery(pl.name);
+                    void runGoogleKeywordSearch(pl.name, googleGeo, googleDateRange, googleCategory, googleSearchType);
+                  } else {
+                    setQuery(pl.name);
+                    setActiveTab('youtube');
+                    void loadTrends(pl.name, regionCode);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-[var(--qs-radius-chip)] border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] px-2.5 py-1 font-medium hover:bg-[var(--qs-raised)] transition-colors"
+                title={pl.description || `Search "${pl.name}"`}
+              >
+                <span>{pl.name}</span>
+                <span className="text-[var(--qs-accent)] font-semibold">{pl.targetSharePercent}%</span>
+              </button>
+            ))}
+        </div>
+      )}
 
       {!youtubeAutomation && (
         <Tabs
@@ -198,7 +295,10 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           {loading ? 'Scouting...' : 'Search Trends'}
         </button>
       </form>
-      {velocityNote && <p className="text-xs text-slate-500">{velocityNote}</p>}
+      <p className="text-[11px] text-slate-500">
+        {velocityNote ? `${velocityNote} · ` : ''}
+        Country filtering combines YouTube <code className="text-[10px]">regionCode</code> with channel country metadata; creators without a public channel country cannot be strictly country-verified.
+      </p>
       {!loading && hasLoadedYouTube && !error && items.length === 0 && (
         <p role="status" className="text-sm text-slate-500">
           No videos found. Try a broader topic or a longer date range.
@@ -257,14 +357,14 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-1">
-                      <Eye className="h-3.5 w-3.5" /> {v.viewCount.toLocaleString()}
+                    <span className="inline-flex items-center gap-1" title={typeof v.viewCount === 'number' ? 'Public views' : 'Views unavailable'}>
+                      <Eye className="h-3.5 w-3.5" /> {typeof v.viewCount === 'number' ? v.viewCount.toLocaleString() : 'Unavailable'}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <ThumbsUp className="h-3.5 w-3.5" /> {v.likeCount.toLocaleString()}
+                    <span className="inline-flex items-center gap-1" title={typeof v.likeCount === 'number' ? 'Public likes' : 'Likes hidden or unavailable'}>
+                      <ThumbsUp className="h-3.5 w-3.5" /> {typeof v.likeCount === 'number' ? v.likeCount.toLocaleString() : 'Unavailable'}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <MessageSquare className="h-3.5 w-3.5" /> {v.commentCount.toLocaleString()}
+                    <span className="inline-flex items-center gap-1" title={typeof v.commentCount === 'number' ? 'Public comments' : 'Comments disabled or unavailable'}>
+                      <MessageSquare className="h-3.5 w-3.5" /> {typeof v.commentCount === 'number' ? v.commentCount.toLocaleString() : 'Unavailable'}
                     </span>
                   </div>
                   <a
@@ -277,10 +377,22 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                   </a>
                 </div>
                 <div className="flex flex-wrap gap-2 items-center justify-between text-xs">
-                  {Number.isFinite(v.trendScore) && Number.isFinite(v.engagementRate) && (
-                    <span className="text-emerald-600 font-medium">Trend {v.trendScore}/100 · {v.engagementRate.toFixed(2)}% engagement</span>
+                  {Number.isFinite(v.trendScore) && (
+                    <span className="text-emerald-600 font-medium">
+                      Trend {v.trendScore}/100 · {typeof v.engagementRate === 'number' && Number.isFinite(v.engagementRate) ? `${v.engagementRate.toFixed(2)}% engagement` : 'Engagement unavailable'}
+                    </span>
                   )}
-                  <button onClick={() => navigate(`/dashboard/studio?topic=${encodeURIComponent(v.title || '')}&reference=${encodeURIComponent(v.url)}`)} className="text-indigo-600 hover:underline font-medium">Create similar content</button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/dashboard/composer', {
+                        state: { initialTopic: v.title || '', section: 'script' },
+                      })
+                    }
+                    className="text-[var(--qs-accent)] hover:underline font-semibold"
+                  >
+                    Use in Composer →
+                  </button>
                 </div>
               </div>
             </div>
@@ -331,12 +443,17 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           </div>
 
           <select
+            aria-label="Google Trends Country"
             value={googleGeo}
             onChange={(e) => {
               const nextGeo = e.target.value;
               setGoogleGeo(nextGeo);
-              setKeywordResults(null);
-              if (hasLoadedGoogle) void loadGoogleTrends(nextGeo, googleCategory);
+              if (googleQuery.trim()) {
+                void runGoogleKeywordSearch(googleQuery, nextGeo, googleDateRange, googleCategory, googleSearchType);
+              } else {
+                setKeywordResults(null);
+                if (hasLoadedGoogle) void loadGoogleTrends(nextGeo, googleCategory);
+              }
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
           >
@@ -350,12 +467,53 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           </select>
 
           <select
+            aria-label="Google Trends Time Range"
+            value={googleDateRange}
+            onChange={(e) => {
+              const nextRange = e.target.value as typeof googleDateRange;
+              setGoogleDateRange(nextRange);
+              if (googleQuery.trim()) {
+                void runGoogleKeywordSearch(googleQuery, googleGeo, nextRange, googleCategory, googleSearchType);
+              }
+            }}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+          >
+            <option value="24h">Past 24 hours</option>
+            <option value="7d">Past 7 days</option>
+            <option value="30d">Past 30 days</option>
+            <option value="90d">Past 90 days</option>
+            <option value="12m">Past 12 months</option>
+          </select>
+
+          <select
+            aria-label="Google Trends Search Type"
+            value={googleSearchType}
+            onChange={(e) => {
+              const nextType = e.target.value as typeof googleSearchType;
+              setGoogleSearchType(nextType);
+              if (googleQuery.trim()) {
+                void runGoogleKeywordSearch(googleQuery, googleGeo, googleDateRange, googleCategory, nextType);
+              }
+            }}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+          >
+            <option value="web">Web Search</option>
+            <option value="news">Google News</option>
+            <option value="youtube">YouTube Search</option>
+          </select>
+
+          <select
+            aria-label="Google Trends Category"
             value={googleCategory}
             onChange={(e) => {
               const nextCat = e.target.value;
               setGoogleCategory(nextCat);
-              setKeywordResults(null);
-              if (hasLoadedGoogle) void loadGoogleTrends(googleGeo, nextCat);
+              if (googleQuery.trim()) {
+                void runGoogleKeywordSearch(googleQuery, googleGeo, googleDateRange, nextCat, googleSearchType);
+              } else {
+                setKeywordResults(null);
+                if (hasLoadedGoogle) void loadGoogleTrends(googleGeo, nextCat);
+              }
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
           >
@@ -380,56 +538,105 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
 
         {keywordResults && (
           <div className="p-4 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-950/20 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Rising Related Queries for &ldquo;{keywordResults.query}&rdquo; ({googleGeo})
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setGoogleQuery('');
-                  setKeywordResults(null);
-                }}
-                className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-              >
-                Clear
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Related Queries &amp; Topics for &ldquo;{keywordResults.query}&rdquo; ({keywordResults.geo || googleGeo} · {googleDateRange})
+                </h3>
+                {keywordResults.interestNote && (
+                  <p className="text-[11px] text-slate-500 mt-0.5">{keywordResults.interestNote}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                {(googleSource || keywordResults.source) && (
+                  <span>{googleSource || keywordResults.source}</span>
+                )}
+                {(googleLastUpdated || keywordResults.lastUpdatedAt) && (
+                  <span>Updated {new Date((googleLastUpdated || keywordResults.lastUpdatedAt)!).toLocaleTimeString()}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoogleQuery('');
+                    setKeywordResults(null);
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  Clear
+                </button>
+              </div>
             </div>
-            {keywordResults.relatedQueries.length === 0 ? (
-              <p className="text-xs text-slate-500">No rising related queries found for this keyword.</p>
+            {keywordResults.relatedQueries.length === 0 && (!keywordResults.relatedTopics || keywordResults.relatedTopics.length === 0) ? (
+              <p className="text-xs text-slate-500">No related queries or topics returned for this filter combination. Try widening the time range or keyword.</p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {keywordResults.relatedQueries.slice(0, 9).map((rq, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{rq.query}</p>
-                      {rq.value !== undefined && (
-                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400">{String(rq.value)}</p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuery(rq.query);
-                        void loadTrends(rq.query, googleGeo);
-                      }}
-                      className="text-[11px] font-medium text-indigo-600 hover:underline shrink-0"
-                    >
-                      YouTube →
-                    </button>
+              <div className="space-y-3">
+                {keywordResults.relatedQueries.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {keywordResults.relatedQueries.slice(0, 12).map((rq, idx) => (
+                      <div
+                        key={`q-${idx}`}
+                        className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{rq.query}</p>
+                          <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                            {rq.category === 'rising' ? 'Rising' : 'Top'}
+                            {rq.value !== undefined ? ` · ${String(rq.value)}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery(rq.query);
+                            void loadTrends(rq.query, googleGeo);
+                          }}
+                          className="text-[11px] font-medium text-indigo-600 hover:underline shrink-0"
+                        >
+                          YouTube →
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                {keywordResults.relatedTopics && keywordResults.relatedTopics.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Related Topics</p>
+                    <div className="flex flex-wrap gap-2">
+                      {keywordResults.relatedTopics.slice(0, 10).map((rt, idx) => (
+                        <button
+                          key={`t-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setGoogleQuery(rt.query);
+                            void runGoogleKeywordSearch(rt.query, googleGeo, googleDateRange, googleCategory, googleSearchType);
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-orange-400"
+                        >
+                          {rt.query} {rt.type ? `(${rt.type})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
 
         {googleError && (
-          <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 text-sm text-amber-700 dark:text-amber-300">
-            {googleError}
+          <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 text-sm text-amber-700 dark:text-amber-300 flex items-center justify-between gap-3">
+            <span>{googleError}</span>
+            <button
+              type="button"
+              onClick={() =>
+                googleQuery.trim()
+                  ? void runGoogleKeywordSearch()
+                  : void loadGoogleTrends(googleGeo, googleCategory)
+              }
+              className="px-3 py-1 rounded-md border border-amber-400 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -497,17 +704,31 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery(t.query);
-                      void loadTrends(t.query, regionCode);
-                    }}
-                    className="text-xs font-medium text-indigo-600 hover:underline"
-                  >
-                    Search on YouTube →
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/dashboard/composer', {
+                          state: { initialTopic: t.query, section: 'script' },
+                        })
+                      }
+                      className="text-xs font-semibold text-[var(--qs-accent)] hover:underline"
+                    >
+                      Use in Composer →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery(t.query);
+                        setActiveTab('youtube');
+                        void loadTrends(t.query, regionCode);
+                      }}
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                    >
+                      YouTube
+                    </button>
+                  </div>
                   {t.serpapiLink && (
                     <a
                       href={t.serpapiLink}

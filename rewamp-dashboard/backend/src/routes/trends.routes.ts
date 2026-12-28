@@ -9,6 +9,7 @@ import {
 } from '../services/trendingRead.service.js';
 import { DEFAULT_TRENDING_REGION, redactProviderSecrets } from '../trending/types.js';
 import { runAllTrendingIngestion } from '../trending/autoRefresh.js';
+import { emitNotification } from '../services/notification.service.js';
 
 const router = Router();
 
@@ -60,9 +61,19 @@ router.get('/keywords', async (req: AuthRequest, res: Response) => {
   res.json({ ok: true, ...result });
 });
 
-router.post('/refresh', async (_req: AuthRequest, res: Response) => {
+router.post('/refresh', async (req: AuthRequest, res: Response) => {
   try {
     const summary = await runAllTrendingIngestion('manual');
+    void emitNotification({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      type: 'info',
+      category: 'trends',
+      title: 'Trending topics updated',
+      message: 'Fresh trending videos and keywords have been synced into your Discover feed.',
+      link: '/dashboard/trends',
+      dedupeKey: `trends-refresh:${req.user!.workspaceId}`,
+    }).catch(() => {});
     res.json({ ok: true, ...summary });
   } catch (err) {
     const safeMsg = redactProviderSecrets((err as Error).message || 'Failed to refresh trends');
@@ -126,9 +137,9 @@ router.get('/trending', async (req: AuthRequest, res: Response) => {
     res.json({
       ok: true,
       fromTrendingDb: false,
-      lastUpdatedAt: dbFeed.lastUpdatedAt,
       isStale: dbFeed.isStale,
       ...data,
+      lastUpdatedAt: data.lastUpdatedAt || dbFeed.lastUpdatedAt,
     });
   } catch (err) {
     const safeMsg = redactProviderSecrets((err as Error).message || 'Failed to fetch trends');
@@ -147,7 +158,11 @@ router.get('/search', async (req: AuthRequest, res: Response) => {
       typeof req.query.geo === 'string' && req.query.geo.trim()
         ? req.query.geo.trim().toUpperCase()
         : DEFAULT_TRENDING_REGION;
-    const data = await getKeywordTrends(q, geo);
+    const date = typeof req.query.date === 'string' ? req.query.date.trim() : '30d';
+    const hl = typeof req.query.hl === 'string' ? req.query.hl.trim() : undefined;
+    const cat = typeof req.query.category === 'string' ? req.query.category.trim() : undefined;
+    const gprop = typeof req.query.gprop === 'string' ? req.query.gprop.trim() : undefined;
+    const data = await getKeywordTrends({ q, geo, date, hl, cat, gprop });
     res.json({ ok: true, ...data });
   } catch (err) {
     const safeMsg = redactProviderSecrets((err as Error).message || 'Failed to search keyword trends');

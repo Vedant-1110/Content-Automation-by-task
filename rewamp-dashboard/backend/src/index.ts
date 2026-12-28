@@ -24,7 +24,11 @@ import facebookRoutes from './routes/facebook.routes.js';
 import strategyRoutes from './routes/strategy.routes.js';
 import calendarRoutes from './routes/calendar.routes.js';
 import automationRoutes from './routes/automation-workspace.js';
+import notificationsRoutes from './routes/notifications.routes.js';
+import mediaRoutes from './routes/media.routes.js';
 import { startInstagramReelScheduler } from './services/instagram.service.js';
+import { startAccountSyncScheduler } from './services/account-sync.service.js';
+import { startAnalyticsSnapshotScheduler } from './services/analytics-snapshots.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
 const app = express();
@@ -87,6 +91,8 @@ app.use('/api/facebook', facebookRoutes);
 app.use('/api/strategy', strategyRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/automation', automationRoutes);
+app.use('/api/notifications', notificationsRoutes);
+app.use('/api/media', mediaRoutes);
 app.use('/api/media', express.static(getMediaRootDir()));
 
 async function seedDefaults() {
@@ -133,4 +139,6 @@ app.listen(PORT, () => {
   startWeeklyTrendingScheduler();
   startTrendingAutoRefreshScheduler();
   startInstagramReelScheduler();
+  startAccountSyncScheduler();
+  startAnalyticsSnapshotScheduler();
 });

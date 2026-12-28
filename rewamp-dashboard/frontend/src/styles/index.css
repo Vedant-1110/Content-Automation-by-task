@@ -331,59 +331,69 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
   animation: scoutingSlide 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Soft Neo-Brutalist Minimalist Design System */
+/* Modern Minimalist SaaS Design System */
 :root {
-  --qs-bg: #FAFAFA;
+  --qs-bg: #F8FAFC;
   --qs-surface: #FFFFFF;
-  --qs-raised: #F0EDFF;
-  --qs-text: #171717;
-  --qs-text-secondary: #555555;
-  --qs-divider: #171717;
-  --qs-input-border: #171717;
-  --qs-accent: #5946C8;
-  --qs-accent-hover: #4736A8;
-  --qs-accent-soft: #E8E2FF;
+  --qs-raised: #F1F5F9;
+  --qs-text: #182230;
+  --qs-text-secondary: #667085;
+  --qs-divider: #E4E7EC;
+  --qs-input-border: #D0D5DD;
+  --qs-accent: #6845D9;
+  --qs-accent-hover: #5935C5;
+  --qs-accent-soft: #F4F0FF;
   --qs-accent-fg: #FFFFFF;
-  --qs-pastel-purple: #F0EDFF;
-  --qs-pastel-lavender: #E8E2FF;
-  --qs-pastel-green: #E5F7E9;
-  --qs-pastel-blue: #E8F3FF;
-  --qs-pastel-yellow: #FFF5D9;
-  --qs-success: #166534;
-  --qs-success-bg: #E5F7E9;
-  --qs-warning: #854D0E;
-  --qs-warning-bg: #FFF5D9;
-  --qs-danger: #991B1B;
+  --qs-primary-fill: #6845D9;
+  --qs-primary-fg: #FFFFFF;
+  --qs-pastel-lavender: #F4F0FF;
+  --qs-pastel-purple: #EDE9FE;
+  --qs-pastel-green: #ECFDF3;
+  --qs-pastel-blue: #EFF8FF;
+  --qs-pastel-peach: #FFF4ED;
+  --qs-pastel-yellow: #FEFCE8;
+  --qs-success: #16A34A;
+  --qs-success-bg: #ECFDF3;
+  --qs-warning: #D97706;
+  --qs-warning-bg: #FEF3C7;
+  --qs-danger: #DC2626;
   --qs-danger-bg: #FEE2E2;
-  --qs-radius-control: 4px;
-  --qs-radius-panel: 4px;
-  --qs-radius-chip: 3px;
+  --qs-radius-control: 8px;
+  --qs-radius-panel: 12px;
+  --qs-radius-chip: 9999px;
+  --qs-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --qs-shadow: 0 4px 12px rgba(16, 24, 40, 0.06);
 }
 
 :root[data-theme="dark"],
 .dark {
-  --qs-bg: #111113;
-  --qs-surface: #1A1A1E;
-  --qs-raised: #242429;
-  --qs-text: #F4F4F5;
-  --qs-text-secondary: #A1A1AA;
-  --qs-divider: #3F3F46;
-  --qs-input-border: #52525B;
-  --qs-accent: #7C6AE6;
-  --qs-accent-hover: #8F7FF0;
-  --qs-accent-soft: #2D264D;
+  --qs-bg: #111827;
+  --qs-surface: #1F2937;
+  --qs-raised: #283344;
+  --qs-text: #F9FAFB;
+  --qs-text-secondary: #9CA3AF;
+  --qs-divider: #374151;
+  --qs-input-border: #4B5563;
+  --qs-accent: #8B6CF6;
+  --qs-accent-hover: #7C5AEF;
+  --qs-accent-soft: #2B2448;
   --qs-accent-fg: #FFFFFF;
-  --qs-pastel-purple: #262040;
-  --qs-pastel-lavender: #2D264D;
-  --qs-pastel-green: #163020;
-  --qs-pastel-blue: #172A3E;
-  --qs-pastel-yellow: #362B12;
+  --qs-primary-fill: #6845D9;
+  --qs-primary-fg: #FFFFFF;
+  --qs-pastel-lavender: #27213E;
+  --qs-pastel-purple: #302850;
+  --qs-pastel-green: #142E22;
+  --qs-pastel-blue: #172A45;
+  --qs-pastel-peach: #3B271B;
+  --qs-pastel-yellow: #362D16;
   --qs-success: #4ADE80;
-  --qs-success-bg: #163020;
+  --qs-success-bg: #142E22;
   --qs-warning: #FBBF24;
-  --qs-warning-bg: #362B12;
+  --qs-warning-bg: #362D16;
   --qs-danger: #F87171;
   --qs-danger-bg: #3B181B;
+  --qs-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --qs-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -395,24 +405,24 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
   }
 }
 
-/* Soft Neo-Brutalist Trend Discovery Consistency */
+/* Trend Discovery Consistency */
 .qs-trends :is(input, select) {
-  border: 2px solid var(--qs-input-border) !important;
+  border: 1px solid var(--qs-input-border) !important;
   border-radius: var(--qs-radius-control) !important;
   background-color: var(--qs-surface) !important;
   color: var(--qs-text) !important;
 }
 
 .qs-trends :is(.rounded-xl, .rounded-2xl) {
-  border-width: 2px !important;
+  border-width: 1px !important;
   border-color: var(--qs-divider) !important;
   border-radius: var(--qs-radius-panel) !important;
-  box-shadow: none !important;
+  box-shadow: var(--qs-shadow-sm) !important;
 }
 
-/* Soft Neo-Brutalist Auth & Onboarding Consistency */
+/* Auth & Onboarding Consistency */
 .qs-auth :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-  border: 2px solid var(--qs-input-border) !important;
+  border: 1px solid var(--qs-input-border) !important;
   border-radius: var(--qs-radius-control) !important;
   background-color: var(--qs-surface) !important;
   color: var(--qs-text) !important;

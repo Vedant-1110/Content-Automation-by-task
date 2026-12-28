@@ -412,6 +412,7 @@ model NicheBrief {
   painPoint            String
   persona              String
   positioningStatement String
+  metadata             Json?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @default(now()) @updatedAt
   pillars              ContentPillar[]
@@ -491,6 +492,25 @@ model PostSnapshot {
   comments    Int       @default(0)
 
   @@index([workspaceId, videoId])
+}
+
+model AnalyticsSnapshot {
+  id              String   @id @default(cuid())
+  userId          String
+  workspaceId     String
+  socialAccountId String
+  platform        Platform
+  contentId       String
+  views           BigInt   @default(0)
+  likes           Int      @default(0)
+  comments        Int      @default(0)
+  shares          Int      @default(0)
+  bucketDate      String
+  recordedAt      DateTime @default(now())
+
+  @@unique([workspaceId, socialAccountId, contentId, bucketDate])
+  @@index([workspaceId, platform, recordedAt])
+  @@index([workspaceId, contentId, recordedAt])
 }
 
 model ResearchKeyword {
@@ -627,18 +647,26 @@ model ThumbnailAsset {
 }
 
 model Notification {
-  id        String   @id @default(cuid())
-  userId    String
-  title     String
-  message   String
-  isRead    Boolean  @default(false)
-  type      String   @default("INFO")
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String?
+  category    String   @default("CONTENT")
+  title       String
+  message     String
+  isRead      Boolean  @default(false)
+  type        String   @default("INFO")
+  link        String?
+  dedupeKey   String?
+  emailSent   Boolean  @default(false)
+  emailError  String?
+  createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([isRead])
+  @@index([userId, isRead, createdAt])
+  @@index([userId, dedupeKey])
 }
 
 model YoutubeDraft {

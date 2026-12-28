@@ -69,9 +69,24 @@ function parseGeminiJsonPayload(raw: string): unknown {
         } else if (ch === '}') {
           depth--;
           if (depth === 0) {
-            return JSON.parse(cleaned.slice(start, i + 1));
+            const candidate = cleaned.slice(start, i + 1);
+            try {
+              return JSON.parse(candidate);
+            } catch {
+              // Fall through to control-char / trailing-comma repair
+            }
           }
         }
+      }
+      // Recover common unescaped raw newlines/trailing commas inside JSON strings
+      const repaired = cleaned
+        .slice(start)
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/[\u0000-\u0019]/g, (c) => (c === '\n' ? '\\n' : c === '\r' ? '' : c === '\t' ? '\\t' : ' '));
+      try {
+        return JSON.parse(repaired);
+      } catch {
+        // Unable to repair incomplete JSON cleanly
       }
     }
     throw err;

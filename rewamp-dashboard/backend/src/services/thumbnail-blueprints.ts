@@ -23,6 +23,8 @@ export interface NicheBlueprint {
 export interface HeadlineRecommendation {
   primary: string;
   alternative?: string;
+  alternatives?: string[];
+  headlineOptions?: string[];
   placement: string;
   contrastStyle: string;
 }
@@ -254,11 +256,15 @@ const THUMBNAIL_PLAN_RESPONSE_SCHEMA = {
       },
       required: ['primary'],
     },
+    headlineOptions: {
+      type: 'ARRAY',
+      items: { type: 'STRING' },
+    },
     accentHex: { type: 'STRING' },
     finalPrompt: { type: 'STRING' },
     compactPrompt: { type: 'STRING' },
   },
-  required: ['headline', 'finalPrompt'],
+  required: ['headline', 'headlineOptions', 'finalPrompt'],
 };
 
 const LEGACY_STRUCTURED_SCHEMA = z.object({
@@ -345,8 +351,10 @@ export async function generateNicheThumbnailPlan(params: {
   styleName: string;
   accentHex?: string;
   headlineRecommendation?: HeadlineRecommendation;
+  headlineOptions?: string[];
   ideas: Array<{
     headline: string;
+    headlineOptions?: string[];
     prompt: string;
     compactPrompt: string;
     accent?: string;
@@ -393,10 +401,11 @@ STRICT PHOTOGRAPHY & CONCEPT RULES:
 3. FORBIDDEN ARTIFICIAL CLICHÉS (unless explicitly requested in creatorGuidance): NEVER use glowing holograms, floating 3D objects, glassmorphic UI cards, neon/purple-blue rim lights, excessive volumetric fog/smoke, glowing particles, dark split-face templates, luxury clichés, crying silhouettes, glowing brains, or "8k / masterpiece / ultra-detailed" buzzwords.
 4. ${faceRequirement}
 5. PLATFORM & SAFE ZONES: Frame specifically for ${params.platform || 'youtube'} (${params.contentType || 'long_video'}, ${params.dimensionsLabel || params.aspectRatio}, ${params.aspectRatio}). Leave clean, uncluttered negative space respecting: ${params.safeZoneHint || 'balanced focal subject and readable negative space'}.
-6. HEADLINE SEPARATION: Provide a short 2–5 word headline recommendation in "headline" (matching the script's language, NOT copying the full video title). Keep "finalPrompt" focused on clean photography and negative space rather than asking an image model to render long text.
+6. 3 DISTINCT HEADLINE OPTIONS IN TARGET LANGUAGE: Generate "headlineOptions" containing 3 distinct, punchy, high-CTR headlines (strictly 2–6 words each) in the creator's target language (${params.language || 'English'} — use native ગુજરાતી script if Gujarati, हिन्दी script if Hindi, Roman Gujarati if Roman Gujarati, never English fallbacks when Gujarati/Hindi is chosen, and NEVER copy the long video title verbatim). Put the single strongest headline as "headline.primary" and "headlineOptions[0]", and provide distinct angles (e.g., curiosity gap, bold claim/number, emotional contrast) in positions 2 and 3. Keep "finalPrompt" focused on clean photography + uncluttered negative space with NO rendered gibberish text in the background photo.
 7. ${variationInstruction || 'Ensure strong single-concept focal hierarchy and mobile readability.'}
 
-Internally construct the scene across core visual concept, main subject, environment, expression & body language, supporting props, lighting, composition & safe zones, color treatment, and natural realism, then output ONE polished cohesive ready-to-use "finalPrompt" (75–150 words) plus "headline", "conceptAnalysis", and "compactPrompt" (<=40 words for diffusion fallback).`;
+In "finalPrompt" (90–165 words), systematically weave ALL relevant art-direction elements naturally into cohesive prose:
+1) Core visual hook grounded in the script, 2) Main subject identity, 3) Authentic facial expression & emotion, 4) Realistic clothing/styling, 5) Pose, action & camera angle, 6) Script-specific physical props (never random filler), 7) Believable real-world setting & background depth, 8) Natural/studio lighting setup & light direction, 9) Realistic contact shadows & depth of field, 10) Grounded color palette & contrast, 11) Composition rule-of-thirds & eye-line, 12) Foreground/midground/background layering, 13) Emotional atmosphere, 14) Reserved negative space matching headline placement, 15) Editorial photographic realism, 16) Mobile small-screen focal legibility, 17) Aspect ratio (${params.aspectRatio}) & safe-zone margins with negative guardrails (no extra fingers, anatomical distortion, CGI neon haze, watermarks, or gibberish text). Output JSON with "headline", "headlineOptions" (3 items), "conceptAnalysis", "finalPrompt", and "compactPrompt" (<=40 words for diffusion fallback).`;
 
       const raw = await geminiJson(promptRequest, {
         maxOutputTokens: 2048,
@@ -405,12 +414,35 @@ Internally construct the scene across core visual concept, main subject, environ
       });
 
       const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-      const rawHeadline = (obj.headline && typeof obj.headline === 'object'
-        ? obj.headline
-        : {}) as Record<string, unknown>;
-      const primaryHeadline = String(
-        rawHeadline.primary || (params.topic || 'Your Story').split(/\s+/).slice(0, 4).join(' ')
+      const rawHeadline =
+        obj.headline && typeof obj.headline === 'object'
+          ? (obj.headline as Record<string, unknown>)
+          : ({
+              primary: typeof obj.headline === 'string' ? obj.headline : undefined,
+            } as Record<string, unknown>);
+      const rawOptions = Array.isArray(obj.headlineOptions)
+        ? obj.headlineOptions.map((h) => String(h || '').trim()).filter(Boolean)
+        : [];
+      const fallbackPrimary = String(
+        rawHeadline.primary ||
+          rawOptions[0] ||
+          (params.topic || 'Your Story').split(/\s+/).slice(0, 5).join(' ')
       ).trim();
+      const altOne = String(rawHeadline.alternative || rawOptions[1] || '').trim();
+      const combinedOptions = Array.from(
+        new Set(
+          [fallbackPrimary, altOne, ...rawOptions].map((s) => s.trim()).filter(Boolean)
+        )
+      ).slice(0, 3);
+      while (combinedOptions.length < 3) {
+        if (combinedOptions.length === 1) {
+          const words = fallbackPrimary.split(/\s+/);
+          combinedOptions.push(words.length > 2 ? words.slice(0, 3).join(' ') : `${fallbackPrimary}!`);
+        } else {
+          combinedOptions.push(`${params.nicheName || heuristicNiche}: ${fallbackPrimary.split(/\s+/).slice(0, 3).join(' ')}`.slice(0, 48));
+        }
+      }
+      const primaryHeadline = combinedOptions[0] || fallbackPrimary;
 
       let finalPrompt = stripArtificialCliches(
         String(obj.finalPrompt || obj.prompt || '').trim()
@@ -457,7 +489,9 @@ Current prompt: ${finalPrompt}`,
       const bp = THUMBNAIL_NICHE_BLUEPRINTS[detectedNiche];
       const headlineRecommendation: HeadlineRecommendation = {
         primary: primaryHeadline,
-        alternative: String(rawHeadline.alternative || '').trim() || undefined,
+        alternative: combinedOptions[1] || String(rawHeadline.alternative || '').trim() || undefined,
+        alternatives: combinedOptions.slice(1),
+        headlineOptions: combinedOptions,
         placement: String(rawHeadline.placement || 'Clean negative space opposite the focal subject').trim(),
         contrastStyle: String(rawHeadline.contrastStyle || 'High-contrast bold sans-serif text matching the backdrop').trim(),
       };
@@ -471,9 +505,11 @@ Current prompt: ${finalPrompt}`,
         styleName: params.nicheName || bp.styleName,
         accentHex: typeof obj.accentHex === 'string' ? obj.accentHex : bp.defaultAccentHex,
         headlineRecommendation,
+        headlineOptions: combinedOptions,
         ideas: [
           {
             headline: headlineRecommendation.primary,
+            headlineOptions: combinedOptions,
             accent: typeof obj.accentHex === 'string' ? obj.accentHex : bp.defaultAccentHex,
             prompt: finalPrompt,
             compactPrompt,

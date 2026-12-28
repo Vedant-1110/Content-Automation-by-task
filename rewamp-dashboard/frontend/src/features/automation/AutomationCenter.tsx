@@ -14,7 +14,6 @@ import {
   MessageSquare,
   Play,
   Plus,
-  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -25,15 +24,8 @@ import {
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '../../lib/api';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
-import { Editor as ThumbnailEditor } from '../youtube/Editor';
-import { compose, render as renderYoutubeArt, type Art } from '../youtube/canvas';
-import { Editor as ReelThumbnailEditor, type TrainedPrompt } from '../instagram/Editor';
-import {
-  compose as composeReel,
-  render as renderReelArt,
-  type Art as ReelArt,
-  type AspectRatio,
-} from '../instagram/canvas';
+import { render as renderYoutubeArt, type Art } from '../youtube/canvas';
+import { render as renderReelArt, type Art as ReelArt } from '../instagram/canvas';
 import { EngagementPanel, type DraftEntry } from '../instagram/EngagementPanel';
 import { NicheBriefStudioPanel } from './NicheBriefStudioPanel';
 import { UnifiedCoverStudio } from './UnifiedCoverStudio';
@@ -50,14 +42,6 @@ import type {
 } from './types';
 import '../youtube/workspace.css';
 import '../instagram/workspace.css';
-
-const readFileAsDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
 
 const isFacebookPersonalProfile = (account: Account): boolean => {
   const meta = account.metadata as { accountKind?: string; tokenKind?: string } | null | undefined;
@@ -184,7 +168,7 @@ export function AutomationCenter() {
   // Step 03: Cover & Thumbnail (YouTube Shorts/Video, Instagram Reels, Facebook)
   const [activeThumbPlatform, setActiveThumbPlatform] = useState<'youtube' | 'instagram' | 'facebook'>('youtube');
   const [canvasFormat, setCanvasFormat] = useState<'16:9' | '9:16' | '1:1'>('9:16');
-  const [facebookThumbFormat, setFacebookThumbFormat] = useState<'9:16' | '16:9'>('9:16');
+  const [facebookThumbFormat] = useState<'9:16' | '16:9'>('9:16');
   const [platformThumbs, setPlatformThumbs] = useState<{
     youtube: string;
     instagram: string;
@@ -194,25 +178,11 @@ export function AutomationCenter() {
   const [thumbRefMode, setThumbRefMode] = useState<
     'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default'
   >('keep_layout');
-  const [excludedThumbRefIds, setExcludedThumbRefIds] = useState<string[]>([]);
-  const [focusedThumbRefId, setFocusedThumbRefId] = useState('');
-  const [videoFrames, setVideoFrames] = useState<string[]>([]);
-  const [thumbWarning, setThumbWarning] = useState('');
-  const [detectedThumbNiche, setDetectedThumbNiche] = useState<{
-    id: string;
-    styleName: string;
-  } | null>(null);
-  const [refImageDataUrl, setRefImageDataUrl] = useState('');
-  const [refImageName, setRefImageName] = useState('');
   const [canvasArts, setCanvasArts] = useState<Art[]>([]);
-  const [selectedArtIdx, setSelectedArtIdx] = useState(0);
   const [finalArtIdx, setFinalArtIdx] = useState(-1);
   const [reelArts, setReelArts] = useState<ReelArt[]>([]);
-  const [selectedReelIdx, setSelectedReelIdx] = useState(0);
   const [finalReelIdx, setFinalReelIdx] = useState(-1);
   const [finalThumbnailDataUrl, setFinalThumbnailDataUrl] = useState('');
-  const [trainedPrompts, setTrainedPrompts] = useState<TrainedPrompt[]>([]);
-  const [useTrainedPrompts, setUseTrainedPrompts] = useState(true);
 
   // Step 04: Video & AI Captions
   const [titleOptions, setTitleOptions] = useState<string[]>([]);
@@ -260,11 +230,10 @@ export function AutomationCenter() {
   const busy = Boolean(loader);
 
   const load = async () => {
-    const [workspace, historyRes, briefRes, igPromptsRes, dmRulesRes] = await Promise.all([
+    const [workspace, historyRes, briefRes, dmRulesRes] = await Promise.all([
       apiFetch<{ accounts: Account[] }>('/automation/workspace'),
       apiFetch<{ items: HistoryItem[] }>('/automation/history'),
       apiFetch<{ current: NicheBriefData | null }>('/niche-brief').catch(() => ({ current: null })),
-      apiFetch<{ prompts: TrainedPrompt[] }>('/instagram/prompts').catch(() => ({ prompts: [] })),
       apiFetch<{ rules: Array<{ id: string; name: string; keywords: string[]; resourceLink?: string }> }>('/inbox/automations').catch(() => ({ rules: [] })),
     ]);
 
@@ -274,7 +243,6 @@ export function AutomationCenter() {
       setNicheBrief(briefRes.current);
       setAudience((prev) => prev || briefRes.current?.persona || '');
     }
-    setTrainedPrompts(igPromptsRes.prompts || []);
     setDmRules(dmRulesRes.rules || []);
 
     const defaults = {
@@ -342,31 +310,6 @@ export function AutomationCenter() {
   const effectiveDuration =
     duration === 'custom' ? customDuration.trim() || 'a flexible duration' : duration;
 
-  const resolveRefThumbnail = (ref: Reference): string => {
-    if (ref.thumbnailUrl && /^https?:\/\//i.test(ref.thumbnailUrl)) return ref.thumbnailUrl;
-    const ytMatch = ref.url?.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
-    if (ytMatch?.[1]) return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
-    return '';
-  };
-
-  const refThumbKey = (ref: Reference) => `${ref.platform}:${ref.id}`;
-  const availableThumbRefs = selectedRefs.filter(
-    (r) => Boolean(resolveRefThumbnail(r)) && !excludedThumbRefIds.includes(refThumbKey(r))
-  );
-  const getActiveCreatorThumbUrls = (
-    modeOverride?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default',
-    focusOverride?: string
-  ): string[] => {
-    const activeMode = modeOverride || thumbRefMode;
-    if (activeMode === 'custom_only') return [];
-    if (activeMode === 'merge_refs') {
-      return availableThumbRefs.map(resolveRefThumbnail).filter(Boolean).slice(0, 3);
-    }
-    const targetId = focusOverride ?? focusedThumbRefId;
-    const focused = availableThumbRefs.find((r) => refThumbKey(r) === targetId) || availableThumbRefs[0];
-    return focused ? [resolveRefThumbnail(focused)].filter(Boolean) : [];
-  };
-
   const toggleReference = (ref: Reference) => {
     setErrorMsg('');
     const prevAutoTopic = selectedRefs.map((r) => r.title).join(' + ').slice(0, 140);
@@ -374,7 +317,6 @@ export function AutomationCenter() {
     if (exists) {
       const next = selectedRefs.filter((r) => !(r.id === ref.id && r.platform === ref.platform));
       setSelectedRefs(next);
-      setExcludedThumbRefIds((prev) => prev.filter((k) => k !== refThumbKey(ref)));
       if (!topic.trim() || topic === prevAutoTopic) {
         setTopic(next.map((r) => r.title).join(' + ').slice(0, 140));
       }
@@ -389,7 +331,6 @@ export function AutomationCenter() {
     }
     const next = [...selectedRefs, ref];
     setSelectedRefs(next);
-    setExcludedThumbRefIds((prev) => prev.filter((k) => k !== refThumbKey(ref)));
     if (!topic.trim() || topic === prevAutoTopic) {
       setTopic(next.map((r) => r.title).join(' + ').slice(0, 140));
     }
@@ -666,63 +607,6 @@ export function AutomationCenter() {
     }
   };
 
-  const draftPromptFromScript = async () => {
-    if (!script.trim() && !topic.trim() && !title.trim()) {
-      setErrorMsg('Write or paste your Final Script (or topic) first to draft a thumbnail prompt.');
-      return;
-    }
-    setErrorMsg('');
-    setMessage('');
-    setLoader({
-      title: 'Analyzing Final Script for thumbnail visuals',
-      stages: [
-        'Extracting key scenes, items, numbers & hooks from your script...',
-        `Writing tailored ${canvasFormat} thumbnail prompt...`,
-      ],
-      accent: 'pink',
-    });
-
-    try {
-      const response = await apiFetch<{
-        prompt?: string;
-        headline?: string;
-        detectedNiche?: { id: string; styleName: string };
-      }>('/automation/thumbnail', {
-        method: 'POST',
-        body: JSON.stringify({
-          mode: 'script_prompt',
-          aspectRatio: canvasFormat,
-          brief: {
-            topic,
-            title,
-            script,
-            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
-            audience,
-            voice: tone,
-            language,
-            nicheBrief,
-            refs: selectedRefs,
-          },
-        }),
-      });
-
-      if (response.detectedNiche) {
-        setDetectedThumbNiche(response.detectedNiche);
-      }
-      if (response.prompt) {
-        setCustomCoverPrompt(response.prompt);
-      }
-      if (!title.trim() && response.headline) {
-        setTitle(response.headline);
-      }
-      setMessage('Drafted thumbnail prompt from your Final Script! Review/edit it or click Generate.');
-    } catch (e) {
-      setErrorMsg((e as Error).message);
-    } finally {
-      setLoader(null);
-    }
-  };
-
   const selectThumbPlatform = (plat: 'youtube' | 'instagram' | 'facebook') => {
     setActiveThumbPlatform(plat);
     if (plat === 'youtube') {
@@ -757,242 +641,6 @@ export function AutomationCenter() {
     if (outUrl) {
       setFinalThumbnailDataUrl(outUrl);
       setPlatformThumbs((prev) => ({ ...prev, [targetPlat]: outUrl }));
-    }
-  };
-
-  const applyActiveCoverToAllPlatforms = () => {
-    const active = platformThumbs[activeThumbPlatform] || finalThumbnailDataUrl;
-    if (!active) {
-      setErrorMsg('Generate or select a thumbnail first.');
-      return;
-    }
-    setPlatformThumbs({ youtube: active, instagram: active, facebook: active });
-    setMessage('Applied this thumbnail across YouTube Shorts/Video, Instagram Reels, and Facebook.');
-  };
-
-  const generateAllThreePlatformThumbnails = async () => {
-    setErrorMsg('');
-    setMessage('');
-    const ytFmt: '9:16' | '16:9' = youtube.isShort ? '9:16' : '16:9';
-    const fbFmt: '9:16' | '16:9' = facebookThumbFormat;
-    const neededFormats = Array.from(new Set<'9:16' | '16:9'>([ytFmt, '9:16', fbFmt]));
-
-    setLoader({
-      title: 'Generating platform-specific covers for YouTube, Instagram Reels & Facebook',
-      stages: [
-        'Reading your Final Script visuals & formatting safe zones...',
-        'Rendering native 9:16 (Profile-Grid Safe) & 16:9 artwork via Gemini...',
-        'Applying typography per platform (YouTube Shorts, IG Reels, Facebook)...',
-      ],
-      accent: 'pink',
-    });
-
-    try {
-      setThumbWarning('');
-      const resultsByFormat: Partial<Record<'9:16' | '16:9', string>> = {};
-      let imageWarning = '';
-      const activeThumbUrls = getActiveCreatorThumbUrls();
-      for (const fmt of neededFormats) {
-        const res = await apiFetch<{
-          suggestedPrompt?: string;
-          detectedNiche?: { id: string; styleName: string };
-          warning?: string;
-          ideas?: Array<{
-            i: number;
-            headline: string;
-            image: string;
-            source: string;
-            prompt: string;
-            accent?: string;
-            ratio?: AspectRatio;
-          }>;
-        }>('/automation/thumbnail', {
-          method: 'POST',
-          body: JSON.stringify({
-            mode: customCoverPrompt.trim().length >= 3 ? 'custom' : 'concepts',
-            thumbMode: thumbRefMode,
-            prompt: customCoverPrompt.trim() || undefined,
-            referenceImage: refImageDataUrl || undefined,
-            referenceThumbUrls: activeThumbUrls,
-            aspectRatio: fmt,
-            brief: { topic, title, script, audience, voice: tone, language, nicheBrief, refs: selectedRefs },
-          }),
-        });
-
-        const ideas = res.ideas || [];
-        if (res.detectedNiche) setDetectedThumbNiche(res.detectedNiche);
-        if (res.warning) imageWarning = res.warning;
-        if (!ideas.length) continue;
-
-        if (fmt === '16:9') {
-          const composed = ideas.map((idea) => compose(idea));
-          setCanvasArts(composed);
-          setSelectedArtIdx(0);
-          setFinalArtIdx(0);
-          const rendered = await renderYoutubeArt(composed[0]).catch(() => null);
-          resultsByFormat['16:9'] = rendered?.jpeg || composed[0].image || '';
-        } else {
-          const composed = ideas.map((idea) => composeReel(idea, undefined, '9:16'));
-          setReelArts(composed);
-          setSelectedReelIdx(0);
-          setFinalReelIdx(0);
-          const rendered = await renderReelArt(composed[0]).catch(() => null);
-          resultsByFormat['9:16'] = rendered?.jpeg || composed[0].image || '';
-        }
-        if (!customCoverPrompt.trim() && res.suggestedPrompt) {
-          setCustomCoverPrompt(res.suggestedPrompt);
-        }
-      }
-
-      const nextThumbs = {
-        youtube: resultsByFormat[ytFmt] || platformThumbs.youtube,
-        instagram: resultsByFormat['9:16'] || platformThumbs.instagram,
-        facebook: resultsByFormat[fbFmt] || platformThumbs.facebook,
-      };
-      setPlatformThumbs(nextThumbs);
-      const preview = nextThumbs[activeThumbPlatform] || nextThumbs.youtube || nextThumbs.instagram || nextThumbs.facebook;
-      if (preview) setFinalThumbnailDataUrl(preview);
-      if (imageWarning) setThumbWarning(imageWarning);
-      setMessage(
-        imageWarning
-          ? 'AI image quota unavailable right now — see warning below or use extracted video frame / creator ref base.'
-          : 'Generated matched thumbnails for YouTube, Instagram Reels (grid-safe), and Facebook!'
-      );
-    } catch (e) {
-      setErrorMsg((e as Error).message);
-    } finally {
-      setLoader(null);
-    }
-  };
-
-  const generateThumbnails = async (
-    mode: 'custom' | 'concepts',
-    overrides?: {
-      thumbMode?: 'keep_layout' | 'merge_refs' | 'custom_only' | 'script_default';
-      focusKey?: string;
-    }
-  ) => {
-    const activeThumbUrls = getActiveCreatorThumbUrls(overrides?.thumbMode, overrides?.focusKey);
-    const activeThumbMode = overrides?.thumbMode || thumbRefMode;
-    if (mode === 'custom' && customCoverPrompt.trim().length < 3 && !activeThumbUrls.length) {
-      setErrorMsg('Enter a thumbnail prompt (at least 3 characters) or keep a reference video thumbnail.');
-      return;
-    }
-
-    setErrorMsg('');
-    setMessage('');
-    setThumbWarning('');
-    setLoader({
-      title:
-        mode === 'custom'
-          ? 'Generating custom AI thumbnail'
-          : 'Generating 3 AI thumbnail concepts',
-      stages: [
-        activeThumbUrls.length && refImageDataUrl
-          ? 'Preserving creator layout & swapping your face/topic...'
-          : activeThumbUrls.length
-            ? 'Analyzing creator reference thumbnail layout & lighting...'
-            : refImageDataUrl
-              ? 'Analyzing your reference image + custom prompt...'
-              : 'Crafting high-contrast visual composition prompt...',
-        'Rendering AI background artwork via Gemini / FLUX...',
-        `Preparing editable ${canvasFormat} thumbnail studio...`,
-      ],
-      accent: 'pink',
-    });
-
-    try {
-      const response = await apiFetch<{
-        suggestedPrompt?: string;
-        detectedNiche?: { id: string; styleName: string };
-        warning?: string;
-        ideas?: Array<{
-          i: number;
-          headline: string;
-          image: string;
-          source: string;
-          prompt: string;
-          accent?: string;
-          ratio?: AspectRatio;
-        }>;
-      }>('/automation/thumbnail', {
-        method: 'POST',
-        body: JSON.stringify({
-          mode,
-          thumbMode: activeThumbMode,
-          prompt: customCoverPrompt.trim() || undefined,
-          referenceImage: refImageDataUrl || undefined,
-          referenceThumbUrls: activeThumbUrls,
-          aspectRatio: canvasFormat,
-          brief: {
-            topic,
-            title,
-            script,
-            targetCountry: country === 'WW' ? 'Worldwide' : `${selectedCountryObj.name} (${selectedCountryObj.code})`,
-            audience,
-            voice: tone,
-            language,
-            nicheBrief,
-            refs: selectedRefs,
-          },
-        }),
-      });
-
-      if (response.detectedNiche) {
-        setDetectedThumbNiche(response.detectedNiche);
-      }
-      if (response.suggestedPrompt && (!customCoverPrompt.trim() || activeThumbUrls.length > 0)) {
-        setCustomCoverPrompt(response.suggestedPrompt);
-      }
-
-      const ideas = response.ideas || [];
-      if (!ideas.length) {
-        setErrorMsg('No thumbnail concepts were returned. Please try another prompt.');
-        return;
-      }
-
-      if (canvasFormat === '16:9') {
-        const composed = ideas.map((idea) => compose(idea));
-        if (mode === 'custom') {
-          const nextArts = [composed[0], ...canvasArts.slice(0, 4)];
-          setCanvasArts(nextArts);
-          setSelectedArtIdx(0);
-          setFinalArtIdx(0);
-          await syncFinalThumbnailFromArt(composed[0], '16:9');
-          setMessage('Custom 16:9 thumbnail generated and set as final thumbnail!');
-        } else {
-          setCanvasArts(composed);
-          setSelectedArtIdx(0);
-          setFinalArtIdx(0);
-          await syncFinalThumbnailFromArt(composed[0], '16:9');
-          setMessage(`Generated ${composed.length} 16:9 thumbnail concepts. Pick or edit any concept below.`);
-        }
-      } else {
-        const composed = ideas.map((idea) => composeReel(idea, undefined, canvasFormat));
-        if (mode === 'custom') {
-          const nextReels = [composed[0], ...reelArts.slice(0, 4)];
-          setReelArts(nextReels);
-          setSelectedReelIdx(0);
-          setFinalReelIdx(0);
-          await syncFinalThumbnailFromArt(composed[0], canvasFormat);
-          setMessage(`Custom ${canvasFormat} cover generated and set as final thumbnail!`);
-        } else {
-          setReelArts(composed);
-          setSelectedReelIdx(0);
-          setFinalReelIdx(0);
-          await syncFinalThumbnailFromArt(composed[0], canvasFormat);
-          setMessage(`Generated ${composed.length} ${canvasFormat} cover concepts. Pick or edit any concept below.`);
-        }
-      }
-
-      if (response.warning) {
-        setThumbWarning(response.warning);
-        setMessage('AI image quota unavailable right now — use extracted video frame, reference base, or uploaded photo below.');
-      }
-    } catch (e) {
-      setErrorMsg((e as Error).message);
-    } finally {
-      setLoader(null);
     }
   };
 
@@ -1243,15 +891,8 @@ export function AutomationCenter() {
     setTopic('');
     setScript('');
     setSelectedRefs([]);
-    setExcludedThumbRefIds([]);
-    setFocusedThumbRefId('');
     setThumbRefMode('keep_layout');
-    setVideoFrames([]);
-    setThumbWarning('');
-    setDetectedThumbNiche(null);
     setCustomCoverPrompt('');
-    setRefImageDataUrl('');
-    setRefImageName('');
     setCanvasArts([]);
     setReelArts([]);
     setFinalArtIdx(-1);
@@ -1317,141 +958,6 @@ export function AutomationCenter() {
     setFinalArtIdx(-1);
     setFinalReelIdx(-1);
     setMessage('All thumbnails removed from this video package.');
-  };
-
-  const handleRefImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please choose a valid PNG, JPEG, or WebP image.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMsg('Reference image must be 10 MB or smaller.');
-      return;
-    }
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      setRefImageDataUrl(dataUrl);
-      setRefImageName(file.name);
-      setErrorMsg('');
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    }
-  };
-
-  const applyDataUriToCanvasBackground = async (dataUrl: string, label: string) => {
-    if (!dataUrl) return;
-    if (canvasFormat === '16:9') {
-      const idx = canvasArts.length ? Math.max(selectedArtIdx, 0) : 0;
-      const base = canvasArts.length
-        ? canvasArts
-        : [
-            compose({
-              i: 0,
-              headline: title || topic || 'Your headline',
-              image: dataUrl,
-              source: label,
-              prompt: customCoverPrompt,
-            }),
-          ];
-      const next = base.map((art, i) =>
-        i === idx
-          ? { ...art, image: dataUrl, source: label }
-          : art
-      );
-      setCanvasArts(next);
-      setSelectedArtIdx(idx);
-      setFinalArtIdx(idx);
-      await syncFinalThumbnailFromArt(next[idx], '16:9');
-    } else {
-      const idx = reelArts.length ? Math.max(selectedReelIdx, 0) : 0;
-      const base = reelArts.length
-        ? reelArts
-        : [
-            composeReel(
-              {
-                i: 0,
-                headline: title || topic || 'Your headline',
-                image: dataUrl,
-                source: label,
-                prompt: customCoverPrompt,
-              },
-              undefined,
-              canvasFormat
-            ),
-          ];
-      const next = base.map((art, i) =>
-        i === idx
-          ? { ...art, image: dataUrl, source: label }
-          : art
-      );
-      setReelArts(next);
-      setSelectedReelIdx(idx);
-      setFinalReelIdx(idx);
-      await syncFinalThumbnailFromArt(next[idx], canvasFormat);
-    }
-    setThumbWarning('');
-    setMessage(`Loaded "${label}" onto the ${canvasFormat} thumbnail canvas!`);
-  };
-
-  const applyRefImageToCanvasBackground = async () => {
-    if (!refImageDataUrl) return;
-    await applyDataUriToCanvasBackground(refImageDataUrl, refImageName || 'Reference Photo');
-  };
-
-  const loadCreatorThumbIntoCanvas = async (ref: Reference) => {
-    const thumbUrl = resolveRefThumbnail(ref);
-    if (!thumbUrl) return;
-    setErrorMsg('');
-    setLoader({
-      title: 'Loading creator reference cover cleanly',
-      stages: [`Formatting reference cover into crisp ${canvasFormat} backdrop...`],
-      accent: 'pink',
-    });
-    try {
-      const res = await apiFetch<{ image: string }>('/automation/proxy-image', {
-        method: 'POST',
-        body: JSON.stringify({ imageUrl: thumbUrl, aspectRatio: canvasFormat }),
-      });
-      await applyDataUriToCanvasBackground(res.image, `Creator Ref: ${ref.title.slice(0, 28)}`);
-    } catch (e) {
-      setErrorMsg((e as Error).message);
-    } finally {
-      setLoader(null);
-    }
-  };
-
-  const extractFramesFromUploadedVideo = async () => {
-    if (!video && !videoUrl.trim()) {
-      setErrorMsg('Upload a video or paste a public video URL in Step 04 first.');
-      return;
-    }
-    setErrorMsg('');
-    setLoader({
-      title: 'Extracting crisp frames from your video',
-      stages: ['Capturing high-contrast keyframes with FFmpeg...'],
-      accent: 'indigo',
-    });
-    try {
-      const res = await apiFetch<{ frames: string[] }>('/automation/extract-frame', {
-        method: 'POST',
-        body: JSON.stringify({
-          video: video || undefined,
-          videoUrl: video ? undefined : videoUrl.trim(),
-          aspectRatio: canvasFormat,
-        }),
-      });
-      setVideoFrames(res.frames || []);
-      if (res.frames?.[0]) {
-        await applyDataUriToCanvasBackground(res.frames[0], 'Video Frame 1');
-      }
-    } catch (e) {
-      setErrorMsg((e as Error).message);
-    } finally {
-      setLoader(null);
-    }
   };
 
   const copyScriptText = async (key: string, text: string) => {
@@ -1633,34 +1139,6 @@ export function AutomationCenter() {
     setErrorMsg('');
     setStep(2);
   };
-
-  const editorArts = canvasArts.length
-    ? canvasArts
-    : [
-        compose({
-          i: 0,
-          headline: title || topic || 'Your headline',
-          image: '',
-          source: 'Automation Center',
-          prompt: '',
-        }),
-      ];
-
-  const reelEditorArts = reelArts.length
-    ? reelArts
-    : [
-        composeReel(
-          {
-            i: 0,
-            headline: title || topic || 'Your headline',
-            image: '',
-            source: 'Automation Center',
-            prompt: '',
-          },
-          undefined,
-          canvasFormat === '1:1' ? '1:1' : '9:16'
-        ),
-      ];
 
   const instagramDraftEntries: DraftEntry[] = history
     .filter((h) => h.platform === 'INSTAGRAM' || Boolean(h.results?.instagram))
@@ -1876,7 +1354,7 @@ export function AutomationCenter() {
                 disabled={busy}
                 onClick={() => {
                   if (hasPreferences === false) {
-                    setStep(typeof draft.step === 'number' && draft.step < 5 ? draft.step : 1);
+                    setStep(1);
                     return;
                   }
                   setTopic('');
@@ -2048,7 +1526,7 @@ export function AutomationCenter() {
                               if (!isSelected && selectedRefs.length < 3) toggleReference(ref);
                               setTopic(ref.title);
                               if (!title.trim()) setTitle(ref.title);
-                              setStep(typeof draft.step === 'number' && draft.step < 5 ? draft.step : 1);
+                              setStep(1);
                             }}
                             className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
                           >

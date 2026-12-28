@@ -13,9 +13,11 @@ const ApproverDashboard = lazy(() => import('../features/approvals/ApproverDashb
 const CreatePage = lazy(() => import('../features/composer/CreatePage').then((m) => ({ default: m.CreatePage })));
 const ComposerPage = lazy(() => import('../features/composer/ComposerPage').then((m) => ({ default: m.ComposerPage })));
 const ContentPage = lazy(() => import('../features/content/ContentPage').then((m) => ({ default: m.ContentPage })));
+const DraftsPage = lazy(() => import('../features/content/DraftsPage').then((m) => ({ default: m.DraftsPage })));
 const HomePage = lazy(() => import('../features/overview/HomePage').then((m) => ({ default: m.HomePage })));
 const InboxPage = lazy(() => import('../features/inbox/InboxPage').then((m) => ({ default: m.InboxPage })));
 const InsightsPage = lazy(() => import('../features/strategy/InsightsPage').then((m) => ({ default: m.InsightsPage })));
+const NichesPage = lazy(() => import('../features/niches/NichesPage').then((m) => ({ default: m.NichesPage })));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 function RouteFallback() {
@@ -139,14 +141,16 @@ export function AppRoutes() {
                 <Route path="create" element={<CreatePage />} />
                 <Route path="composer" element={<ComposerPage />} />
                 <Route path="composer/:id" element={<ComposerPage />} />
+                <Route path="drafts" element={<DraftsPage />} />
                 <Route path="content" element={<ContentPage />} />
                 <Route path="inbox" element={<InboxPage />} />
                 <Route path="insights" element={<InsightsPage />} />
+                <Route path="niches" element={<NichesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 {/* Legacy route redirects & fallbacks */}
                 <Route path="automation" element={<Navigate to="/dashboard/create" replace />} />
                 <Route path="trends" element={<TrendDiscoveryPage />} />
-                <Route path="niche-brief" element={<Navigate to="/dashboard/settings?tab=niches" replace />} />
+                <Route path="niche-brief" element={<Navigate to="/dashboard/niches" replace />} />
                 <Route path="strategy" element={<Navigate to="/dashboard/insights?tab=strategy" replace />} />
                 <Route path="calendar" element={<Navigate to="/dashboard/content?tab=calendar" replace />} />
                 <Route path="analytics" element={<Navigate to="/dashboard/insights?tab=performance" replace />} />

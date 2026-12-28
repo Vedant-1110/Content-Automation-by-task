@@ -231,7 +231,9 @@ router.post('/automations/:id/test', async (req: AuthRequest, res: Response): Pr
       res.status(404).json({ error: 'Automation rule not found.' });
       return;
     }
-    const account = await prisma.socialAccount.findUnique({ where: { id: rule.socialAccountId } });
+    const account = await prisma.socialAccount.findFirst({
+      where: { id: rule.socialAccountId, workspaceId: req.user!.workspaceId },
+    });
     if (!account) {
       res.status(404).json({ error: 'Connected account not found.' });
       return;

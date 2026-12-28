@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { ScoutingLoader } from '../../components/ui/ScoutingLoader';
 import { VideoAnalyticsHoverCard } from '../../components/ui/VideoAnalyticsHoverCard';
@@ -23,6 +24,7 @@ const fmt = (n = 0) =>
       : String(n);
 
 export function TrendingReelsPanel() {
+  const navigate = useNavigate();
   const [niche, setNiche] = useState('finance');
   const [custom, setCustom] = useState('');
   const [mode, setMode] = useState<'top' | 'recent'>('top');
@@ -170,7 +172,7 @@ export function TrendingReelsPanel() {
 
       {!loading && hasLoaded && !error && !reels.length && (
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          {isLive
+          {provider !== 'unconfigured'
             ? 'No Instagram Reels returned for this hashtag.'
             : 'Configure APIFY_API_TOKEN to load live Instagram trend data.'}
         </p>
@@ -209,18 +211,34 @@ export function TrendingReelsPanel() {
               <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-3">
                 {reel.caption || 'No caption'}
               </p>
-              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-auto">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-auto pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
                 <span>👁️ {fmt(reel.view_count)}</span>
                 <span>❤️ {fmt(reel.like_count)}</span>
                 <span>💬 {fmt(reel.comments_count)}</span>
-                <a
-                  href={reel.permalink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ml-auto text-pink-600 hover:underline"
-                >
-                  Watch ↗
-                </a>
+                <div className="ml-auto flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/dashboard/composer', {
+                        state: {
+                          initialTopic: (reel.caption || `Instagram Reel inspiration #${index + 1}`).slice(0, 140),
+                          section: 'script',
+                        },
+                      })
+                    }
+                    className="font-semibold text-[var(--qs-accent)] hover:underline"
+                  >
+                    Use idea →
+                  </button>
+                  <a
+                    href={reel.permalink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-pink-600 hover:underline"
+                  >
+                    Watch ↗
+                  </a>
+                </div>
               </div>
             </div>
             </VideoAnalyticsHoverCard>

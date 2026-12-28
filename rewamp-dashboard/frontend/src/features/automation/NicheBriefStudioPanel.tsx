@@ -151,7 +151,7 @@ export function NicheBriefStudioPanel({
             </button>
           )}
           <Link
-            to="/dashboard/niche-brief"
+            to="/dashboard/niches"
             className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5"
           >
             Full Page <ExternalLink className="h-3 w-3" />

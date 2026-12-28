@@ -9,8 +9,11 @@ export function InsightsPage() {
   const activeTab = searchParams.get('tab') === 'strategy' ? 'strategy' : 'performance';
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Insights" />
+    <div className="space-y-6">
+      <PageHeader
+        title="Insights & Strategy"
+        subtitle="Track real channel performance over time and refine your content pillars and keywords."
+      />
 
       <Tabs
         activeId={activeTab}

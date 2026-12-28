@@ -35,6 +35,8 @@ export function ComposerPage() {
     initialVideoUrl?: string;
     initialVideoName?: string;
     initialVideoSize?: number;
+    nicheId?: string;
+    nicheName?: string;
     section?: ComposerSectionId;
   };
 
@@ -47,6 +49,8 @@ export function ComposerPage() {
     videoUrl: navState.initialVideoUrl || '',
     videoName: navState.initialVideoName || '',
     videoSize: navState.initialVideoSize,
+    nicheId: navState.nicheId,
+    nicheName: navState.nicheName || DEFAULT_COMPOSER_STATE.nicheName,
     lastOpenSection: navState.section || 'script',
   }));
 
@@ -69,15 +73,39 @@ export function ComposerPage() {
   const saveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    apiFetch<{ profiles?: Array<{ id: string; profileName: string; category?: string; isActiveProfile?: boolean }> }>(
-      '/niche-brief/profiles'
-    )
+    apiFetch<{
+      profiles?: Array<{
+        id: string;
+        profileId?: string;
+        profileName: string;
+        category?: string;
+        isActiveProfile?: boolean;
+        metadata?: { language?: string; tone?: string } | null;
+      }>;
+    }>('/niche-brief/profiles')
       .then((res) => {
         const list = res.profiles || [];
         setNicheProfiles(list);
-        const active = list.find((p) => p.isActiveProfile) || list[0];
-        if (active && draft.nicheName === 'Default Niche') {
-          setDraft((prev) => ({ ...prev, nicheName: active.profileName || active.category || prev.nicheName }));
+        const preferred =
+          (navState.nicheId &&
+            list.find((p) => p.profileId === navState.nicheId || p.id === navState.nicheId)) ||
+          list.find((p) => p.isActiveProfile) ||
+          list[0];
+        if (preferred && !id) {
+          setDraft((prev) => ({
+            ...prev,
+            nicheId: prev.nicheId || preferred.profileId || preferred.id,
+            nicheName:
+              prev.nicheName === 'Default Niche'
+                ? preferred.profileName || preferred.category || prev.nicheName
+                : prev.nicheName,
+            ...(preferred.metadata?.language && prev.language === DEFAULT_COMPOSER_STATE.language
+              ? { language: preferred.metadata.language }
+              : {}),
+            ...(preferred.metadata?.tone && prev.tone === DEFAULT_COMPOSER_STATE.tone
+              ? { tone: preferred.metadata.tone }
+              : {}),
+          }));
         }
       })
       .catch(() => {});
@@ -120,6 +148,19 @@ export function ComposerPage() {
           videoSize: (rawBody.videoSize as number) || prev.videoSize,
           thumbnailUrl:
             (rawBody.thumbnailUrl as string) || (rawBody.thumbnail as string) || prev.thumbnailUrl,
+          thumbnailBaseUrl: (rawBody.thumbnailBaseUrl as string) || prev.thumbnailBaseUrl,
+          thumbnailHeadline: (rawBody.thumbnailHeadline as string) || prev.thumbnailHeadline,
+          thumbnailHeadlineOptions: Array.isArray(rawBody.thumbnailHeadlineOptions)
+            ? (rawBody.thumbnailHeadlineOptions as string[])
+            : prev.thumbnailHeadlineOptions,
+          thumbnailOverlay:
+            rawBody.thumbnailOverlay && typeof rawBody.thumbnailOverlay === 'object'
+              ? (rawBody.thumbnailOverlay as ComposerDraftState['thumbnailOverlay'])
+              : prev.thumbnailOverlay,
+          thumbnailSource:
+            rawBody.thumbnailSource === 'manual' || rawBody.thumbnailSource === 'ai'
+              ? rawBody.thumbnailSource
+              : prev.thumbnailSource,
           thumbnailPrompt: (rawBody.thumbnailPrompt as string) || prev.thumbnailPrompt,
           scriptSources: Array.isArray(rawBody.scriptSources)
             ? (rawBody.scriptSources as ComposerDraftState['scriptSources'])
@@ -454,7 +495,7 @@ export function ComposerPage() {
       <div className="grid grid-cols-1 lg:grid-cols-[190px_minmax(0,1fr)_280px] gap-6 items-start">
         {/* Left Rail */}
         <nav aria-label="Composer sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-1">
-          {SECTIONS.map((sec) => {
+          {SECTIONS.map((sec, idx) => {
             const active = activeSection === sec.id;
             const st = sectionStatus[sec.id];
             return (
@@ -462,13 +503,16 @@ export function ComposerPage() {
                 key={sec.id}
                 type="button"
                 onClick={() => switchSection(sec.id)}
-                className={`flex items-center justify-between gap-2 whitespace-nowrap rounded-[var(--qs-radius-control)] px-3 py-2 text-sm font-medium transition-colors min-h-[40px] ${
+                className={`flex items-center justify-between gap-2 whitespace-nowrap rounded-[var(--qs-radius-control)] border-2 px-3 py-2 text-sm font-medium transition-colors min-h-[40px] ${
                   active
-                    ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-semibold'
-                    : 'text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)]'
+                    ? 'border-[var(--qs-divider)] bg-[var(--qs-primary-fill)] text-[var(--qs-primary-fg)] font-semibold shadow-[var(--qs-shadow-sm)]'
+                    : 'border-transparent text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)]'
                 }`}
               >
-                <span>{sec.label}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[11px] opacity-65">{idx + 1}.</span>
+                  <span>{sec.label}</span>
+                </span>
                 {st === 'done' && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--qs-success)] shrink-0" />}
                 {st === 'needs_update' && (
                   <AlertCircle className="h-3.5 w-3.5 text-[var(--qs-warning)] shrink-0" />
@@ -477,10 +521,20 @@ export function ComposerPage() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setPublishOpen(true)}
+            className="flex items-center justify-between gap-2 whitespace-nowrap rounded-[var(--qs-radius-control)] px-3 py-2 text-sm font-medium text-[var(--qs-accent)] hover:bg-[var(--qs-accent-soft)] transition-colors min-h-[40px]"
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="text-[11px] opacity-75">7.</span>
+              <span>Review &amp; Publish</span>
+            </span>
+          </button>
         </nav>
 
         {/* Centre Active Section */}
-        <section className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5">
+        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6">
           {activeSection === 'idea' && (
             <IdeaFinderSection
               nicheId={draft.nicheId}
@@ -544,8 +598,8 @@ export function ComposerPage() {
         </section>
 
         {/* Right Rail Preview & Blockers */}
-        <aside className="hidden lg:block space-y-4">
-          <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-3">
+        <aside className="hidden lg:block space-y-5">
+          <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--qs-text-secondary)]">
               Preview
             </h3>
@@ -569,7 +623,7 @@ export function ComposerPage() {
           </div>
 
           {blockers.length > 0 && (
-            <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 space-y-2">
+            <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-yellow)] p-4 space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--qs-text-secondary)]">
                 Still needed
               </h3>

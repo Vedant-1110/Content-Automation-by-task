@@ -5,7 +5,7 @@
     "main": "index.js",
     "scripts": {
         "typecheck": "tsc --noEmit",
-        "build": "tsc",
+        "build": "tsc && node -e \"require('node:fs').cpSync('src/generated','dist/generated',{recursive:true})\"",
         "dev": "tsx watch src/index.ts",
         "start": "node dist/index.js",
         "trending:generate": "prisma generate --schema=prisma/trending/schema.prisma",
