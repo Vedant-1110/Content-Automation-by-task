@@ -475,15 +475,18 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
             },
           });
 
-          if (!existingFbMsg && c.from?.id !== account.externalId && c.message) {
-            void processMetaCommentEvent({
+          if (c.from?.id !== account.externalId && c.message) {
+            await processMetaCommentEvent({
               platform: 'FACEBOOK',
               accountExternalId: account.externalId,
               commentId: c.id,
               postId: post.id,
               commentText: c.message,
               commenterName: authorName,
-            }).catch(() => {});
+              publishedAt,
+            }).catch((err) => {
+              console.warn('[FacebookSync] Comment-to-DM error:', (err as Error).message);
+            });
           }
           if (c.from?.id !== account.externalId) {
             await processAutomaticReply({

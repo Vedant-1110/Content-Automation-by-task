@@ -429,8 +429,22 @@ router.get('/home', async (req: AuthRequest, res: Response): Promise<void> => {
         ) j ON true
         WHERE c."workspaceId" = ${workspaceId}
           AND c.status = 'SCHEDULED'
+          AND c."scheduledFor" IS NOT NULL
+          AND c."scheduledFor" > NOW()
           AND c.title NOT LIKE '__COMMENT_%'
-        ORDER BY COALESCE(c."scheduledFor", c."updatedAt") ASC
+          AND NOT (
+            j.parsed IS NOT NULL
+            AND jsonb_typeof(j.parsed->'results') = 'object'
+            AND EXISTS (
+              SELECT 1 FROM jsonb_each(j.parsed->'results') r
+              WHERE r.value->>'status' = 'success'
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM jsonb_each(j.parsed->'results') r
+              WHERE r.value->>'status' = 'scheduled'
+            )
+          )
+        ORDER BY c."scheduledFor" ASC
         LIMIT 5
       `,
       prisma.contentDraft.count({

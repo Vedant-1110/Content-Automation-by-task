@@ -10,6 +10,7 @@ import {
 import { DEFAULT_TRENDING_REGION, redactProviderSecrets } from '../trending/types.js';
 import { runAllTrendingIngestion } from '../trending/autoRefresh.js';
 import { emitNotification } from '../services/notification.service.js';
+import { getTrendingApiPrisma } from '../utils/trendingPrisma.js';
 
 const router = Router();
 
@@ -49,6 +50,93 @@ router.get('/feed', async (req: AuthRequest, res: Response) => {
   res.json({ ok: true, ...result });
 });
 
+router.get('/item-history', async (req: AuthRequest, res: Response) => {
+  try {
+    const externalId = String(req.query.externalId || req.query.id || '').trim();
+    const platformRaw = String(req.query.platform || '').trim().toUpperCase();
+    const range = String(req.query.range || '7d').toLowerCase();
+    if (!externalId) {
+      res.status(400).json({ error: 'externalId is required' });
+      return;
+    }
+
+    const db = getTrendingApiPrisma();
+    if (!db) {
+      res.json({ ok: true, snapshots: [], hasEnoughHistory: false });
+      return;
+    }
+
+    const now = Date.now();
+    const cutoff =
+      range === '24h'
+        ? new Date(now - 24 * 3600_000)
+        : range === '7d'
+          ? new Date(now - 7 * 86_400_000)
+          : range === '30d'
+            ? new Date(now - 30 * 86_400_000)
+            : undefined;
+
+    const platformFilter =
+      platformRaw === 'YOUTUBE' || platformRaw === 'INSTAGRAM' || platformRaw === 'FACEBOOK'
+        ? platformRaw
+        : undefined;
+
+    const items = await db.trendItem.findMany({
+      where: {
+        externalId,
+        ...(platformFilter ? { platform: platformFilter } : {}),
+      },
+      select: {
+        id: true,
+        snapshots: {
+          where: cutoff ? { capturedAt: { gte: cutoff } } : undefined,
+          orderBy: { capturedAt: 'asc' },
+          take: 120,
+          select: {
+            views: true,
+            likes: true,
+            comments: true,
+            capturedAt: true,
+          },
+        },
+      },
+    });
+
+    const merged = items.flatMap((it) => it.snapshots);
+    merged.sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime());
+
+    const snapshots: Array<{
+      capturedAt: string;
+      views: number;
+      likes: number;
+      comments: number;
+      viewsGained: number;
+    }> = [];
+
+    for (const snap of merged) {
+      const views = Number(snap.views || 0);
+      const prev = snapshots[snapshots.length - 1];
+      const ts = snap.capturedAt.toISOString();
+      if (prev && prev.capturedAt === ts) continue;
+      snapshots.push({
+        capturedAt: ts,
+        views,
+        likes: Number(snap.likes || 0),
+        comments: Number(snap.comments || 0),
+        viewsGained: prev ? views - prev.views : 0,
+      });
+    }
+
+    res.json({
+      ok: true,
+      snapshots,
+      hasEnoughHistory: snapshots.length >= 2,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load item view history' });
+  }
+});
+
 router.get('/keywords', async (req: AuthRequest, res: Response) => {
   const result = await queryTrendingKeywords({
     keyword: typeof req.query.keyword === 'string' ? req.query.keyword : undefined,
@@ -59,6 +147,93 @@ router.get('/keywords', async (req: AuthRequest, res: Response) => {
   });
 
   res.json({ ok: true, ...result });
+});
+
+router.get('/item-history', async (req: AuthRequest, res: Response) => {
+  try {
+    const externalId = String(req.query.externalId || req.query.id || '').trim();
+    const platformRaw = String(req.query.platform || '').trim().toUpperCase();
+    const range = String(req.query.range || '7d').toLowerCase();
+    if (!externalId) {
+      res.status(400).json({ error: 'externalId is required' });
+      return;
+    }
+
+    const db = getTrendingApiPrisma();
+    if (!db) {
+      res.json({ ok: true, snapshots: [], hasEnoughHistory: false });
+      return;
+    }
+
+    const now = Date.now();
+    const cutoff =
+      range === '24h'
+        ? new Date(now - 24 * 3600_000)
+        : range === '7d'
+          ? new Date(now - 7 * 86_400_000)
+          : range === '30d'
+            ? new Date(now - 30 * 86_400_000)
+            : undefined;
+
+    const platformFilter =
+      platformRaw === 'YOUTUBE' || platformRaw === 'INSTAGRAM' || platformRaw === 'FACEBOOK'
+        ? platformRaw
+        : undefined;
+
+    const items = await db.trendItem.findMany({
+      where: {
+        externalId,
+        ...(platformFilter ? { platform: platformFilter } : {}),
+      },
+      select: {
+        id: true,
+        snapshots: {
+          where: cutoff ? { capturedAt: { gte: cutoff } } : undefined,
+          orderBy: { capturedAt: 'asc' },
+          take: 120,
+          select: {
+            views: true,
+            likes: true,
+            comments: true,
+            capturedAt: true,
+          },
+        },
+      },
+    });
+
+    const merged = items.flatMap((it) => it.snapshots);
+    merged.sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime());
+
+    const snapshots: Array<{
+      capturedAt: string;
+      views: number;
+      likes: number;
+      comments: number;
+      viewsGained: number;
+    }> = [];
+
+    for (const snap of merged) {
+      const views = Number(snap.views || 0);
+      const prev = snapshots[snapshots.length - 1];
+      const ts = snap.capturedAt.toISOString();
+      if (prev && prev.capturedAt === ts) continue;
+      snapshots.push({
+        capturedAt: ts,
+        views,
+        likes: Number(snap.likes || 0),
+        comments: Number(snap.comments || 0),
+        viewsGained: prev ? views - prev.views : 0,
+      });
+    }
+
+    res.json({
+      ok: true,
+      snapshots,
+      hasEnoughHistory: snapshots.length >= 2,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load item view history' });
+  }
 });
 
 router.post('/refresh', async (req: AuthRequest, res: Response) => {

@@ -1,4 +1,11 @@
-export type ComposerSectionId = 'idea' | 'personalize' | 'script' | 'video' | 'thumbnail' | 'details';
+export type ComposerSectionId =
+  | 'idea'
+  | 'personalize'
+  | 'script'
+  | 'video'
+  | 'thumbnail'
+  | 'thumbnail_studio'
+  | 'details';
 
 export interface ComposerDraftState {
   id?: string;
@@ -39,6 +46,7 @@ export interface ComposerDraftState {
   videoSize?: number;
   thumbnailUrl: string;
   thumbnailBaseUrl?: string;
+  thumbnailProject?: string;
   thumbnailHeadline?: string;
   thumbnailHeadlineOptions?: string[];
   thumbnailOverlay?: {

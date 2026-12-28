@@ -534,9 +534,15 @@ export function HomePage() {
       {!data?.isFirstTimeUser && checklistSection}
 
       {/* Main Workspace Grid: Drafts + Upcoming Schedule */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
+      <div
+        className={`grid grid-cols-1 gap-6 ${
+          data?.upcomingSchedule && data.upcomingSchedule.length > 0
+            ? 'lg:grid-cols-[1.85fr_1fr]'
+            : ''
+        }`}
+      >
         {/* D. Continue Where You Left Off */}
-        <section className="lg:col-span-2 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
+        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[var(--qs-text)]">
@@ -631,6 +637,7 @@ export function HomePage() {
         </section>
 
         {/* E. Upcoming Schedule */}
+        {data?.upcomingSchedule && data.upcomingSchedule.length > 0 && (
         <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -645,22 +652,7 @@ export function HomePage() {
             </Link>
           </div>
 
-          {!data?.upcomingSchedule.length ? (
-            <div className="rounded-lg border border-dashed border-black/15 dark:border-white/15 p-5 text-center space-y-2">
-              <Calendar className="mx-auto h-5 w-5 text-[var(--qs-text-secondary)]" />
-              <p className="text-xs text-[var(--qs-text-secondary)]">
-                No scheduled posts right now. Queue a post from the Composer or Content Calendar.
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => navigate('/dashboard/content?tab=calendar')}
-              >
-                Open Calendar
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
+          <div className="space-y-2.5">
               {data.upcomingSchedule.map((item) => (
                 <Link
                   key={item.id}
@@ -691,8 +683,8 @@ export function HomePage() {
                 </Link>
               ))}
             </div>
-          )}
         </section>
+        )}
       </div>
 
       {/* G. Performance Overview + F. Recent Activity */}

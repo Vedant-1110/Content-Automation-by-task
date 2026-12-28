@@ -13,6 +13,7 @@ import { PersonalizeSection } from './sections/PersonalizeSection';
 import { ScriptSection } from './sections/ScriptSection';
 import { VideoSection } from './sections/VideoSection';
 import { ThumbnailSection } from './sections/ThumbnailSection';
+import { ThumbnailStudioSection } from './sections/ThumbnailStudioSection';
 import { PostDetailsSection } from './sections/PostDetailsSection';
 import { PublishSheet } from './PublishSheet';
 
@@ -22,6 +23,7 @@ const SECTIONS: Array<{ id: ComposerSectionId; label: string }> = [
   { id: 'script', label: 'Script' },
   { id: 'video', label: 'Video' },
   { id: 'thumbnail', label: 'Thumbnail' },
+  { id: 'thumbnail_studio', label: 'Thumbnail Studio' },
   { id: 'details', label: 'Post details' },
 ];
 
@@ -149,6 +151,7 @@ export function ComposerPage() {
           thumbnailUrl:
             (rawBody.thumbnailUrl as string) || (rawBody.thumbnail as string) || prev.thumbnailUrl,
           thumbnailBaseUrl: (rawBody.thumbnailBaseUrl as string) || prev.thumbnailBaseUrl,
+          thumbnailProject: (rawBody.thumbnailProject as string) || prev.thumbnailProject,
           thumbnailHeadline: (rawBody.thumbnailHeadline as string) || prev.thumbnailHeadline,
           thumbnailHeadlineOptions: Array.isArray(rawBody.thumbnailHeadlineOptions)
             ? (rawBody.thumbnailHeadlineOptions as string[])
@@ -468,7 +471,19 @@ export function ComposerPage() {
             <select
               aria-label="Niche Brief"
               value={draft.nicheName}
-              onChange={(e) => updateDraft({ nicheName: e.target.value })}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                const matched = nicheProfiles.find(
+                  (p) => (p.profileName || p.category || 'Niche Brief') === nextName
+                );
+                const nextId = matched?.id;
+                updateDraft({ nicheId: nextId, nicheName: nextName });
+                window.dispatchEvent(
+                  new CustomEvent('rewamp:niche-changed', {
+                    detail: { nicheId: nextId, nicheName: nextName },
+                  })
+                );
+              }}
               className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5"
             >
               {nicheProfiles.map((p) => {
@@ -491,7 +506,55 @@ export function ComposerPage() {
         </div>
       )}
 
-      {/* 3-Column Composer Workspace */}
+      {/* Dedicated Full-Width Thumbnail Studio Workspace */}
+      {activeSection === 'thumbnail_studio' ? (
+        <div className="space-y-3">
+          <nav aria-label="Composer steps" className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {SECTIONS.map((sec, idx) => {
+              const active = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => switchSection(sec.id)}
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-[var(--qs-radius-control)] border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[var(--qs-divider)] bg-[var(--qs-primary-fill)] text-[var(--qs-primary-fg)] font-semibold'
+                      : 'border-transparent text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)]'
+                  }`}
+                >
+                  <span className="opacity-65">{idx + 1}.</span>
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setPublishOpen(true)}
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-[var(--qs-radius-control)] px-2.5 py-1.5 text-xs font-medium text-[var(--qs-accent)] hover:bg-[var(--qs-accent-soft)] transition-colors"
+            >
+              <span className="opacity-75">{SECTIONS.length + 1}.</span>
+              <span>Review &amp; Publish</span>
+            </button>
+          </nav>
+
+          <ThumbnailStudioSection
+            draft={draft}
+            onChange={updateDraft}
+            onGoToThumbnail={() => switchSection('thumbnail')}
+          />
+
+          <div className="flex items-center justify-between pt-1">
+            <Button variant="secondary" size="sm" onClick={() => switchSection('thumbnail')}>
+              Back to Thumbnail
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => switchSection('details')}>
+              Continue to Post Details
+            </Button>
+          </div>
+        </div>
+      ) : (
+      /* 3-Column Composer Workspace */
       <div className="grid grid-cols-1 lg:grid-cols-[190px_minmax(0,1fr)_280px] gap-6 items-start">
         {/* Left Rail */}
         <nav aria-label="Composer sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-1">
@@ -527,7 +590,7 @@ export function ComposerPage() {
             className="flex items-center justify-between gap-2 whitespace-nowrap rounded-[var(--qs-radius-control)] px-3 py-2 text-sm font-medium text-[var(--qs-accent)] hover:bg-[var(--qs-accent-soft)] transition-colors min-h-[40px]"
           >
             <span className="flex items-center gap-1.5">
-              <span className="text-[11px] opacity-75">7.</span>
+              <span className="text-[11px] opacity-75">{SECTIONS.length + 1}.</span>
               <span>Review &amp; Publish</span>
             </span>
           </button>
@@ -644,6 +707,7 @@ export function ComposerPage() {
           )}
         </aside>
       </div>
+      )}
 
       {/* Mobile Preview Sheet */}
       <Sheet open={previewOpenMobile} onClose={() => setPreviewOpenMobile(false)} title="Preview">

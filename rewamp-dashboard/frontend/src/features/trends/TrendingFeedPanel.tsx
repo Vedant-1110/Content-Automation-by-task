@@ -257,6 +257,8 @@ export function TrendingFeedPanel() {
             <VideoAnalyticsHoverCard
               key={item.id}
               data={{
+                id: item.id,
+                externalId: item.externalId,
                 title: item.title,
                 platform: item.platform,
                 viewCount: Number(item.views || 0),

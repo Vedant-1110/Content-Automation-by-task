@@ -5,6 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { z } from 'zod';
 import { prisma, withDbRetry } from '../utils/prisma.js';
+import { appendHashtagsToText } from '../utils/hashtags.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
@@ -1216,7 +1217,7 @@ async function publish(req: AuthRequest, res: Response) {
         const result = await uploadYouTubeVideo({
           socialAccountId: a.id,
           title: input.title,
-          description: input.description,
+          description: appendHashtagsToText(input.description, input.hashtags),
           tags: target.tags.length ? target.tags : input.tags,
           categoryId: target.categoryId,
           privacyStatus: effectivePrivacy,
@@ -1250,7 +1251,7 @@ async function publish(req: AuthRequest, res: Response) {
         const target = input.targets.instagram!;
         const a = await account(req, target.accountId, 'INSTAGRAM');
         if (!publicVideoUrl) throw new Error('Instagram requires a public video URL or Cloudinary configuration.');
-        const fullCaption = [input.caption, ...input.hashtags].filter(Boolean).join('\n\n');
+        const fullCaption = appendHashtagsToText(input.caption, input.hashtags);
         if (target.scheduleAt) {
           const result = await scheduleInstagramReel({
             videoUrl: publicVideoUrl,
@@ -1299,7 +1300,7 @@ async function publish(req: AuthRequest, res: Response) {
         const target = input.targets.facebook!;
         const a = await account(req, target.pageId, 'FACEBOOK');
         const fbTags = input.facebookHashtags.length ? input.facebookHashtags : input.hashtags;
-        const fullFbText = [target.description || input.description || input.caption, fbTags.join(' ')].filter(Boolean).join('\n\n');
+        const fullFbText = appendHashtagsToText(target.description || input.description || input.caption, fbTags);
 
         if (target.publishType === 'post') {
           const msg = [target.title || input.title, fullFbText].filter(Boolean).join('\n\n');

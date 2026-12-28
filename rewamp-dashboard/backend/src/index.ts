@@ -27,7 +27,6 @@ import automationRoutes from './routes/automation-workspace.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import { startInstagramReelScheduler } from './services/instagram.service.js';
-import { startAccountSyncScheduler } from './services/account-sync.service.js';
 import { startAnalyticsSnapshotScheduler } from './services/analytics-snapshots.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
@@ -139,6 +138,5 @@ app.listen(PORT, () => {
   startWeeklyTrendingScheduler();
   startTrendingAutoRefreshScheduler();
   startInstagramReelScheduler();
-  startAccountSyncScheduler();
   startAnalyticsSnapshotScheduler();
 });

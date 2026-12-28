@@ -42,7 +42,14 @@ interface Conversation {
 
 export function InboxPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') || 'needs_you';
+  const rawTab = searchParams.get('tab');
+  const activeTab = !rawTab || rawTab === 'needs_you' ? 'all' : rawTab;
+
+  useEffect(() => {
+    if (rawTab === 'needs_you') {
+      setSearchParams({ tab: 'all' }, { replace: true });
+    }
+  }, [rawTab, setSearchParams]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [threadMessages, setThreadMessages] = useState<ConversationMessage[]>([]);
@@ -115,13 +122,7 @@ export function InboxPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  const filtered = conversations.filter((c) => {
-    if (activeTab === 'needs_you') {
-      const st = (c.status || '').toUpperCase();
-      return st === 'UNREAD' || st === 'PENDING' || st === 'FAILED';
-    }
-    return true;
-  });
+  const filtered = conversations;
 
   const selected = filtered.find((c) => c.id === selectedId) || filtered[0] || null;
 
@@ -130,9 +131,18 @@ export function InboxPage() {
       setThreadMessages([]);
       return;
     }
+    let cancelled = false;
+    setThreadMessages([]);
     apiFetch<{ messages?: ConversationMessage[] }>(`/inbox/conversations/${selected.id}/messages`)
-      .then((res) => setThreadMessages(res.messages || []))
-      .catch(() => setThreadMessages(selected.messages || []));
+      .then((res) => {
+        if (!cancelled) setThreadMessages(res.messages || []);
+      })
+      .catch(() => {
+        if (!cancelled) setThreadMessages(selected.messages || []);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selected?.id, selected?.messages]);
 
   const sendReply = async () => {
@@ -172,7 +182,6 @@ export function InboxPage() {
         activeId={activeTab}
         onChange={(id) => setSearchParams({ tab: id })}
         items={[
-          { id: 'needs_you', label: 'Needs you (Manual)' },
           { id: 'all', label: 'All Conversations' },
           { id: 'dms', label: 'Direct Messages' },
           { id: 'automations', label: 'Automations & History' },
@@ -280,13 +289,7 @@ export function InboxPage() {
               <Skeleton className="h-16 w-full" />
             </div>
           ) : filtered.length === 0 ? (
-            <EmptyState
-              message={
-                activeTab === 'needs_you'
-                  ? 'Everything is caught up. No conversations need your attention.'
-                  : 'No conversations yet.'
-              }
-            />
+            <EmptyState message="No conversations yet." />
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4">
               <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] max-h-[540px] overflow-y-auto">

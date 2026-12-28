@@ -297,6 +297,7 @@ export async function processMetaCommentEvent(event: {
   commentText: string;
   commenterId?: string;
   commenterName?: string;
+  publishedAt?: Date;
 }): Promise<{
   matched: boolean;
   dmSent: boolean;
@@ -365,7 +366,7 @@ export async function processMetaCommentEvent(event: {
 
   // Save incoming comment to Smart Inbox (InboxConversation + InboxMessage) automatically
   try {
-    const now = new Date();
+    const messageTime = event.publishedAt || new Date();
     const conv = await prisma.inboxConversation.upsert({
       where: {
         socialAccountId_externalThreadId: {
@@ -379,13 +380,12 @@ export async function processMetaCommentEvent(event: {
         platform: event.platform,
         authorName: event.commenterName || 'Social User',
         lastMessageText: event.commentText,
-        lastMessageAt: now,
+        lastMessageAt: messageTime,
         status: 'UNREAD',
         unreadCount: 1,
       },
       update: {
         lastMessageText: event.commentText,
-        lastMessageAt: now,
       },
     });
     await prisma.inboxMessage.upsert({
@@ -401,7 +401,7 @@ export async function processMetaCommentEvent(event: {
         authorName: event.commenterName || 'Social User',
         isFromOwner: false,
         text: event.commentText,
-        publishedAt: now,
+        publishedAt: messageTime,
       },
       update: { text: event.commentText },
     });
@@ -468,31 +468,26 @@ export async function processMetaCommentEvent(event: {
     }
   }
 
-  // Only send public reply if DM succeeded (when DM was enabled), or if DM was not enabled.
+  // Send public reply independently of private DM delivery status
   if (wantsPublicReply) {
-    if (wantsDm && dmStatus !== 'SENT') {
-      publicReplyStatus = 'SKIPPED';
-      publicReplyError = 'Skipped public reply because private DM delivery failed.';
-    } else {
-      const replyResult = await sendMetaPublicReply({
-        platform: event.platform,
+    const replyResult = await sendMetaPublicReply({
+      platform: event.platform,
+      commentId: event.commentId,
+      message: matchingRule.publicReply!.trim(),
+      token,
+    });
+    publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
+    publicReplyError = replyResult.error;
+    publicReplyId = replyResult.replyId;
+    if (replyResult.ok) {
+      await recordOutgoingInboxMessage({
+        socialAccountId: account.id,
         commentId: event.commentId,
-        message: matchingRule.publicReply!.trim(),
-        token,
+        accountName: account.name,
+        externalId: publicReplyId || `reply_${event.commentId}`,
+        text: `[Auto Reply] ${matchingRule.publicReply!.trim()}`,
+        status: 'SENT',
       });
-      publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
-      publicReplyError = replyResult.error;
-      publicReplyId = replyResult.replyId;
-      if (replyResult.ok) {
-        await recordOutgoingInboxMessage({
-          socialAccountId: account.id,
-          commentId: event.commentId,
-          accountName: account.name,
-          externalId: publicReplyId || `reply_${event.commentId}`,
-          text: `[Auto Reply] ${matchingRule.publicReply!.trim()}`,
-          status: 'SENT',
-        });
-      }
     }
   }
 
@@ -500,6 +495,18 @@ export async function processMetaCommentEvent(event: {
   const publicReplySent = publicReplyStatus === 'SENT';
   const overallStatus = computeOverallStatus(dmStatus, publicReplyStatus);
   const combinedError = [dmError, publicReplyError].filter(Boolean).join(' · ');
+
+  console.info('[CommentToDM] Evaluated comment:', {
+    platform: event.platform,
+    accountId: account.id,
+    commentId: event.commentId,
+    postId: event.postId || null,
+    ruleId: matchingRule.id,
+    overallStatus,
+    dmStatus,
+    publicReplyStatus,
+    error: combinedError || null,
+  });
 
   // Persist DB execution marker to prevent duplicates across restarts & power Automation History / Direct Messages
   await prisma.contentDraft

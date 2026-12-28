@@ -765,15 +765,18 @@ export async function syncInstagramAccount(
               },
             });
 
-            if (!existingComment && comment.text) {
-              void processMetaCommentEvent({
+            if (comment.text) {
+              await processMetaCommentEvent({
                 platform: 'INSTAGRAM',
                 accountExternalId: account.externalId,
                 commentId: comment.id,
                 postId: upsertedPost.externalId,
                 commentText: comment.text,
                 commenterName: authorName,
-              }).catch(() => { });
+                publishedAt,
+              }).catch((err) => {
+                console.warn('[InstagramSync] Comment-to-DM error:', (err as Error).message);
+              });
             }
             await processAutomaticReply({
               conversationId: conversation.id,
