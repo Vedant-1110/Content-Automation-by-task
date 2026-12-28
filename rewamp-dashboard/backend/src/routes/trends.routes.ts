@@ -262,34 +262,44 @@ router.get('/health', async (_req: AuthRequest, res: Response) => {
 });
 
 router.get('/trending', async (req: AuthRequest, res: Response) => {
-  try {
-    const geo =
-      typeof req.query.geo === 'string' && req.query.geo.trim()
-        ? req.query.geo.trim().toUpperCase()
-        : DEFAULT_TRENDING_REGION;
-    const hours = typeof req.query.hours === 'string' ? Number(req.query.hours) || 24 : 24;
-    const categoryId =
-      typeof req.query.category === 'string' && req.query.category.trim()
-        ? req.query.category.trim()
-        : undefined;
+  const geo =
+    typeof req.query.geo === 'string' && req.query.geo.trim()
+      ? req.query.geo.trim().toUpperCase()
+      : DEFAULT_TRENDING_REGION;
+  const hours = typeof req.query.hours === 'string' ? Number(req.query.hours) || 24 : 24;
+  const categoryId =
+    typeof req.query.category === 'string' && req.query.category.trim()
+      ? req.query.category.trim()
+      : undefined;
 
-    // Prefer fresh rows from trending_db when available
+  try {
+    // Always call SerpAPI live for the Google Trends tab; only fall back to trending_db if SerpAPI fails
+    const data = await getTrendingNow(geo, hours, categoryId);
+    res.json({
+      ok: true,
+      fromTrendingDb: false,
+      isStale: false,
+      ...data,
+    });
+  } catch (err) {
     const dbFeed = await queryTrendingItems({
       source: 'google_trends',
       region: geo,
       category: categoryId,
       sort: 'score',
       limit: 25,
-    });
+    }).catch(() => null);
 
-    if (dbFeed.available && dbFeed.items.length > 0 && !dbFeed.isStale) {
+    if (dbFeed?.available && dbFeed.items.length > 0) {
       res.json({
         ok: true,
         cached: true,
         fromTrendingDb: true,
+        fallbackFromError: true,
         lastUpdatedAt: dbFeed.lastUpdatedAt,
         isStale: dbFeed.isStale,
         geo,
+        source: 'trending_db (SerpAPI fallback)',
         trends: dbFeed.items.map((item) => ({
           query: item.title,
           searchVolume: Number(item.metrics?.searchVolume || 0) || undefined,
@@ -308,15 +318,6 @@ router.get('/trending', async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const data = await getTrendingNow(geo, hours, categoryId);
-    res.json({
-      ok: true,
-      fromTrendingDb: false,
-      isStale: dbFeed.isStale,
-      ...data,
-      lastUpdatedAt: data.lastUpdatedAt || dbFeed.lastUpdatedAt,
-    });
-  } catch (err) {
     const safeMsg = redactProviderSecrets((err as Error).message || 'Failed to fetch trends');
     res.status(502).json({ ok: false, error: safeMsg });
   }

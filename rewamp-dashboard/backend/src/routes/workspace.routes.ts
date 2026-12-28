@@ -16,7 +16,7 @@ router.use(requireAuth);
 // Trend Discovery (YouTube Data API v3)
 router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { q, regionCode, categoryId, period, format } = req.query as Record<string, string | undefined>;
+    const { q, regionCode, categoryId, period, format, sortBy } = req.query as Record<string, string | undefined>;
     const days = period === '24h' ? 1 : period === '30d' ? 30 : period === '90d' ? 90 : period === '7d' ? 7 : undefined;
     const items = await searchYouTubeTrends({
       query: q,
@@ -27,7 +27,19 @@ router.get('/trends/youtube', async (req: AuthRequest, res: Response): Promise<v
       format: format === 'shorts' || format === 'long' ? format : 'all',
       maxResults: 50,
     });
-    res.json({ items: req.query.pool === 'creators' ? items : items.slice(0, 18), velocityNote: 'Views per day is an estimate based on total views and video age, not historical growth.' });
+    const sortedItems =
+      sortBy === 'views'
+        ? [...items].sort((a, b) => (Number(b.viewCount) || 0) - (Number(a.viewCount) || 0))
+        : sortBy === 'likes'
+          ? [...items].sort((a, b) => (Number(b.likeCount) || 0) - (Number(a.likeCount) || 0))
+          : sortBy === 'both'
+            ? [...items].sort(
+                (a, b) =>
+                  (Number(b.viewCount) || 0) + (Number(b.likeCount) || 0) * 10 -
+                  ((Number(a.viewCount) || 0) + (Number(a.likeCount) || 0) * 10)
+              )
+            : items;
+    res.json({ items: req.query.pool === 'creators' ? sortedItems : sortedItems.slice(0, 18), velocityNote: 'Views per day is an estimate based on total views and video age, not historical growth.' });
   } catch (err) {
     console.error('Trends error:', err);
     res.status(500).json({ error: (err as Error).message || 'Failed to fetch YouTube trends' });

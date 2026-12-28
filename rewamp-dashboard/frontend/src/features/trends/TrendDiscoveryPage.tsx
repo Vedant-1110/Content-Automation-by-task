@@ -41,6 +41,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   const [regionCode, setRegionCode] = useState('IN');
   const [period, setPeriod] = useState('7d');
   const [format, setFormat] = useState('all');
+  const [sortBy, setSortBy] = useState<'both' | 'views' | 'likes'>('both');
   const [velocityNote, setVelocityNote] = useState('');
   const navigate = useNavigate();
   const [items, setItems] = useState<TrendVideo[]>([]);
@@ -129,6 +130,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         { signal: controller.signal }
       );
       if (controller.signal.aborted) return;
+      setGoogleTrends([]);
       setKeywordResults(data);
       setGoogleSource(data.source || 'SerpAPI · Google Trends');
       setGoogleLastUpdated(data.lastUpdatedAt || new Date().toISOString());
@@ -146,11 +148,11 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
     await runGoogleKeywordSearch();
   };
 
-  const loadTrends = async (q = query, region = regionCode) => {
+  const loadTrends = async (q = query, region = regionCode, nextSort = sortBy) => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ regionCode: region, period, format });
+      const params = new URLSearchParams({ regionCode: region, period, format, sortBy: nextSort });
       if (q.trim()) params.set('q', q.trim());
       const data = await apiFetch<{ items: TrendVideo[]; velocityNote?: string }>(`/workspace/trends/youtube?${params.toString()}`);
       if (!Array.isArray(data.items)) throw new Error('The YouTube API returned an unexpected response. Please retry.');
@@ -275,6 +277,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           }}
           className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
         >
+          <option value="WW">All Over World</option>
           <option value="US">United States (US)</option>
           <option value="IN">India (IN)</option>
           <option value="GB">United Kingdom (GB)</option>
@@ -286,6 +289,20 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
         </select>
         <select value={format} onChange={(e) => setFormat(e.target.value)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
           <option value="all">All videos</option><option value="shorts">Shorts candidates</option><option value="long">Long-form videos</option>
+        </select>
+        <select
+          aria-label="Sort YouTube trends"
+          value={sortBy}
+          onChange={(e) => {
+            const next = e.target.value as 'both' | 'views' | 'likes';
+            setSortBy(next);
+            if (hasLoadedYouTube) void loadTrends(query, regionCode, next);
+          }}
+          className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+        >
+          <option value="both">Most Viewed &amp; Liked</option>
+          <option value="views">Most Viewed</option>
+          <option value="likes">Most Liked</option>
         </select>
         <button
           type="submit"
@@ -452,7 +469,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                 void runGoogleKeywordSearch(googleQuery, nextGeo, googleDateRange, googleCategory, googleSearchType);
               } else {
                 setKeywordResults(null);
-                if (hasLoadedGoogle) void loadGoogleTrends(nextGeo, googleCategory);
+                void loadGoogleTrends(nextGeo, googleCategory);
               }
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -512,7 +529,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                 void runGoogleKeywordSearch(googleQuery, googleGeo, googleDateRange, nextCat, googleSearchType);
               } else {
                 setKeywordResults(null);
-                if (hasLoadedGoogle) void loadGoogleTrends(googleGeo, nextCat);
+                void loadGoogleTrends(googleGeo, nextCat);
               }
             }}
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -567,37 +584,56 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
               </div>
             </div>
             {keywordResults.relatedQueries.length === 0 && (!keywordResults.relatedTopics || keywordResults.relatedTopics.length === 0) ? (
-              <p className="text-xs text-slate-500">No related queries or topics returned for this filter combination. Try widening the time range or keyword.</p>
+              <p className="text-xs text-slate-500">No clean related queries or topics returned for this filter combination. Try a shorter keyword (e.g. &ldquo;ai business&rdquo;) or wider time range.</p>
             ) : (
               <div className="space-y-3">
-                {keywordResults.relatedQueries.length > 0 && (
+                {keywordResults.relatedQueries.length > 0 && (() => {
+                  const topQueries = keywordResults.relatedQueries.filter((q) => q.category === 'top').slice(0, 6);
+                  const risingQueries = keywordResults.relatedQueries.filter((q) => q.category === 'rising').slice(0, 6);
+                  const ordered = [...topQueries, ...risingQueries];
+                  return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {keywordResults.relatedQueries.slice(0, 12).map((rq, idx) => (
+                    {ordered.map((rq, idx) => (
                       <div
                         key={`q-${idx}`}
                         className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{rq.query}</p>
-                          <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                          <p className={`text-[11px] ${rq.category === 'rising' ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
                             {rq.category === 'rising' ? 'Rising' : 'Top'}
                             {rq.value !== undefined ? ` · ${String(rq.value)}` : ''}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuery(rq.query);
-                            void loadTrends(rq.query, googleGeo);
-                          }}
-                          className="text-[11px] font-medium text-indigo-600 hover:underline shrink-0"
-                        >
-                          YouTube →
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate('/dashboard/composer', {
+                                state: { initialTopic: rq.query, section: 'script' },
+                              })
+                            }
+                            className="text-[11px] font-medium text-[var(--qs-accent)] hover:underline"
+                          >
+                            Use
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuery(rq.query);
+                              setActiveTab('youtube');
+                              void loadTrends(rq.query, regionCode);
+                            }}
+                            className="text-[11px] font-medium text-indigo-600 hover:underline"
+                          >
+                            YouTube →
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
-                )}
+                  );
+                })()}
                 {keywordResults.relatedTopics && keywordResults.relatedTopics.length > 0 && (
                   <div>
                     <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Related Topics</p>

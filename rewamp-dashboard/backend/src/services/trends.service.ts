@@ -223,65 +223,108 @@ export async function getKeywordTrends(params: {
   }
 
   const job = (async () => {
-    const buildUrl = (dataType: 'TIMESERIES' | 'RELATED_QUERIES' | 'RELATED_TOPICS') => {
-      const url = new URL('https://serpapi.com/search.json');
-      url.searchParams.set('engine', 'google_trends');
-      url.searchParams.set('q', q);
-      if (cleanGeo) url.searchParams.set('geo', cleanGeo);
-      url.searchParams.set('date', mappedDate);
-      url.searchParams.set('hl', hl);
-      if (cat) url.searchParams.set('cat', cat);
-      if (gprop) url.searchParams.set('gprop', gprop);
-      url.searchParams.set('data_type', dataType);
-      url.searchParams.set('api_key', apiKey);
-      return url;
+    const fetchKeywordBundle = async (opts: {
+      dateArg: string;
+      catArg: string;
+      gpropArg: string;
+    }) => {
+      const buildUrl = (dataType: 'TIMESERIES' | 'RELATED_QUERIES' | 'RELATED_TOPICS') => {
+        const url = new URL('https://serpapi.com/search.json');
+        url.searchParams.set('engine', 'google_trends');
+        url.searchParams.set('q', q);
+        if (cleanGeo) url.searchParams.set('geo', cleanGeo);
+        url.searchParams.set('date', opts.dateArg);
+        url.searchParams.set('hl', hl);
+        if (opts.catArg) url.searchParams.set('cat', opts.catArg);
+        if (opts.gpropArg) url.searchParams.set('gprop', opts.gpropArg);
+        url.searchParams.set('data_type', dataType);
+        url.searchParams.set('api_key', apiKey);
+        return url;
+      };
+
+      return Promise.all([
+        fetchSerpApiJson<{
+          interest_over_time?: {
+            timeline_data?: Array<{
+              date?: string;
+              values?: Array<{ extracted_value?: number }>;
+            }>;
+          };
+        }>(buildUrl('TIMESERIES')).catch(() => ({ interest_over_time: undefined })),
+        fetchSerpApiJson<{
+          related_queries?: {
+            rising?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
+            top?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
+          };
+        }>(buildUrl('RELATED_QUERIES')).catch(() => ({ related_queries: undefined })),
+        fetchSerpApiJson<{
+          related_topics?: {
+            rising?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
+            top?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
+          };
+        }>(buildUrl('RELATED_TOPICS')).catch(() => ({ related_topics: undefined })),
+      ]);
     };
 
-    const [timeseriesRes, queriesRes, topicsRes] = await Promise.all([
-      fetchSerpApiJson<{
-        interest_over_time?: {
-          timeline_data?: Array<{
-            date?: string;
-            values?: Array<{ extracted_value?: number }>;
-          }>;
-        };
-      }>(buildUrl('TIMESERIES')),
-      fetchSerpApiJson<{
-        related_queries?: {
-          rising?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
-          top?: Array<{ query?: string; value?: string | number; extracted_value?: number }>;
-        };
-      }>(buildUrl('RELATED_QUERIES')).catch(() => ({ related_queries: undefined })),
-      fetchSerpApiJson<{
-        related_topics?: {
-          rising?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
-          top?: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }>;
-        };
-      }>(buildUrl('RELATED_TOPICS')).catch(() => ({ related_topics: undefined })),
-    ]);
+    let [timeseriesRes, queriesRes, topicsRes] = await fetchKeywordBundle({
+      dateArg: mappedDate,
+      catArg: cat,
+      gpropArg: gprop,
+    });
+
+    const hasNarrowFilters = Boolean(cat || gprop || mappedDate === 'now 1-d' || mappedDate === 'now 7-d');
+    const isBundleEmpty =
+      !(timeseriesRes.interest_over_time?.timeline_data?.length) &&
+      !(queriesRes.related_queries?.top?.length || queriesRes.related_queries?.rising?.length) &&
+      !(topicsRes.related_topics?.top?.length || topicsRes.related_topics?.rising?.length);
+
+    if (isBundleEmpty && hasNarrowFilters) {
+      [timeseriesRes, queriesRes, topicsRes] = await fetchKeywordBundle({
+        dateArg: 'today 1-m',
+        catArg: '',
+        gpropArg: '',
+      });
+    }
 
     const interestOverTime = (timeseriesRes.interest_over_time?.timeline_data || []).map((point) => ({
       date: point.date || '',
       value: point.values?.[0]?.extracted_value ?? 0,
     }));
 
+    const isUsefulSearchQuery = (raw: string): boolean => {
+      const text = raw.trim();
+      if (!text || text.length > 50) return false;
+      const words = text.split(/\s+/);
+      if (words.length > 5) return false;
+      if (/\b(is|are|was|were|in|of|the|and|or|to|for|with|by|from|that|which|who)$/i.test(text)) {
+        return false;
+      }
+      return true;
+    };
+
     const mapQueryList = (
       arr: Array<{ query?: string; value?: string | number; extracted_value?: number }> | undefined,
       category: 'rising' | 'top'
     ): KeywordTrendItem[] =>
       (arr || [])
-        .filter((i) => i.query)
+        .filter((i) => i.query && isUsefulSearchQuery(i.query))
         .map((i) => ({
-          query: i.query!,
+          query: i.query!.trim(),
           value: i.value,
           extractedValue: i.extracted_value,
           category,
         }));
 
+    const seenQueries = new Set<string>();
     const relatedQueries: KeywordTrendItem[] = [
-      ...mapQueryList(queriesRes.related_queries?.rising, 'rising'),
       ...mapQueryList(queriesRes.related_queries?.top, 'top'),
-    ];
+      ...mapQueryList(queriesRes.related_queries?.rising, 'rising'),
+    ].filter((item) => {
+      const key = `${item.category}:${item.query.toLowerCase()}`;
+      if (seenQueries.has(key)) return false;
+      seenQueries.add(key);
+      return true;
+    });
 
     const mapTopicList = (
       arr: Array<{ topic?: { title?: string; type?: string }; value?: string | number; extracted_value?: number }> | undefined,
