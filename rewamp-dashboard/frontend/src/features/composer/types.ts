@@ -4,7 +4,6 @@ export type ComposerSectionId =
   | 'script'
   | 'video'
   | 'thumbnail'
-  | 'thumbnail_studio'
   | 'details';
 
 export interface ComposerDraftState {
