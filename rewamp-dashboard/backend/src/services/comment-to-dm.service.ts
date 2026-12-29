@@ -335,6 +335,7 @@ export async function processMetaCommentEvent(event: {
     .catch(() => null);
   if (existingExec) {
     processedCommentIds.add(dedupKey);
+    console.info(`[IG-DEDUP] Already processed in DB: ${dedupKey}`);
     return {
       matched: false,
       dmSent: false,
@@ -421,6 +422,7 @@ export async function processMetaCommentEvent(event: {
   );
 
   if (!matchingRule) {
+    console.info(`[IG-RULE] No matching rule for ${event.platform} comment ${event.commentId}`);
     return {
       matched: false,
       dmSent: false,
@@ -445,6 +447,7 @@ export async function processMetaCommentEvent(event: {
   const fullDm = buildDmText(matchingRule);
 
   if (wantsDm) {
+    console.info(`[IG-DM] Sending private reply for comment ${event.commentId} (rule ${matchingRule.id})`);
     const dmResult = await sendMetaPrivateReply({
       accountExternalId: account.externalId,
       commentId: event.commentId,
@@ -455,8 +458,9 @@ export async function processMetaCommentEvent(event: {
     dmError = dmResult.error;
     messageId = dmResult.messageId;
     if (!dmResult.ok) {
-      console.error('[CommentToDM] Private reply failed:', dmError);
+      console.error(`[IG-DM-ERROR] Private reply failed for ${event.commentId}:`, dmError);
     } else {
+      console.info(`[IG-DM-SUCCESS] Private reply sent for ${event.commentId}, messageId=${messageId}`);
       await recordOutgoingInboxMessage({
         socialAccountId: account.id,
         commentId: event.commentId,
@@ -479,6 +483,7 @@ export async function processMetaCommentEvent(event: {
     publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
     publicReplyError = replyResult.error;
     publicReplyId = replyResult.replyId;
+    console.info(`[IG-PUBLIC-REPLY] ${publicReplyStatus} for ${event.commentId}`, publicReplyError || publicReplyId);
     if (replyResult.ok) {
       await recordOutgoingInboxMessage({
         socialAccountId: account.id,

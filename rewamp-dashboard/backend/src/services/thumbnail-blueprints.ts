@@ -404,8 +404,19 @@ STRICT PHOTOGRAPHY & CONCEPT RULES:
 6. 3 DISTINCT HEADLINE OPTIONS IN TARGET LANGUAGE: Generate "headlineOptions" containing 3 distinct, punchy, high-CTR headlines (strictly 2–6 words each) in the creator's target language (${params.language || 'English'} — use native ગુજરાતી script if Gujarati, हिन्दी script if Hindi, Roman Gujarati if Roman Gujarati, never English fallbacks when Gujarati/Hindi is chosen, and NEVER copy the long video title verbatim). Put the single strongest headline as "headline.primary" and "headlineOptions[0]", and provide distinct angles (e.g., curiosity gap, bold claim/number, emotional contrast) in positions 2 and 3. Keep "finalPrompt" focused on clean photography + uncluttered negative space with NO rendered gibberish text in the background photo.
 7. ${variationInstruction || 'Ensure strong single-concept focal hierarchy and mobile readability.'}
 
-In "finalPrompt" (90–165 words), systematically weave ALL relevant art-direction elements naturally into cohesive prose:
-1) Core visual hook grounded in the script, 2) Main subject identity, 3) Authentic facial expression & emotion, 4) Realistic clothing/styling, 5) Pose, action & camera angle, 6) Script-specific physical props (never random filler), 7) Believable real-world setting & background depth, 8) Natural/studio lighting setup & light direction, 9) Realistic contact shadows & depth of field, 10) Grounded color palette & contrast, 11) Composition rule-of-thirds & eye-line, 12) Foreground/midground/background layering, 13) Emotional atmosphere, 14) Reserved negative space matching headline placement, 15) Editorial photographic realism, 16) Mobile small-screen focal legibility, 17) Aspect ratio (${params.aspectRatio}) & safe-zone margins with negative guardrails (no extra fingers, anatomical distortion, CGI neon haze, watermarks, or gibberish text). Output JSON with "headline", "headlineOptions" (3 items), "conceptAnalysis", "finalPrompt", and "compactPrompt" (<=40 words for diffusion fallback).`;
+In "finalPrompt", output ONLY the following 10 numbered sections in this exact order (using clear numbered headings, no introductory explanations or extra AI commentary, and writing "None required" when an optional visual element does not improve the thumbnail):
+1. Background: Environment, scene, colors, atmosphere and depth of field.
+2. Main Subject: Appearance, facial expression, clothing, positioning and relevant details (do not force the subject onto the right side in every thumbnail).
+3. Text Hook: Catchy 2–4-word headline with exact text, placement and typography.
+4. Visual Cues: Select 1–3 meaningful, script-specific visual cues (e.g., curved/directional arrows, focus rings/highlight circles, question/exclamation marks, checkmarks/crosses, magnifying glasses, warning symbols, connecting lines, number badges, or growth/trend indicators) that guide attention toward the main subject, headline, or key object. Describe each cue's appearance, size, color, placement, and purpose; avoid defaulting to "None required" (only omit if cues genuinely weaken the composition) and avoid covering the face/headline or using artificial neon clutter.
+5. Supporting Graphics: Topic-relevant props, objects, icons or graphics (or "None required").
+6. Foreground Elements: Objects and visual layers that improve composition (or "None required").
+7. Lighting & Glows: Natural or cinematic lighting appropriate to the topic (avoid repetitive dark backgrounds, neon lighting, or holographic graphics).
+8. Shadows & Outlines: Contrast, shadows and strokes for visual separation.
+9. Negative Space: Uncluttered space for text and balanced composition.
+10. Safe-Zone Margins: Correct placement of important elements for ${params.platform || 'youtube'} (${params.dimensionsLabel || params.aspectRatio}, ${params.aspectRatio}) to prevent cropping or obstruction.
+
+Output JSON with "headline", "headlineOptions" (3 items), "conceptAnalysis", "finalPrompt", and "compactPrompt" (<=40 words for diffusion fallback).`;
 
       const raw = await geminiJson(promptRequest, {
         maxOutputTokens: 2048,

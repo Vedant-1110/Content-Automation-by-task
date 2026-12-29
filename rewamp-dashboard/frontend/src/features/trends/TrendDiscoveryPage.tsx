@@ -38,7 +38,7 @@ interface TrendVideo {
 export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutomation?: boolean }) {
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState('feed');
-  const [regionCode, setRegionCode] = useState('IN');
+  const [regionCode, setRegionCode] = useState('WW');
   const [period, setPeriod] = useState('7d');
   const [format, setFormat] = useState('all');
   const [sortBy, setSortBy] = useState<'both' | 'views' | 'likes'>('both');
@@ -52,7 +52,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
   const [googleLoading, setGoogleLoading] = useState(false);
   const [hasLoadedGoogle, setHasLoadedGoogle] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
-  const [googleGeo, setGoogleGeo] = useState('IN');
+  const [googleGeo, setGoogleGeo] = useState('WW');
   const [googleCategory, setGoogleCategory] = useState('all');
   const [googleDateRange, setGoogleDateRange] = useState<'24h' | '7d' | '30d' | '90d' | '12m'>('30d');
   const [googleSearchType, setGoogleSearchType] = useState<'web' | 'news' | 'youtube'>('web');
@@ -277,7 +277,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           }}
           className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
         >
-          <option value="WW">All Over World</option>
+          <option value="WW">Worldwide</option>
           <option value="US">United States (US)</option>
           <option value="IN">India (IN)</option>
           <option value="GB">United Kingdom (GB)</option>

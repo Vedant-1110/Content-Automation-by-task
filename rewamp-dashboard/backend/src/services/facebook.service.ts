@@ -698,3 +698,54 @@ export async function replyToFacebookComment(
   });
   return { id: res.id || `fb-comment-${Date.now()}` };
 }
+
+export async function subscribePageToAppWebhooks(
+  pageId: string,
+  pageAccessToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}/subscribed_apps`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subscribed_fields: ['feed', 'messages', 'messaging_postbacks'],
+          access_token: pageAccessToken,
+        }),
+      }
+    );
+    if (res.ok) {
+      console.info('[MetaWebhook] Subscribed page/account to app webhooks:', pageId);
+      return { ok: true };
+    }
+    const errBody = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number } };
+    const msg = errBody.error?.message || `HTTP ${res.status}`;
+    console.warn('[MetaWebhook] Failed to subscribe page to app webhooks:', pageId, msg);
+    return { ok: false, error: msg };
+  } catch (err) {
+    const msg = (err as Error).message || 'Network error';
+    console.warn('[MetaWebhook] Error subscribing page to app webhooks:', pageId, msg);
+    return { ok: false, error: msg };
+  }
+}
+
+export async function subscribeWorkspaceMetaWebhooks(workspaceId: string) {
+  const accounts = await prisma.socialAccount.findMany({
+    where: {
+      workspaceId,
+      platform: { in: ['FACEBOOK', 'INSTAGRAM'] },
+      status: 'ACTIVE',
+      accessTokenEncrypted: { not: null },
+    },
+    select: { id: true, platform: true, externalId: true, name: true, accessTokenEncrypted: true },
+  });
+  const results = [];
+  for (const acc of accounts) {
+    if (!acc.accessTokenEncrypted) continue;
+    const token = decryptSecret(acc.accessTokenEncrypted);
+    const r = await subscribePageToAppWebhooks(acc.externalId, token);
+    results.push({ id: acc.id, platform: acc.platform, name: acc.name, ...r });
+  }
+  return results;
+}

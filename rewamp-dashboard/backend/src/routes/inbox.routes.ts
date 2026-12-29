@@ -29,6 +29,8 @@ import {
   saveAutomationRule,
 } from '../services/comment-to-dm.service.js';
 import { lastWebhookEventAt, lastWebhookVerifiedAt } from './meta-webhook.routes.js';
+import { subscribeWorkspaceMetaWebhooks } from '../services/facebook.service.js';
+import { getMediaRootDir } from '../services/ffmpeg-media.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -55,7 +57,17 @@ router.post('/automations/upload-resource', resourceUpload.single('file'), async
       return;
     }
     const safeName = `${Date.now()}-${path.basename(uploaded.originalname).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const url = await uploadRawResourceToCloudinary(uploaded.path, safeName);
+    let url: string;
+    if (ext === '.pdf' || ext === '.zip') {
+      const resourcesDir = path.join(getMediaRootDir(), 'resources');
+      await fs.promises.mkdir(resourcesDir, { recursive: true });
+      const destPath = path.join(resourcesDir, safeName);
+      await fs.promises.copyFile(uploaded.path, destPath);
+      const baseUrl = (process.env.PUBLIC_BACKEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+      url = `${baseUrl}/api/media/resources/${encodeURIComponent(safeName)}`;
+    } else {
+      url = await uploadRawResourceToCloudinary(uploaded.path, safeName);
+    }
     res.status(201).json({
       url,
       filename: uploaded.originalname,
@@ -78,6 +90,15 @@ router.get('/webhook-status', (_req: AuthRequest, res: Response): void => {
     lastWebhookEventAt,
     callbackPath: '/api/webhooks/meta',
   });
+});
+
+router.post('/webhook-subscribe', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const results = await subscribeWorkspaceMetaWebhooks(req.user!.workspaceId);
+    res.json({ ok: true, results });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to subscribe accounts' });
+  }
 });
 
 router.get('/automations/history', async (req: AuthRequest, res: Response): Promise<void> => {
@@ -110,13 +131,21 @@ router.get('/automations/posts', async (req: AuthRequest, res: Response): Promis
         id: true,
         externalId: true,
         title: true,
-        platform: true,
         publishedAt: true,
+        socialAccount: { select: { platform: true } },
       },
       orderBy: { publishedAt: 'desc' },
       take: 30,
     });
-    res.json({ posts });
+    res.json({
+      posts: posts.map((p) => ({
+        id: p.id,
+        externalId: p.externalId,
+        title: p.title,
+        platform: p.socialAccount.platform,
+        publishedAt: p.publishedAt,
+      })),
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message || 'Failed to load posts' });
   }
@@ -390,7 +419,8 @@ router.patch('/conversations/:id/status', async (req: AuthRequest, res: Response
 router.post('/conversations/:id/reply', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const { text } = req.body as { text?: string };
+    const body = req.body as { text?: string; message?: string };
+    const text = body.text ?? body.message;
     if (!text?.trim()) {
       res.status(400).json({ error: 'Reply text is required' });
       return;

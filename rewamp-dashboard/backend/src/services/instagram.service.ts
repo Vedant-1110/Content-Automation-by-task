@@ -5,6 +5,28 @@ import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { processMetaCommentEvent } from './comment-to-dm.service.js';
+
+async function subscribeInstagramToAppWebhooks(
+  igUserId: string,
+  accessToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const url = `https://graph.instagram.com/v21.0/${encodeURIComponent(igUserId)}/subscribed_apps?subscribed_fields=comments,messages&access_token=${encodeURIComponent(accessToken)}`;
+    const res = await fetch(url, { method: 'POST' });
+    if (res.ok) {
+      console.info('[MetaWebhook] Subscribed Instagram account to comments,messages:', igUserId);
+      return { ok: true };
+    }
+    const errBody = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number } };
+    const msg = errBody.error?.message || `HTTP ${res.status}`;
+    console.warn('[MetaWebhook] Failed to subscribe Instagram account:', igUserId, msg);
+    return { ok: false, error: msg };
+  } catch (err) {
+    const msg = (err as Error).message || 'Network error';
+    console.warn('[MetaWebhook] Error subscribing Instagram account:', igUserId, msg);
+    return { ok: false, error: msg };
+  }
+}
 import { publishFacebookVideo } from './facebook.service.js';
 
 const IG_GRAPH_VERSION = 'v21.0';
@@ -549,6 +571,7 @@ export async function connectInstagramFromToken(
       },
     },
   });
+  void subscribeInstagramToAppWebhooks(profile.id, accessToken).catch(() => {});
 
   await syncInstagramAccount(account.id).catch((err) => {
     console.warn(
@@ -1305,4 +1328,45 @@ export async function searchInstagramHashtagReels(
     owner_username: '',
     timestamp: item.timestamp || new Date().toISOString(),
   }));
+}
+
+let igCommentPollingTimer: NodeJS.Timeout | null = null;
+let igCommentPollingRunning = false;
+
+export function startInstagramCommentPollingScheduler(): void {
+  if (igCommentPollingTimer) return;
+  const intervalMs = Math.max(60_000, Number(process.env.IG_COMMENT_POLL_MS) || 120_000);
+  console.info(`[IG-POLL] Scheduler started (interval=${Math.round(intervalMs / 1000)}s)`);
+
+  const runPoll = async () => {
+    if (igCommentPollingRunning) return;
+    igCommentPollingRunning = true;
+    try {
+      const accounts = await prisma.socialAccount.findMany({
+        where: {
+          platform: 'INSTAGRAM',
+          status: 'ACTIVE',
+          connectionType: 'OAUTH_AUTHORIZED',
+        },
+        select: { id: true, name: true, externalId: true },
+        take: 20,
+      });
+      console.info(`[IG-ACCOUNT] Eligible accounts: ${accounts.length}`);
+      for (const acc of accounts) {
+        try {
+          const res = await syncInstagramAccount(acc.id);
+          console.info(`[IG-COMMENTS] Synced ${acc.name} (${acc.externalId}):`, res);
+        } catch (accErr) {
+          console.warn(`[IG-POLL] Account ${acc.id} failed:`, (accErr as Error).message);
+        }
+      }
+    } catch (err) {
+      console.warn('[IG-POLL] tick error:', (err as Error).message);
+    } finally {
+      igCommentPollingRunning = false;
+    }
+  };
+
+  setTimeout(() => void runPoll(), 5_000);
+  igCommentPollingTimer = setInterval(() => void runPoll(), intervalMs);
 }

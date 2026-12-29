@@ -26,7 +26,11 @@ import calendarRoutes from './routes/calendar.routes.js';
 import automationRoutes from './routes/automation-workspace.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import mediaRoutes from './routes/media.routes.js';
-import { startInstagramReelScheduler } from './services/instagram.service.js';
+import skillsRoutes from './routes/skills.routes.js';
+import {
+  startInstagramCommentPollingScheduler,
+  startInstagramReelScheduler,
+} from './services/instagram.service.js';
 import { startAnalyticsSnapshotScheduler } from './services/analytics-snapshots.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
@@ -65,7 +69,10 @@ app.get('/api/health', (_req, res) => {
       (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
       process.env.FACEBOOK_ACCESS_TOKEN
     ),
-    instagramApiConfigured: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
+    instagramApiConfigured: Boolean(
+      (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) ||
+      process.env.INSTAGRAM_ACCESS_TOKEN
+    ),
   });
 });
 
@@ -92,6 +99,7 @@ app.use('/api/calendar', calendarRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/media', mediaRoutes);
+app.use('/api/skills', skillsRoutes);
 app.use('/api/media', express.static(getMediaRootDir()));
 
 async function seedDefaults() {
@@ -138,5 +146,6 @@ app.listen(PORT, () => {
   startWeeklyTrendingScheduler();
   startTrendingAutoRefreshScheduler();
   startInstagramReelScheduler();
+  startInstagramCommentPollingScheduler();
   startAnalyticsSnapshotScheduler();
 });

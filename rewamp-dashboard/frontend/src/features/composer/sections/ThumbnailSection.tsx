@@ -19,7 +19,6 @@ import {
   getThumbnailPreset,
   type ThumbnailPlatform,
 } from '../thumbnailPresets';
-import { ThumbnailOverlayStudio } from '../thumbnailOverlay';
 
 function buildCompactContext(draft: ComposerDraftState): string {
   const parts: string[] = [];
@@ -47,7 +46,7 @@ export function ThumbnailSection({
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [addUserFace, setAddUserFace] = useState(false);
-  const [headlineRec, setHeadlineRec] = useState<{
+  const [, setHeadlineRec] = useState<{
     primary: string;
     alternative?: string;
     alternatives?: string[];
@@ -562,39 +561,6 @@ export function ThumbnailSection({
         <p className="text-[11px] text-[var(--qs-text-secondary)]">
           Enable Add my face to include facial reference instructions in the generated prompt. Copy the prompt and attach your photo when using an external image generator.
         </p>
-
-        {headlineRec && (
-          <div className="rounded-lg border border-black/10 dark:border-white/10 bg-[var(--qs-raised)] p-2.5 text-xs space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-[var(--qs-text)]">
-                Art Direction · Placement &amp; Contrast
-              </span>
-              <span className="text-[11px] text-[var(--qs-text-secondary)]">
-                {headlineRec.placement} · {headlineRec.contrastStyle}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <ThumbnailOverlayStudio
-          draft={draft}
-          onChange={onChange}
-          activePreset={{
-            platform: activePreset.platform,
-            contentType: activePreset.contentType,
-            label: activePreset.label,
-            width: activePreset.width,
-            height: activePreset.height,
-            aspectRatio: activePreset.aspectRatio,
-          }}
-          headlineOptions={
-            headlineRec?.headlineOptions ||
-            draft.thumbnailHeadlineOptions ||
-            (headlineRec ? [headlineRec.primary, headlineRec.alternative || ''].filter(Boolean) : [])
-          }
-          accentHex={draft.thumbnailOverlay?.accentColor}
-          placementHint={headlineRec?.placement}
-        />
 
         {draft.thumbnailPrompt?.trim() && (
           <div className="pt-2.5 border-t border-black/10 dark:border-white/10 space-y-2">
