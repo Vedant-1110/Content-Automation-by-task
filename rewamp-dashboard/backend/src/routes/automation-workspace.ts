@@ -1217,7 +1217,28 @@ async function publish(req: AuthRequest, res: Response) {
   ): Promise<{ coverUrl?: string; coverDataUri?: string; buffer?: Buffer }> => {
     const localThumb = await resolveLocalThumbnail(raw);
     if (localThumb) return localThumb;
-    return extractBase64Image(raw);
+    const extracted = extractBase64Image(raw);
+    if (extracted.buffer) return extracted;
+    if (extracted.coverUrl && !isLocalOrPrivateUrl(extracted.coverUrl)) {
+      try {
+        const resp = await fetch(extracted.coverUrl, { signal: AbortSignal.timeout(15000) });
+        if (resp.ok) {
+          const arr = await resp.arrayBuffer();
+          const buffer = Buffer.from(arr);
+          if (buffer.length > 0) {
+            const mimeType = resp.headers.get('content-type') || 'image/jpeg';
+            return {
+              coverUrl: extracted.coverUrl,
+              coverDataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
+              buffer,
+            };
+          }
+        }
+      } catch (thumbFetchErr) {
+        console.warn('[Publish] Failed to download remote thumbnail URL:', (thumbFetchErr as Error).message);
+      }
+    }
+    return extracted;
   };
   const ytThumb = await resolveThumb(input.thumbnails?.youtube || input.thumbnail);
   const igThumb = await resolveThumb(input.thumbnails?.instagram || input.thumbnail);

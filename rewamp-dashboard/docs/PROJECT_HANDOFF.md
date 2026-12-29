@@ -73,7 +73,7 @@ rewamp-dashboard/
 Holds multi-tenant application data:
 - **Auth & Workspaces:** `User`, `Workspace`, `Membership`, `Creator`, `OnboardingPreference`, `OnboardingTopic`, `NicheBrief`, `ContentPillar`
 - **Social Connections & OAuth:** `SocialAccount` (encrypted tokens via `utils/crypto.ts`), `OAuthTransaction`, `OAuthLoginTransaction`, `YouTubeChannel`, `SocialVideo`, `SyncJob`
-- **Content & Publishing:** `ContentDraft` (also stores `__COMMENT_RULE__:*` and `__COMMENT_EXEC__:*` JSON records for Comment-to-DM rules & execution history), `ContentPackage`, `ThumbnailAsset`, `YoutubeDraft`, `InstagramDraft`, `InstagramPromptTraining`, `BrandKit`
+- **Content & Publishing:** `ContentDraft` (also stores `__COMMENT_RULE__:*` and `__COMMENT_EXEC__:*` JSON records for Comment-to-DM rules & execution history), `ContentProject`, `ContentProjectStage` (unique `[projectId, stageType]`), `ProductionReminder` (unique `[stageId, scheduleRevision]`), `ContentPackage`, `ThumbnailAsset`, `YoutubeDraft`, `InstagramDraft`, `InstagramPromptTraining`, `BrandKit`
 - **Inbox & Automation:** `InboxConversation`, `InboxMessage`, `AutomationRule`, `Notification`, `ActivityLog`
 - **Analytics & Research:** `MetricPoint`, `BaselineReport`, `InsightRule`, `PostSnapshot`, `AnalyticsSnapshot`, `ResearchKeyword`, `CollectedContent`, `DiscoveredTrend`, `ResearchJob`
 
@@ -96,7 +96,8 @@ Mounted in `backend/src/index.ts`:
 - `/api/webhooks/meta` — Meta webhook verification (`GET`) and real-time comment event receiver (`POST`)
 - `/api/trends` — Unified Feed (`/feed` from `trending_db`), `/keywords`, `/health`, `/refresh`, `/item-history`, `/trending` (live SerpAPI first, `trending_db` fallback only on error), `/search` (live SerpAPI with noise filtering & narrow-filter fallback)
 - `/api/workspace` — YouTube trends (`/trends/youtube` with `WW` worldwide & `sortBy` = `both | views | likes`), categories, analytics overview, studio drafts
-- `/api/automation`, `/api/studio`, `/api/thumbnails`, `/api/niche-brief`, `/api/onboarding`, `/api/analytics`, `/api/strategy`, `/api/calendar`, `/api/instagram`, `/api/youtube`, `/api/facebook`, `/api/notifications`, `/api/media`, `/api/skills`, `/api/admin`
+- `/api/calendar` — Production Calendar events (`/events` merging 5-stage project events, tasks, drafts, and published videos) and Content Production Planner CRUD (`/projects`, `/projects/:id`, `/projects/:id/stages/:stageType`, `/projects/:id/sync-publish`)
+- `/api/automation`, `/api/studio`, `/api/thumbnails`, `/api/niche-brief`, `/api/onboarding`, `/api/analytics`, `/api/strategy`, `/api/instagram`, `/api/youtube`, `/api/facebook`, `/api/notifications`, `/api/media`, `/api/skills`, `/api/admin`
 
 **In-process schedulers started on `app.listen` (`src/index.ts`):**
 - `startWeeklyTrendingScheduler()`
@@ -104,6 +105,7 @@ Mounted in `backend/src/index.ts`:
 - `startInstagramReelScheduler()`
 - `startInstagramCommentPollingScheduler()`
 - `startAnalyticsSnapshotScheduler()`
+- `startProductionReminderScheduler()` (checks `ProductionReminder` every 60s in user timezone, claims atomically via `lockedAt`, suppresses obsolete/completed reminders, and emits notifications via `emitNotification`)
 
 ---
 
@@ -130,6 +132,7 @@ See [`docs/ui-and-page-structure.md`](./ui-and-page-structure.md) for the comple
   - **YouTube:** Live YouTube Data API v3 with country (`All Over World` + countries), period, format (`All`, `Shorts`, `Long-form`), and sort (`Most Viewed & Liked`, `Most Viewed`, `Most Liked`).
   - **Instagram Reels / Facebook Videos:** Apify-backed trend panels.
   - **Google Trends:** Live SerpAPI (`google_trends_trending_now` and `google_trends` keyword search), with `trending_db` used only as an error fallback. Quiz/exam sentence noise is filtered out, and the interest graph was removed.
+- **Content → Calendar (`/dashboard/content?tab=calendar`):** `ProductionCalendar` with **Content Production Planner** (`CreateProjectModal`, `ProjectDetailDrawer`, `plannerTypes.ts`). Supports 1 topic with 5 independently scheduled stages (`Script`, `Shoot`, `Editing`, `Metadata`, `Publish`), AI script/metadata/thumbnail generation, video upload, Publish Now / Schedule synced with `ContentDraft`, automatic timezone-aware reminders, and notification deep-linking (`?tab=calendar&projectId=...&stage=...`).
 - **Inbox (`/dashboard/inbox`):** `Needs you`, `All`, `Direct Messages` (`DirectMessagesPanel`), and `Automations` (`DmAutomationPage` + execution history).
 
 ---

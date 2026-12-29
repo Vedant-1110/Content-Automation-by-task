@@ -648,21 +648,54 @@ export async function publishFacebookVideo(params: {
   let thumbnailStatus: string | undefined;
 
   if (params.thumbnailBuffer && params.thumbnailBuffer.length > 0 && !id.startsWith('fb-video-')) {
-    try {
-      const form = new FormData();
-      form.append('access_token', accessToken);
-      form.append('is_preferred', 'true');
-      form.append('source', new Blob([new Uint8Array(params.thumbnailBuffer)], { type: 'image/jpeg' }), 'thumbnail.jpg');
-      const thumbRes = await fetch(`${FB_GRAPH_BASE}/${id}/thumbnails`, {
-        method: 'POST',
-        body: form,
-      });
-      const thumbJson = (await thumbRes.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
-      thumbnailStatus = thumbRes.ok && thumbJson.success !== false
-        ? 'Applied ✓'
-        : `Facebook video uploaded, thumbnail skipped (${thumbJson.error?.message || thumbRes.status})`;
-    } catch (thumbErr) {
-      thumbnailStatus = `Facebook video uploaded, thumbnail skipped (${(thumbErr as Error).message})`;
+    const isPng =
+      params.thumbnailBuffer.length >= 4 &&
+      params.thumbnailBuffer[0] === 0x89 &&
+      params.thumbnailBuffer[1] === 0x50 &&
+      params.thumbnailBuffer[2] === 0x4e &&
+      params.thumbnailBuffer[3] === 0x47;
+    const thumbMime = isPng ? 'image/png' : 'image/jpeg';
+    const thumbName = isPng ? 'thumbnail.png' : 'thumbnail.jpg';
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        if (attempt > 1) {
+          await new Promise((r) => setTimeout(r, attempt * 2000));
+        }
+        const form = new FormData();
+        form.append('access_token', accessToken);
+        form.append('is_preferred', 'true');
+        form.append(
+          'source',
+          new Blob([new Uint8Array(params.thumbnailBuffer)], { type: thumbMime }),
+          thumbName
+        );
+        const thumbRes = await fetch(`${FB_GRAPH_BASE}/${id}/thumbnails`, {
+          method: 'POST',
+          body: form,
+        });
+        const thumbJson = (await thumbRes.json().catch(() => ({}))) as {
+          success?: boolean;
+          error?: { message?: string; code?: number };
+        };
+        if (thumbRes.ok && thumbJson.success !== false) {
+          thumbnailStatus = 'Applied ✓';
+          break;
+        }
+        const errMsg = thumbJson.error?.message || `HTTP ${thumbRes.status}`;
+        thumbnailStatus = `Facebook video uploaded, thumbnail skipped (${errMsg})`;
+        if (attempt < 3 && /processing|not ready|temporarily|try again/i.test(errMsg)) {
+          continue;
+        }
+        console.warn('[Facebook] Thumbnail upload skipped:', { videoId: id, errMsg });
+        break;
+      } catch (thumbErr) {
+        const msg = (thumbErr as Error).message;
+        thumbnailStatus = `Facebook video uploaded, thumbnail skipped (${msg})`;
+        if (attempt === 3) {
+          console.warn('[Facebook] Thumbnail upload error:', { videoId: id, msg });
+        }
+      }
     }
   }
 
