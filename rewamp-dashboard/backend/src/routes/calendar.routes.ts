@@ -65,15 +65,49 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
   const to = new Date(String(req.query.to || new Date(Date.now() + 62 * 86_400_000).toISOString()));
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) { res.status(400).json({ error: 'Invalid calendar range.' }); return; }
   const workspaceId = req.user!.workspaceId;
+  const t0 = Date.now();
+  const timeQuery = async <T>(label: string, p: Promise<T>): Promise<T> => {
+    const start = Date.now();
+    try {
+      const res = await p;
+      console.info(`[Calendar] ${label} ok in ${Date.now() - start}ms`);
+      return res;
+    } catch (e) {
+      console.error(`[Calendar] ${label} FAILED in ${Date.now() - start}ms:`, (e as Error).message);
+      throw e;
+    }
+  };
   const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos, projects] = await Promise.all([
-    readTasks(req),
-    prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true, name: true, platform: true } }),
-    prisma.contentDraft.findMany({ where: { workspaceId, NOT: { title: { startsWith: '__PROD_PROJECT__:' } } }, orderBy: { updatedAt: 'desc' } }),
-    prisma.youtubeDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
-    prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
-    prisma.socialVideo.findMany({ where: { socialAccount: { workspaceId }, publishedAt: { not: null } }, include: { socialAccount: { select: { name: true, platform: true } } }, orderBy: { publishedAt: 'desc' } }),
-    listContentProjects(workspaceId),
+    timeQuery('readTasks', readTasks(req)),
+    timeQuery('socialAccount', prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true, name: true, platform: true } })),
+    timeQuery('contentDraft', prisma.contentDraft.findMany({
+      where: {
+        workspaceId,
+        NOT: [{ title: { startsWith: '__PROD_PROJECT__:' } }, { title: { startsWith: '__COMMENT_' } }],
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    })),
+    timeQuery('youtubeDraft', prisma.youtubeDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 })),
+    timeQuery('instagramDraft', prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 })),
+    timeQuery('socialVideo', prisma.socialVideo.findMany({
+      where: { socialAccount: { workspaceId }, publishedAt: { gte: from, lte: to } },
+      select: {
+        id: true,
+        title: true,
+        publishedAt: true,
+        url: true,
+        thumbnailUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        socialAccount: { select: { name: true, platform: true } },
+      },
+      orderBy: { publishedAt: 'desc' },
+      take: 200,
+    })),
+    timeQuery('listContentProjects', listContentProjects(workspaceId)),
   ]);
+  console.info(`[Calendar] all queries done in ${Date.now() - t0}ms`);
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const events: Record<string, unknown>[] = [];
   const projectLinkedPublishDraftIds = new Set<string>();

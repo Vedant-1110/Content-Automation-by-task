@@ -61,13 +61,9 @@ export function getDefaultTimezoneForCountry(country: string): string {
 
 export const CONTENT_LANGUAGE_OPTIONS: SelectOption[] = [
   { value: 'en', label: 'English' },
-  { value: 'es', label: 'Spanish' },
-  { value: 'fr', label: 'French' },
-  { value: 'de', label: 'German' },
-  { value: 'pt', label: 'Portuguese' },
   { value: 'hi', label: 'Hindi' },
-  { value: 'ar', label: 'Arabic' },
-  { value: 'ja', label: 'Japanese' },
+  { value: 'gu', label: 'Gujarati' },
+  { value: 'hinglish', label: 'Hinglish' },
 ];
 
 export const INDUSTRY_OPTIONS: SelectOption[] = [

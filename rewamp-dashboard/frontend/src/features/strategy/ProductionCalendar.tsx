@@ -183,13 +183,6 @@ export function ProductionCalendar() {
       new Date(cursor.getFullYear(), cursor.getMonth(), index - startOfMonth(cursor).getDay() + 1)
   );
 
-  const openNewTask = (date: Date) => {
-    const start = new Date(date);
-    start.setHours(9, 0, 0, 0);
-    setTask({ ...blankTask(), startAt: start.toISOString() });
-    setModal({ date });
-  };
-
   const openNewProject = (date?: Date) => {
     setCreateProjectDate(date || null);
     setShowCreateProject(true);
@@ -293,14 +286,6 @@ export function ProductionCalendar() {
             <option value="day">Day</option>
             <option value="agenda">Agenda</option>
           </select>
-          <button
-            type="button"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
-            onClick={() => openNewTask(new Date())}
-          >
-            <Plus className="inline h-4 w-4 mr-1" />
-            Task
-          </button>
           <button
             type="button"
             className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"

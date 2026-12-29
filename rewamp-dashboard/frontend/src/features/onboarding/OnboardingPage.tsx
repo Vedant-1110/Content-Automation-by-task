@@ -16,14 +16,12 @@ interface SectionNavItem {
 
 const PREFERENCES_NAV: SectionNavItem[] = [
   { id: 'pref-about', step: 1, label: 'About you' },
-  { id: 'pref-brand', step: 2, label: 'Brand and audience' },
-  { id: 'pref-platforms', step: 3, label: 'Platforms and schedule' },
-  { id: 'pref-notifications', step: 4, label: 'Notifications' },
+  { id: 'pref-niche', step: 2, label: 'Niche brief' },
+  { id: 'pref-notifications', step: 3, label: 'Notifications' },
 ];
 
 const TOPICS_NAV: SectionNavItem[] = [
   { id: 'topics-interests', step: 1, label: 'Your interests' },
-  { id: 'topics-trends', step: 2, label: 'Trend research' },
 ];
 
 export function OnboardingPage() {

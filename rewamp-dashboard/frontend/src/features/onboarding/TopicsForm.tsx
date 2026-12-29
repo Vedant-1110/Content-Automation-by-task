@@ -11,8 +11,6 @@ import {
 } from './fields';
 import {
   INTEREST_OPTIONS,
-  TREND_SOURCE_OPTIONS,
-  TREND_WINDOW_OPTIONS,
 } from './options';
 import {
   topicsDefaultValues,
@@ -100,41 +98,6 @@ export function TopicsForm({
             label="Custom topics"
             hint="Add niche subjects not listed above (press Enter or comma)."
             placeholder="e.g. local coffee shops, indie games"
-          />
-        </Section>
-
-        <Section
-          id="topics-trends"
-          step={2}
-          title="Trend research"
-          hint="Configure where and how Trend Discovery monitors conversations."
-        >
-          <ChipGroup<TopicsFormValues>
-            name="trendSources"
-            label="Trend sources"
-            required
-            hint="Select at least 1 source to monitor."
-            options={TREND_SOURCE_OPTIONS}
-            multiple
-          />
-
-          <ChipGroup<TopicsFormValues>
-            name="trendWindow"
-            label="Trend window"
-            options={TREND_WINDOW_OPTIONS}
-            multiple={false}
-          />
-
-          <TagInput<TopicsFormValues>
-            name="keywordsToTrack"
-            label="Keywords to track"
-            placeholder="e.g. AI agents, creator economy"
-          />
-
-          <TagInput<TopicsFormValues>
-            name="topicsToAvoid"
-            label="Topics to avoid"
-            placeholder="e.g. crypto, politics"
           />
         </Section>
 

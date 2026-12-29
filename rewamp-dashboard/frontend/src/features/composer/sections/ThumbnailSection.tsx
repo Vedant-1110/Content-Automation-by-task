@@ -6,7 +6,6 @@ import {
   Download,
   ExternalLink,
   RotateCcw,
-  Sparkles,
   Trash2,
   Upload,
   Wand2,
@@ -44,7 +43,7 @@ export function ThumbnailSection({
   onChange: (patch: Partial<ComposerDraftState>) => void;
 }) {
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
-  const [generating, setGenerating] = useState(false);
+  const [, setGenerating] = useState(false);
   const [addUserFace, setAddUserFace] = useState(false);
   const [, setHeadlineRec] = useState<{
     primary: string;
@@ -166,7 +165,8 @@ export function ThumbnailSection({
     }
   };
 
-  const generateThumbnail = async () => {
+  const _unusedGenerateThumbnail = async () => {
+    void _unusedGenerateThumbnail;
     const manualPrompt = (draft.thumbnailPrompt || '').trim();
     const topicFallback = draft.topic.trim() || (draft.title !== 'Untitled post' ? draft.title.trim() : '');
     const contextSnippet =
@@ -611,13 +611,10 @@ export function ThumbnailSection({
       {scriptChanged && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
           <span>Script changed since this thumbnail was created.</span>
-          <Button variant="secondary" size="sm" onClick={generateThumbnail} loading={generating}>
-            Update thumbnail
-          </Button>
         </div>
       )}
 
-      {error && <ErrorState message={error} onRetry={generateThumbnail} />}
+      {error && <ErrorState message={error} />}
 
       <input
         ref={fileInputRef}
@@ -674,14 +671,6 @@ export function ThumbnailSection({
               onClick={() => fileInputRef.current?.click()}
             >
               Upload image
-            </Button>
-            <Button
-              variant="primary"
-              loading={generating}
-              icon={<Sparkles className="h-4 w-4" />}
-              onClick={generateThumbnail}
-            >
-              Generate with AI
             </Button>
           </div>
         </div>
@@ -766,9 +755,6 @@ export function ThumbnailSection({
                 }}
               >
                 Remove
-              </Button>
-              <Button variant="primary" size="sm" loading={generating} onClick={generateThumbnail}>
-                Regenerate
               </Button>
             </div>
           </div>

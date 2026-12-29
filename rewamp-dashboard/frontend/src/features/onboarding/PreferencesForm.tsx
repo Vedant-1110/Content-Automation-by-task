@@ -8,27 +8,15 @@ import {
   Section,
   SelectField,
   SubmitBar,
-  TextArea,
   TextField,
   Toggle,
 } from './fields';
 import {
-  ACCOUNT_TYPE_OPTIONS,
-  AUDIENCE_AGE_OPTIONS,
-  AUDIENCE_LOCATION_OPTIONS,
-  BRAND_VOICE_OPTIONS,
   CONTENT_LANGUAGE_OPTIONS,
   COUNTRY_OPTIONS,
-  FORMAT_OPTIONS,
   getDefaultTimezoneForCountry,
-  GOAL_OPTIONS,
-  INDUSTRY_OPTIONS,
-  PLATFORM_OPTIONS,
-  POSTING_FREQUENCY_OPTIONS,
-  POSTING_TIME_OPTIONS,
-  TIMEZONE_OPTIONS,
-  VIDEO_LENGTH_OPTIONS,
 } from './options';
+import { NicheBriefPage } from '../niche-brief/NicheBriefPage';
 import {
   preferencesDefaultValues,
   preferencesSchema,
@@ -115,7 +103,7 @@ export function PreferencesForm({
           id="pref-about"
           step={1}
           title="About you"
-          hint="Basic profile details used to personalise your workspace and AI tone."
+          hint="Basic profile details used to personalise your workspace."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField<PreferencesFormValues>
@@ -125,151 +113,34 @@ export function PreferencesForm({
               placeholder="e.g. Maya Patel"
             />
             <SelectField<PreferencesFormValues>
-              name="accountType"
-              label="Account type"
-              options={ACCOUNT_TYPE_OPTIONS}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField<PreferencesFormValues>
               name="country"
               label="Country"
               options={COUNTRY_OPTIONS}
-            />
-            <SelectField<PreferencesFormValues>
-              name="timezone"
-              label="Timezone"
-              options={TIMEZONE_OPTIONS}
             />
           </div>
 
           <ChipGroup<PreferencesFormValues>
             name="contentLanguages"
-            label="Content languages"
-            hint="Select all languages you publish content in."
+            label="Content Language"
+            required
+            hint="Select your preferred content language."
             options={CONTENT_LANGUAGE_OPTIONS}
-            multiple
-          />
-
-          <TextArea<PreferencesFormValues>
-            name="shortBio"
-            label="Short bio"
-            maxLength={300}
-            rows={3}
-            placeholder="Tell the AI a little about who you are and what you do."
+            multiple={false}
           />
         </Section>
 
         <Section
-          id="pref-brand"
+          id="pref-niche"
           step={2}
-          title="Brand and audience"
-          hint="Helps Content Studio tailor hooks, framing, and CTAs."
+          title="Niche brief"
+          hint="Required: define your active niche, audience, and weighted content pillars."
         >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField<PreferencesFormValues>
-              name="brandName"
-              label="Brand name"
-              placeholder="Optional — leave blank if personal"
-            />
-            <TextField<PreferencesFormValues>
-              name="mainNiche"
-              label="Main niche"
-              required
-              placeholder="e.g. B2B SaaS marketing, home cooking"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField<PreferencesFormValues>
-              name="industry"
-              label="Industry"
-              options={INDUSTRY_OPTIONS}
-            />
-            <SelectField<PreferencesFormValues>
-              name="audienceLocation"
-              label="Audience location"
-              options={AUDIENCE_LOCATION_OPTIONS}
-            />
-          </div>
-
-          <ChipGroup<PreferencesFormValues>
-            name="brandVoice"
-            label="Brand voice"
-            hint="Pick the tones that best match how your brand sounds."
-            options={BRAND_VOICE_OPTIONS}
-            multiple
-            max={3}
-          />
-
-          <ChipGroup<PreferencesFormValues>
-            name="audienceAgeRanges"
-            label="Audience age ranges"
-            options={AUDIENCE_AGE_OPTIONS}
-            multiple
-          />
-
-          <TextArea<PreferencesFormValues>
-            name="audienceDescription"
-            label="Audience description"
-            maxLength={300}
-            rows={3}
-            placeholder="Who are you trying to reach, and what problems do they care about?"
-          />
-
-          <ChipGroup<PreferencesFormValues>
-            name="goals"
-            label="Goals"
-            options={GOAL_OPTIONS}
-            multiple
-          />
-        </Section>
-
-        <Section
-          id="pref-platforms"
-          step={3}
-          title="Platforms and schedule"
-          hint="Configure where Publishing schedules posts and which formats to prioritise."
-        >
-          <ChipGroup<PreferencesFormValues>
-            name="platforms"
-            label="Platforms"
-            options={PLATFORM_OPTIONS}
-            multiple
-          />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SelectField<PreferencesFormValues>
-              name="postingFrequency"
-              label="Posting frequency"
-              options={POSTING_FREQUENCY_OPTIONS}
-            />
-            <SelectField<PreferencesFormValues>
-              name="preferredVideoLength"
-              label="Preferred video length"
-              options={VIDEO_LENGTH_OPTIONS}
-            />
-          </div>
-
-          <ChipGroup<PreferencesFormValues>
-            name="bestPostingTimes"
-            label="Best posting times"
-            options={POSTING_TIME_OPTIONS}
-            multiple
-          />
-
-          <ChipGroup<PreferencesFormValues>
-            name="preferredFormats"
-            label="Preferred formats"
-            options={FORMAT_OPTIONS}
-            multiple
-          />
+          <NicheBriefPage />
         </Section>
 
         <Section
           id="pref-notifications"
-          step={4}
+          step={3}
           title="Notifications"
           hint="Choose how you want to hear about trends, publishing updates, and performance."
         >
