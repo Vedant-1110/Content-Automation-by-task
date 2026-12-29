@@ -670,6 +670,19 @@ export async function syncInstagramAccount(
             ? `${bodyText.slice(0, 87)}...`
             : bodyText;
 
+        let mediaViews: number | undefined;
+        try {
+          const ins = await instagramFetch<{
+            data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+          }>(`/${media.id}/insights?metric=views`, accessToken);
+          const v = ins.data?.find((m) => m.name === 'views')?.values?.[0]?.value;
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            mediaViews = v;
+          }
+        } catch {
+          // Preserve existing viewCount if insights permission is unavailable
+        }
+
         const upsertedPost = await prisma.socialVideo.upsert({
           where: {
             socialAccountId_externalId: {
@@ -689,6 +702,7 @@ export async function syncInstagramAccount(
               : new Date(),
             likeCount: Number(media.like_count || 0),
             commentCount: Number(media.comments_count || 0),
+            ...(mediaViews !== undefined ? { viewCount: mediaViews } : {}),
             url:
               media.permalink ||
               `https://www.instagram.com/p/${media.id}/`,
@@ -700,6 +714,7 @@ export async function syncInstagramAccount(
             thumbnailUrl: media.thumbnail_url || media.media_url || null,
             likeCount: Number(media.like_count || 0),
             commentCount: Number(media.comments_count || 0),
+            ...(mediaViews !== undefined ? { viewCount: mediaViews } : {}),
             url:
               media.permalink ||
               `https://www.instagram.com/p/${media.id}/`,
@@ -1173,12 +1188,12 @@ export async function listInstagramMediaWithStats(
           const insights = await instagramFetch<{
             data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
           }>(
-            `/${m.id}/insights?metric=plays,reach,saved,shares`,
+            `/${m.id}/insights?metric=views,reach,saved,shares`,
             accessToken
           );
           for (const metric of insights.data || []) {
             const val = Number(metric.values?.[0]?.value ?? 0);
-            if (metric.name === 'plays') viewCount = val;
+            if (metric.name === 'views' || metric.name === 'plays') viewCount = val;
             if (metric.name === 'reach') reach = val;
             if (metric.name === 'saved') saved = val;
             if (metric.name === 'shares') shares = val;

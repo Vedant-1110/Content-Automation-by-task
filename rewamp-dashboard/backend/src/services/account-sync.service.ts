@@ -285,26 +285,43 @@ export async function syncWorkspaceStaleAccounts(workspaceId: string, force = fa
 }
 
 let syncSchedulerTimer: NodeJS.Timeout | null = null;
+let syncSchedulerRunning = false;
 
 export function startAccountSyncScheduler(): void {
   if (syncSchedulerTimer) return;
-  const intervalMs = Math.max(15, Number(process.env.ACCOUNT_SYNC_INTERVAL_MIN) || 30) * 60_000;
-  syncSchedulerTimer = setInterval(async () => {
+  if (process.env.AUTO_SYNC_ENABLED === 'false') {
+    console.info('[AutoSync] Disabled via AUTO_SYNC_ENABLED=false');
+    return;
+  }
+  const intervalMin = Math.max(1, Number(process.env.AUTO_SYNC_INTERVAL_MINUTES) || 5);
+  const concurrency = Math.max(1, Math.min(5, Number(process.env.AUTO_SYNC_CONCURRENCY) || 3));
+  const intervalMs = intervalMin * 60_000;
+  console.info(`[AutoSync] Scheduler started (interval=${intervalMin}m, concurrency=${concurrency})`);
+
+  const runTick = async () => {
+    if (syncSchedulerRunning) return;
+    syncSchedulerRunning = true;
     try {
-      const staleBefore = new Date(Date.now() - STALE_THRESHOLD_MS);
-      const staleAccounts = await prisma.socialAccount.findMany({
+      const accounts = await prisma.socialAccount.findMany({
         where: {
           status: 'ACTIVE',
-          OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: staleBefore } }],
+          connectionType: 'OAUTH_AUTHORIZED',
+          platform: { in: ['INSTAGRAM', 'FACEBOOK', 'YOUTUBE'] },
         },
         select: { id: true },
-        take: 15,
+        take: 30,
       });
-      for (const acc of staleAccounts) {
-        await syncAccountSafely(acc.id).catch(() => {});
+      for (let i = 0; i < accounts.length; i += concurrency) {
+        const batch = accounts.slice(i, i + concurrency);
+        await Promise.all(batch.map((acc) => syncAccountSafely(acc.id).catch(() => {})));
       }
     } catch (err) {
-      console.warn('[AccountSyncScheduler] tick error:', (err as Error).message);
+      console.warn('[AutoSync] tick error:', (err as Error).message);
+    } finally {
+      syncSchedulerRunning = false;
     }
-  }, intervalMs);
+  };
+
+  setTimeout(() => void runTick(), 10_000);
+  syncSchedulerTimer = setInterval(() => void runTick(), intervalMs);
 }

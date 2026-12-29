@@ -5,7 +5,6 @@ import {
   Bell,
   Bot,
   Briefcase,
-  Building2,
   Calendar,
   Compass,
   ExternalLink,
@@ -88,7 +87,6 @@ export function AccountSettingsPage() {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editWorkspaceName, setEditWorkspaceName] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
@@ -128,7 +126,6 @@ export function AccountSettingsPage() {
       const data = await apiFetch<ProfileResponse>('/auth/profile');
       setProfile(data);
       setEditName(data.user.name || '');
-      setEditWorkspaceName(data.workspace?.name || '');
       const prefs = data.preferences || {};
       if (typeof prefs.smartInboxReplyMode === 'string') {
         setReplyMode(prefs.smartInboxReplyMode);
@@ -189,7 +186,6 @@ export function AccountSettingsPage() {
         method: 'PATCH',
         body: JSON.stringify({
           name: editName.trim(),
-          workspaceName: editWorkspaceName.trim(),
         }),
       });
       await Promise.all([loadProfile(), refreshSession()]);
@@ -348,11 +344,6 @@ export function AccountSettingsPage() {
                     <span className="inline-flex items-center gap-1">
                       <Mail className="h-3.5 w-3.5" /> {profile.user.email}
                     </span>
-                    {profile.workspace && (
-                      <span className="inline-flex items-center gap-1">
-                        <Building2 className="h-3.5 w-3.5" /> {profile.workspace.name}
-                      </span>
-                    )}
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" /> Joined {new Date(profile.user.createdAt).toLocaleDateString()}
                     </span>
@@ -361,7 +352,7 @@ export function AccountSettingsPage() {
               </div>
             </div>
 
-            <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-100 dark:border-slate-800 items-end">
+            <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-100 dark:border-slate-800 items-end">
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Display Name
@@ -369,18 +360,6 @@ export function AccountSettingsPage() {
                 <input
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  minLength={2}
-                  required
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Workspace Name
-                </label>
-                <input
-                  value={editWorkspaceName}
-                  onChange={(e) => setEditWorkspaceName(e.target.value)}
                   minLength={2}
                   required
                   className="input"

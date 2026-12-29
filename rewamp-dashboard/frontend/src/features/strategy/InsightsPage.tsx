@@ -1,34 +1,24 @@
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BarChart3, Compass } from 'lucide-react';
-import { PageHeader, Tabs } from '../../components/ui';
-import { StrategyCenterPage } from './StrategyCenterPage';
+import { PageHeader } from '../../components/ui';
 import { PerformanceDashboard } from './PerformanceDashboard';
 
 export function InsightsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'strategy' ? 'strategy' : 'performance';
+
+  useEffect(() => {
+    if (searchParams.get('tab')) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Insights & Strategy"
-        subtitle="Track real channel performance over time and refine your content pillars and keywords."
+        title="Analytics"
+        subtitle="Track your social media performance and monitor content engagement across connected platforms."
       />
-
-      <Tabs
-        activeId={activeTab}
-        onChange={(id) => setSearchParams({ tab: id })}
-        items={[
-          { id: 'performance', label: 'Performance', icon: <BarChart3 className="h-4 w-4" /> },
-          { id: 'strategy', label: 'Strategy', icon: <Compass className="h-4 w-4" /> },
-        ]}
-      />
-
-      {activeTab === 'performance' ? (
-        <PerformanceDashboard />
-      ) : (
-        <StrategyCenterPage defaultTab="research" />
-      )}
+      <PerformanceDashboard />
     </div>
   );
 }

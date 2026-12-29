@@ -40,6 +40,20 @@ router.put('/preferences', async (req: AuthRequest, res: Response): Promise<void
         data: req.body,
       },
     });
+    const rawBody = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const aboutYou = rawBody.aboutYou && typeof rawBody.aboutYou === 'object' ? (rawBody.aboutYou as Record<string, unknown>) : {};
+    const fullName =
+      typeof rawBody.fullName === 'string' && rawBody.fullName.trim().length >= 2
+        ? rawBody.fullName.trim()
+        : typeof aboutYou.fullName === 'string' && aboutYou.fullName.trim().length >= 2
+          ? aboutYou.fullName.trim()
+          : null;
+    if (fullName) {
+      await prisma.user.update({
+        where: { id: req.user!.id },
+        data: { name: fullName },
+      }).catch(() => {});
+    }
     res.json({ data: record.data, updatedAt: record.updatedAt });
   } catch (err) {
     console.error('Save onboarding preferences error:', err);
@@ -82,6 +96,20 @@ router.put('/topics', async (req: AuthRequest, res: Response): Promise<void> => 
         data: req.body,
       },
     });
+    const rawBody = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const aboutYou = rawBody.aboutYou && typeof rawBody.aboutYou === 'object' ? (rawBody.aboutYou as Record<string, unknown>) : {};
+    const fullName =
+      typeof rawBody.fullName === 'string' && rawBody.fullName.trim().length >= 2
+        ? rawBody.fullName.trim()
+        : typeof aboutYou.fullName === 'string' && aboutYou.fullName.trim().length >= 2
+          ? aboutYou.fullName.trim()
+          : null;
+    if (fullName) {
+      await prisma.user.update({
+        where: { id: req.user!.id },
+        data: { name: fullName },
+      }).catch(() => {});
+    }
     res.json({ data: record.data, updatedAt: record.updatedAt });
   } catch (err) {
     console.error('Save onboarding topics error:', err);

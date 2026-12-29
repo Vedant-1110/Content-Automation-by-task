@@ -68,7 +68,7 @@ const CREATOR_GROUPS: NavGroup[] = [
   {
     label: 'IMPROVE',
     items: [
-      { id: 'insights', to: '/dashboard/insights', label: 'Insights & Strategy', icon: BarChart3 },
+      { id: 'insights', to: '/dashboard/insights', label: 'Analytics', icon: BarChart3 },
     ],
   },
   {

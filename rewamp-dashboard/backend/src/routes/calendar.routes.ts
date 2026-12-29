@@ -3,6 +3,13 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import {
+  createContentProject,
+  deleteContentProject,
+  listContentProjects,
+  updateContentProject,
+  type StageType,
+} from '../services/production-planner.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -53,16 +60,37 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
   const to = new Date(String(req.query.to || new Date(Date.now() + 62 * 86_400_000).toISOString()));
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) { res.status(400).json({ error: 'Invalid calendar range.' }); return; }
   const workspaceId = req.user!.workspaceId;
-  const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos] = await Promise.all([
+  const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos, projects] = await Promise.all([
     readTasks(req),
     prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true, name: true, platform: true } }),
-    prisma.contentDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
+    prisma.contentDraft.findMany({ where: { workspaceId, NOT: { title: { startsWith: '__PROD_PROJECT__:' } } }, orderBy: { updatedAt: 'desc' } }),
     prisma.youtubeDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
     prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' } }),
     prisma.socialVideo.findMany({ where: { socialAccount: { workspaceId }, publishedAt: { not: null } }, include: { socialAccount: { select: { name: true, platform: true } } }, orderBy: { publishedAt: 'desc' } }),
+    listContentProjects(workspaceId),
   ]);
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const events: Record<string, unknown>[] = [];
+  for (const proj of projects) {
+    for (const stage of proj.stages) {
+      if (inRange(stage.scheduledAt, from, to)) {
+        events.push({
+          id: `proj-${proj.id}-${stage.type}`,
+          kind: 'project_stage',
+          projectId: proj.id,
+          stageType: stage.type,
+          stageLabel: stage.label,
+          topic: proj.topic,
+          title: `${stage.label} – ${proj.topic}`,
+          platform: proj.platforms[0] || 'GENERAL',
+          platforms: proj.platforms,
+          startAt: stage.scheduledAt,
+          status: stage.status,
+          notes: stage.notes,
+        });
+      }
+    }
+  }
   for (const task of tasks) {
     const startAt = typeof task.startAt === 'string' ? task.startAt : typeof task.dueAt === 'string' ? task.dueAt : '';
     if (inRange(startAt, from, to)) events.push({ id: `task-${String(task.id)}`, kind: 'task', ...task, startAt });
@@ -157,6 +185,59 @@ router.delete('/tasks/:id', async (req: AuthRequest, res: Response) => {
   const id = String(req.params.id);
   const tasks = await readTasks(req);
   await writeTasks(req, tasks.filter((item) => item.id !== id));
+  res.status(204).send();
+});
+
+router.get('/projects', async (req: AuthRequest, res: Response) => {
+  const projects = await listContentProjects(req.user!.workspaceId);
+  res.json({ projects });
+});
+
+router.post('/projects', async (req: AuthRequest, res: Response) => {
+  const parsed = z.object({
+    topic: z.string().trim().min(1).max(200),
+    platforms: z.array(z.string()).optional(),
+    format: z.string().optional(),
+    notes: z.string().optional(),
+    linkedDraftId: z.string().nullable().optional(),
+    stageDates: z.record(z.string(), z.string().nullable().optional()).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project payload' });
+    return;
+  }
+  const project = await createContentProject({
+    workspaceId: req.user!.workspaceId,
+    userId: req.user!.id,
+    topic: parsed.data.topic,
+    platforms: parsed.data.platforms,
+    format: parsed.data.format,
+    notes: parsed.data.notes,
+    linkedDraftId: parsed.data.linkedDraftId,
+    stageDates: parsed.data.stageDates as Partial<Record<StageType, string | null>> | undefined,
+  });
+  res.status(201).json({ project });
+});
+
+router.patch('/projects/:id', async (req: AuthRequest, res: Response) => {
+  const project = await updateContentProject(
+    req.user!.workspaceId,
+    String(req.params.id),
+    req.body
+  );
+  if (!project) {
+    res.status(404).json({ error: 'Project not found' });
+    return;
+  }
+  res.json({ project });
+});
+
+router.delete('/projects/:id', async (req: AuthRequest, res: Response) => {
+  const ok = await deleteContentProject(req.user!.workspaceId, String(req.params.id));
+  if (!ok) {
+    res.status(404).json({ error: 'Project not found' });
+    return;
+  }
   res.status(204).send();
 });
 

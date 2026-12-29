@@ -385,6 +385,25 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
         const bodyText = post.message || post.story || 'Facebook Post';
         const title = bodyText.length > 90 ? `${bodyText.slice(0, 87)}...` : bodyText;
 
+        let fbViews: number | undefined;
+        try {
+          const vIns = await fbFetch<{
+            data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+          }>(`/${post.id}/video_insights?metric=total_video_views`, accessToken);
+          const v = vIns.data?.[0]?.values?.[0]?.value;
+          if (typeof v === 'number' && Number.isFinite(v)) fbViews = v;
+        } catch {
+          try {
+            const pIns = await fbFetch<{
+              data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+            }>(`/${post.id}/insights?metric=post_video_views`, accessToken);
+            const v = pIns.data?.[0]?.values?.[0]?.value;
+            if (typeof v === 'number' && Number.isFinite(v)) fbViews = v;
+          } catch {
+            // Preserve existing viewCount if video insights are unavailable
+          }
+        }
+
         const upsertedPost = await prisma.socialVideo.upsert({
           where: {
             socialAccountId_externalId: {
@@ -401,6 +420,7 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
             publishedAt: post.created_time ? new Date(post.created_time) : new Date(),
             likeCount: Number(post.reactions?.summary?.total_count || 0),
             commentCount: Number(post.comments?.summary?.total_count || 0),
+            ...(fbViews !== undefined ? { viewCount: fbViews } : {}),
             url: post.permalink_url || `https://www.facebook.com/${post.id}`,
           },
           update: {
@@ -409,6 +429,7 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
             thumbnailUrl: post.full_picture || null,
             likeCount: Number(post.reactions?.summary?.total_count || 0),
             commentCount: Number(post.comments?.summary?.total_count || 0),
+            ...(fbViews !== undefined ? { viewCount: fbViews } : {}),
           },
         });
         postsSynced++;
