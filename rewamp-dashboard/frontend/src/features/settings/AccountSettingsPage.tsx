@@ -387,7 +387,7 @@ export function AccountSettingsPage() {
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Briefcase className="h-4 w-4 text-indigo-600" />
-                  Creator &amp; Brand Profile
+                  Creator Profile
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Saved onboarding preferences used across AI Script Studio, Trend Discovery, and Thumbnails.
@@ -413,27 +413,13 @@ export function AccountSettingsPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
                 <ProfileField label="Full Name" value={formatLabel(prefs.fullName)} />
-                <ProfileField label="Account Type" value={formatLabel(prefs.accountType)} />
-                <ProfileField label="Country / Timezone" value={`${formatLabel(prefs.country)} · ${formatLabel(prefs.timezone)}`} />
-                <ProfileField label="Brand Name" value={formatLabel(prefs.brandName)} />
-                <ProfileField label="Main Niche" value={formatLabel(prefs.mainNiche)} />
-                <ProfileField label="Industry" value={formatLabel(prefs.industry)} />
-                <ProfileField label="Languages" value={formatLabel(prefs.contentLanguages)} />
-                <ProfileField label="Brand Voice" value={formatLabel(prefs.brandVoice)} />
-                <ProfileField label="Target Audience" value={formatLabel(prefs.audienceDescription)} />
-                <ProfileField label="Audience Age & Location" value={`${formatLabel(prefs.audienceAgeRanges)} (${formatLabel(prefs.audienceLocation)})`} />
-                <ProfileField label="Primary Goals" value={formatLabel(prefs.goals)} />
-                <ProfileField label="Target Platforms" value={formatLabel(prefs.platforms)} />
-                <ProfileField label="Posting Frequency" value={formatLabel(prefs.postingFrequency)} />
-                <ProfileField label="Best Posting Times" value={formatLabel(prefs.bestPostingTimes)} />
-                <ProfileField label="Preferred Formats & Length" value={`${formatLabel(prefs.preferredFormats)} · ${formatLabel(prefs.preferredVideoLength)}`} />
-                <ProfileField label="Alerts" value={`Email: ${formatLabel(prefs.emailAlerts)} · Digest: ${formatLabel(prefs.weeklyDigest)}`} />
-                {Boolean(prefs.shortBio) && (
-                  <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70">
-                    <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400 block">Short Bio</span>
-                    <p className="text-sm text-slate-800 dark:text-slate-200 mt-0.5">{String(prefs.shortBio)}</p>
-                  </div>
-                )}
+                <ProfileField label="Country" value={formatLabel(prefs.country)} />
+                <ProfileField label="Content Language" value={formatLabel(prefs.contentLanguages)} />
+                <ProfileField label="Active Niche" value={formatLabel(prefs.mainNiche)} />
+                <ProfileField
+                  label="Notification Preferences"
+                  value={prefs.emailAlerts || prefs.inAppAlerts ? 'Enabled' : 'Disabled'}
+                />
               </div>
             )}
           </section>

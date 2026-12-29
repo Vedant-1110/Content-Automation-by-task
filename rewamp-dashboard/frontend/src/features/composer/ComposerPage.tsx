@@ -9,7 +9,6 @@ import {
   type ComposerSectionId,
 } from './types';
 import { IdeaFinderSection } from './sections/IdeaFinderSection';
-import { PersonalizeSection } from './sections/PersonalizeSection';
 import { ScriptSection } from './sections/ScriptSection';
 import { VideoSection } from './sections/VideoSection';
 import { ThumbnailSection } from './sections/ThumbnailSection';
@@ -18,12 +17,20 @@ import { PublishSheet } from './PublishSheet';
 
 const SECTIONS: Array<{ id: ComposerSectionId; label: string }> = [
   { id: 'idea', label: 'Idea' },
-  { id: 'personalize', label: 'Personalize' },
   { id: 'script', label: 'Script' },
   { id: 'video', label: 'Video' },
   { id: 'thumbnail', label: 'Thumbnail' },
   { id: 'details', label: 'Post details' },
 ];
+
+function resolveComposerSection(raw?: unknown): ComposerSectionId {
+  if (raw === 'personalize') return 'script';
+  if (raw === 'thumbnail_studio') return 'thumbnail';
+  if (raw === 'idea' || raw === 'script' || raw === 'video' || raw === 'thumbnail' || raw === 'details') {
+    return raw;
+  }
+  return 'script';
+}
 
 export function ComposerPage() {
   const { id } = useParams<{ id?: string }>();
@@ -38,7 +45,9 @@ export function ComposerPage() {
     nicheId?: string;
     nicheName?: string;
     section?: ComposerSectionId;
+    openPublish?: boolean;
   };
+  const requestedSection = navState.section ? resolveComposerSection(navState.section) : undefined;
 
   const [draft, setDraft] = useState<ComposerDraftState>(() => ({
     ...DEFAULT_COMPOSER_STATE,
@@ -51,11 +60,11 @@ export function ComposerPage() {
     videoSize: navState.initialVideoSize,
     nicheId: navState.nicheId,
     nicheName: navState.nicheName || DEFAULT_COMPOSER_STATE.nicheName,
-    lastOpenSection: navState.section || 'script',
+    lastOpenSection: requestedSection || 'script',
   }));
 
   const [activeSection, setActiveSection] = useState<ComposerSectionId>(
-    navState.section || 'script'
+    requestedSection || 'script'
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [dirty, setDirty] = useState(false);
@@ -64,7 +73,7 @@ export function ComposerPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const hydratedRef = useRef(!id);
   const saveSeqRef = useRef(0);
-  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(Boolean(navState.openPublish));
   const [previewOpenMobile, setPreviewOpenMobile] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [nicheProfiles, setNicheProfiles] = useState<
@@ -109,6 +118,45 @@ export function ComposerPage() {
         }
       })
       .catch(() => {});
+
+    if (!id) {
+      apiFetch<{
+        data?: {
+          contentLanguages?: string[];
+          scriptDurationSec?: number;
+          scriptTone?: string;
+          scriptFormat?: string;
+        } | null;
+      }>('/onboarding/preferences')
+        .then((res) => {
+          const prefs = res?.data;
+          if (!prefs) return;
+          const prefLang = Array.isArray(prefs.contentLanguages)
+            ? String(prefs.contentLanguages[0] || '').trim()
+            : '';
+          setDraft((prev) => ({
+            ...prev,
+            ...(typeof prefs.scriptDurationSec === 'number' &&
+            prev.durationSec === DEFAULT_COMPOSER_STATE.durationSec
+              ? { durationSec: prefs.scriptDurationSec }
+              : {}),
+            ...(prefLang && prev.language === DEFAULT_COMPOSER_STATE.language
+              ? { language: prefLang }
+              : {}),
+            ...(typeof prefs.scriptTone === 'string' &&
+            prefs.scriptTone.trim() &&
+            prev.tone === DEFAULT_COMPOSER_STATE.tone
+              ? { tone: prefs.scriptTone.trim() }
+              : {}),
+            ...(typeof prefs.scriptFormat === 'string' &&
+            prefs.scriptFormat.trim() &&
+            !prev.scriptFormat
+              ? { scriptFormat: prefs.scriptFormat.trim() }
+              : {}),
+          }));
+        })
+        .catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -189,16 +237,18 @@ export function ComposerPage() {
             ? (rawBody.selectedPlatforms as ComposerDraftState['selectedPlatforms'])
             : prev.selectedPlatforms,
           lastOpenSection:
-            rawBody.lastOpenSection === 'thumbnail_studio'
-              ? 'thumbnail'
-              : (rawBody.lastOpenSection as ComposerSectionId) || prev.lastOpenSection,
+            requestedSection ||
+            (rawBody.lastOpenSection
+              ? resolveComposerSection(rawBody.lastOpenSection)
+              : prev.lastOpenSection),
         }));
-        if (rawBody.lastOpenSection) {
-          setActiveSection(
-            rawBody.lastOpenSection === 'thumbnail_studio'
-              ? 'thumbnail'
-              : (rawBody.lastOpenSection as ComposerSectionId)
-          );
+        if (requestedSection) {
+          setActiveSection(requestedSection);
+        } else if (rawBody.lastOpenSection) {
+          setActiveSection(resolveComposerSection(rawBody.lastOpenSection));
+        }
+        if (navState.openPublish) {
+          setPublishOpen(true);
         }
         hydratedRef.current = true;
       })
@@ -298,6 +348,8 @@ export function ComposerPage() {
   };
 
   const handleSelectVideo = (file: File) => {
+    const previousVideoUrl =
+      draft.videoUrl && !draft.videoUrl.startsWith('blob:') ? draft.videoUrl : '';
     const localPreviewUrl = URL.createObjectURL(file);
     setDraft((prev) => ({
       ...prev,
@@ -311,6 +363,8 @@ export function ComposerPage() {
 
     const formData = new FormData();
     formData.append('videoFile', file);
+    if (previousVideoUrl) formData.append('previousVideoUrl', previousVideoUrl);
+    if (draft.id) formData.append('draftId', draft.id);
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/automation/drafts/video', true);
@@ -561,12 +615,9 @@ export function ComposerPage() {
               nicheName={draft.nicheName}
               onUseIdea={(topic) => {
                 updateDraft({ topic, title: topic.slice(0, 80) });
-                switchSection('personalize');
+                switchSection('script');
               }}
             />
-          )}
-          {activeSection === 'personalize' && (
-            <PersonalizeSection draft={draft} onChange={updateDraft} />
           )}
           {activeSection === 'script' && (
             <ScriptSection draft={draft} onChange={updateDraft} />

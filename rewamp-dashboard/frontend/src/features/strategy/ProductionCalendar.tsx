@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { PlatformLogo } from '../content/PlatformBadges';
 import { CreateProjectModal } from './CreateProjectModal';
 import { ProjectDetailDrawer } from './ProjectDetailDrawer';
+import { ScriptStageModal } from './ScriptStageModal';
+import { ShootStageModal } from './ShootStageModal';
+import { EditingStageModal } from './EditingStageModal';
 import { STAGE_META, type ContentProject, type StageType } from './plannerTypes';
 
 type CalendarEvent = {
@@ -77,6 +80,7 @@ const eventColor = (platform?: string, stageType?: StageType) => {
 };
 
 export function ProductionCalendar() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [cursor, setCursor] = useState(startOfMonth(new Date()));
   const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
@@ -111,27 +115,37 @@ export function ProductionCalendar() {
     return { from: from.toISOString(), to: to.toISOString() };
   }, [cursor, view]);
 
-  const load = async () => {
+  const activeRequest = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setLoading(true);
+    setEvents([]);
     setError(null);
     try {
       const data = await apiFetch<{ events: CalendarEvent[]; accounts: CalendarAccount[] }>(
         `/calendar/events?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`,
-        { skipCache: true }
+        { skipCache: true, signal: controller.signal }
       );
+      if (controller.signal.aborted) return;
       setEvents(data.events || []);
       setAccounts(data.accounts || []);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError((err as Error).message || 'Failed to load calendar events.');
     } finally {
-      setLoading(false);
+      if (activeRequest.current === controller) setLoading(false);
     }
-  };
+  }, [range.from, range.to]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range.from, range.to]);
+    return () => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
+  }, [load]);
 
   const openProjectById = async (projectId: string, stage: StageType = 'script') => {
     try {
@@ -139,6 +153,25 @@ export function ProductionCalendar() {
         `/calendar/projects/${encodeURIComponent(projectId)}`,
         { skipCache: true }
       );
+      if (stage === 'metadata' || stage === 'publish') {
+        let draftId = res.project.linkedDraftId;
+        if (!draftId) {
+          const ensured = await apiFetch<{ linkedDraftId?: string | null }>(
+            `/calendar/projects/${encodeURIComponent(projectId)}/ensure-draft`,
+            { method: 'POST' }
+          );
+          draftId = ensured.linkedDraftId || null;
+        }
+        if (draftId) {
+          navigate(`/dashboard/composer/${draftId}`, {
+            state: {
+              section: 'details',
+              openPublish: stage === 'publish',
+            },
+          });
+          return;
+        }
+      }
       setActiveStage(stage);
       setActiveProject(res.project);
     } catch (err) {
@@ -359,7 +392,7 @@ export function ProductionCalendar() {
               </p>
             </button>
           ))}
-          {!filtered.length && (
+          {!loading && !error && !filtered.length && (
             <p className="p-8 text-center text-sm text-slate-500">No events in this range.</p>
           )}
         </div>
@@ -451,7 +484,40 @@ export function ProductionCalendar() {
         />
       )}
 
-      {activeProject && (
+      {activeProject && activeStage === 'script' && (
+        <ScriptStageModal
+          project={activeProject}
+          onClose={handleCloseDrawer}
+          onSaved={() => {
+            void load();
+          }}
+        />
+      )}
+
+      {activeProject && activeStage === 'shoot' && (
+        <ShootStageModal
+          project={activeProject}
+          onClose={handleCloseDrawer}
+          onSaved={() => {
+            void load();
+          }}
+        />
+      )}
+
+      {activeProject && activeStage === 'editing' && (
+        <EditingStageModal
+          project={activeProject}
+          onClose={handleCloseDrawer}
+          onSaved={() => {
+            void load();
+          }}
+        />
+      )}
+
+      {activeProject &&
+        activeStage !== 'script' &&
+        activeStage !== 'shoot' &&
+        activeStage !== 'editing' && (
         <ProjectDetailDrawer
           project={activeProject}
           initialStage={activeStage}

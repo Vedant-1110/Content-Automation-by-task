@@ -258,6 +258,10 @@ export function ChipGroup<T extends FieldValues>({
 
           const toggleValue = (val: string) => {
             if (multiple) {
+              if (max === 1) {
+                field.onChange([val]);
+                return;
+              }
               const exists = selectedValues.includes(val);
               if (exists) {
                 field.onChange(selectedValues.filter((v) => v !== val));

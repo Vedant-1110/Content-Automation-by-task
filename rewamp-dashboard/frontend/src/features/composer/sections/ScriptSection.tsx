@@ -143,6 +143,7 @@ export function ScriptSection({
   const [generating, setGenerating] = useState(false);
   const [generationStatus, setGenerationStatus] = useState<string | null>(null);
   const [durationNotice, setDurationNotice] = useState<string | null>(null);
+  const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const [serverEstimatedSec, setServerEstimatedSec] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -335,6 +336,13 @@ export function ScriptSection({
             </>
           )}
           <Button
+            variant={personalizeOpen ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setPersonalizeOpen((o) => !o)}
+          >
+            Personalize
+          </Button>
+          <Button
             variant="primary"
             size="sm"
             loading={generating}
@@ -345,7 +353,8 @@ export function ScriptSection({
           </Button>
         </div>
       </div>
-
+      {personalizeOpen && (
+        <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-raised)]/40 p-4 space-y-4">
       {/* 4 Primary Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
@@ -416,6 +425,48 @@ export function ScriptSection({
           </select>
         </div>
       </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">
+                Share one real number, example, or proof. (Optional)
+              </label>
+              <textarea
+                rows={2}
+                value={draft.personalize?.proofOrExample || ''}
+                onChange={(e) =>
+                  onChange({
+                    personalize: { ...draft.personalize, proofOrExample: e.target.value },
+                  })
+                }
+                placeholder="₹2,000/month invested over 20 years — include the relevant calculation and assumptions."
+                className="w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">
+                What should viewers do at the end of the video? (CTA — Optional)
+              </label>
+              <textarea
+                rows={2}
+                value={draft.personalize?.cta || ''}
+                onChange={(e) =>
+                  onChange({
+                    personalize: { ...draft.personalize, cta: e.target.value },
+                  })
+                }
+                placeholder="Comment SIP and I will send you my free beginner checklist."
+                className="w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-2 text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button variant="primary" size="sm" onClick={() => setPersonalizeOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Conditional Custom Inputs */}
 

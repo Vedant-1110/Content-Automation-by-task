@@ -22,6 +22,7 @@ import {
 } from '../services/automation-creative.service.js';
 import { emitNotification } from '../services/notification.service.js';
 import { captureWorkspaceSnapshots } from '../services/analytics-snapshots.service.js';
+import { syncProjectPublishState } from '../services/production-planner.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -1070,6 +1071,25 @@ router.post('/drafts/video', videoUpload.single('videoFile'), async (req: AuthRe
     await fs.promises.copyFile(file.path, targetPath);
     await fs.promises.unlink(file.path).catch(() => {});
 
+    const previousVideoUrl =
+      typeof req.body?.previousVideoUrl === 'string' ? req.body.previousVideoUrl.trim() : '';
+    const draftId = typeof req.body?.draftId === 'string' ? req.body.draftId.trim() : '';
+    if (previousVideoUrl.startsWith('/api/media/draft-videos/')) {
+      const prevFileName = path.basename(previousVideoUrl.split('?')[0]);
+      if (prevFileName && prevFileName !== safeName) {
+        const otherRefs = await prisma.contentDraft.count({
+          where: {
+            workspaceId: req.user!.workspaceId,
+            ...(draftId ? { NOT: { id: draftId } } : {}),
+            body: { contains: prevFileName },
+          },
+        });
+        if (otherRefs === 0) {
+          await fs.promises.unlink(path.join(targetDir, prevFileName)).catch(() => {});
+        }
+      }
+    }
+
     res.status(201).json({
       videoUrl: `/api/media/draft-videos/${safeName}`,
       videoName: file.originalname || safeName,
@@ -1152,6 +1172,7 @@ async function publish(req: AuthRequest, res: Response) {
   }
 
   const results: Record<string, unknown> = {};
+  let preservedDraftBody: Record<string, unknown> = {};
   if (input.id) {
     const existingDraft = await prisma.contentDraft.findFirst({
       where: { id: input.id, workspaceId: req.user!.workspaceId },
@@ -1159,9 +1180,11 @@ async function publish(req: AuthRequest, res: Response) {
     });
     if (existingDraft?.body) {
       try {
-        const parsedBody = JSON.parse(existingDraft.body) as { results?: Record<string, { status?: string }> };
+        const parsedBody = JSON.parse(existingDraft.body) as Record<string, unknown>;
+        preservedDraftBody = parsedBody;
+        const prevResults = parsedBody.results as Record<string, { status?: string }> | undefined;
         for (const plat of ['youtube', 'instagram', 'facebook'] as const) {
-          const prev = parsedBody.results?.[plat];
+          const prev = prevResults?.[plat];
           if (prev && (prev.status === 'success' || prev.status === 'scheduled')) {
             results[plat] = prev;
           }
@@ -1342,16 +1365,44 @@ async function publish(req: AuthRequest, res: Response) {
 
   await Promise.allSettled(jobs);
   const status = resultStatus(results);
+  const resultValues = Object.values(results) as Array<{ status?: string }>;
+  const allScheduled =
+    resultValues.length > 0 && resultValues.every((r) => r?.status === 'scheduled');
+  const nextDraftStatus =
+    status === 'failed'
+      ? 'FAILED'
+      : allScheduled || status === 'partial'
+        ? 'SCHEDULED'
+        : 'PUBLISHED';
+  const scheduledCandidates = [
+    input.targets.youtube?.scheduleAt,
+    input.targets.instagram?.scheduleAt,
+    input.targets.facebook?.scheduleAt,
+  ]
+    .filter((v): v is string => typeof v === 'string' && Boolean(v))
+    .map((v) => new Date(v))
+    .filter((d) => !Number.isNaN(d.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+  const nextScheduledFor = scheduledCandidates[0] ?? null;
+
   const id = input.id || crypto.randomUUID();
   const body = JSON.stringify({
+    ...preservedDraftBody,
     automationCenter: true,
+    title: input.title,
     targets: input.targets,
     results,
-    videoUrl: publicVideoUrl,
-    thumbnail: input.thumbnail || input.thumbnails?.youtube || input.thumbnails?.instagram || input.thumbnails?.facebook,
-    thumbnails: input.thumbnails,
-    description: input.description,
-    caption: input.caption,
+    videoUrl: publicVideoUrl || (typeof preservedDraftBody.videoUrl === 'string' ? preservedDraftBody.videoUrl : input.videoUrl),
+    thumbnail:
+      input.thumbnail ||
+      input.thumbnails?.youtube ||
+      input.thumbnails?.instagram ||
+      input.thumbnails?.facebook ||
+      preservedDraftBody.thumbnail,
+    thumbnails: input.thumbnails || preservedDraftBody.thumbnails,
+    description: input.description ?? preservedDraftBody.description,
+    caption: input.caption ?? preservedDraftBody.caption,
+    hashtags: input.hashtags?.length ? input.hashtags : preservedDraftBody.hashtags,
   });
   await prisma.contentDraft.upsert({
     where: { id },
@@ -1362,14 +1413,24 @@ async function publish(req: AuthRequest, res: Response) {
       title: input.title,
       body,
       platform: 'YOUTUBE',
-      status: status === 'completed' ? 'PUBLISHED' : status === 'partial' ? 'SCHEDULED' : 'FAILED',
+      status: nextDraftStatus,
+      scheduledFor: nextScheduledFor,
     },
     update: {
       title: input.title,
       body,
-      status: status === 'completed' ? 'PUBLISHED' : status === 'partial' ? 'SCHEDULED' : 'FAILED',
+      status: nextDraftStatus,
+      ...(nextScheduledFor ? { scheduledFor: nextScheduledFor } : {}),
     },
   });
+
+  const linkedProjects = await prisma.contentProject.findMany({
+    where: { workspaceId: req.user!.workspaceId, linkedDraftId: id },
+    select: { id: true },
+  });
+  for (const proj of linkedProjects) {
+    await syncProjectPublishState(req.user!.workspaceId, proj.id).catch(() => {});
+  }
 
   const errorSummary = summarizePublishFailure(results);
   invalidateHistoryCache(req.user!.workspaceId);

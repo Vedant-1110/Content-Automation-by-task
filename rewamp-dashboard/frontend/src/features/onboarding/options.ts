@@ -3,6 +3,61 @@ export interface SelectOption {
   label: string;
 }
 
+export const SCRIPT_DURATION_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 15, label: '15 seconds' },
+  { value: 30, label: '30 seconds' },
+  { value: 45, label: '45 seconds' },
+  { value: 60, label: '60 seconds' },
+  { value: 90, label: '90 seconds' },
+  { value: 120, label: '2 minutes' },
+  { value: 180, label: '3 minutes' },
+  { value: 300, label: '5 minutes' },
+  { value: 480, label: '8 minutes' },
+  { value: 600, label: '10 minutes' },
+  { value: 900, label: '15 minutes' },
+];
+
+export const SCRIPT_TONE_OPTIONS: SelectOption[] = [
+  'Conversational',
+  'Professional',
+  'Educational',
+  'Friendly',
+  'Authoritative',
+  'Informative',
+  'Energetic',
+  'Humorous',
+  'Witty',
+  'Motivational',
+  'Emotional',
+  'Inspirational',
+  'Analytical',
+  'Persuasive',
+  'Dramatic',
+  'Casual',
+  'Storytelling',
+  'Investigative',
+  'News Anchor',
+].map((t) => ({ value: t, label: t }));
+
+export const SCRIPT_FORMAT_OPTIONS: SelectOption[] = [
+  'Auto — AI Recommended',
+  'Talking Head',
+  'Problem–Solution',
+  'Hook–Value–CTA',
+  'Storytelling',
+  'Educational Explainer',
+  'Myth vs Reality',
+  'Comparison',
+  'Listicle',
+  'Case Study',
+  'News and Trending Updates',
+  'Step-by-Step Tutorial',
+  'Question and Answer',
+  'Podcast Style',
+  'Faceless Video / Voiceover',
+  'Documentary Style',
+].map((f) => ({ value: f, label: f }));
+
 export const ACCOUNT_TYPE_OPTIONS: SelectOption[] = [
   { value: 'solo_creator', label: 'Solo creator' },
   { value: 'business', label: 'Business' },

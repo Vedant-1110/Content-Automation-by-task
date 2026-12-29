@@ -13,7 +13,7 @@ export const preferencesSchema = z.object({
 
   // 2. Brand and audience
   brandName: z.string(),
-  mainNiche: z.string().trim().min(1, 'Main niche is required'),
+  mainNiche: z.string().optional(),
   industry: z.string(),
   brandVoice: z
     .array(z.string())
@@ -48,6 +48,15 @@ export const preferencesSchema = z.object({
   toolsUsedToday: z.array(z.string()).optional(),
   teamSize: z.string().optional(),
 
+  // 3. Script preferences
+  scriptDurationSec: z.number().min(15).max(900).optional(),
+  scriptTone: z.string().optional(),
+  scriptFormat: z.string().optional(),
+  signatureTagline: z
+    .string()
+    .max(300, 'Signature tagline must be 300 characters or fewer')
+    .optional(),
+
   // 4. Notifications
   emailAlerts: z.boolean(),
   inAppAlerts: z.boolean(),
@@ -69,9 +78,9 @@ export type PreferencesFormValues = z.infer<typeof preferencesSchema>;
 export const preferencesDefaultValues: PreferencesFormValues = {
   fullName: '',
   accountType: 'solo_creator',
-  country: 'US',
-  timezone: 'America/New_York',
-  contentLanguages: [],
+  country: 'IN',
+  timezone: 'Asia/Kolkata',
+  contentLanguages: ['English'],
   shortBio: '',
 
   brandName: '',
@@ -101,6 +110,11 @@ export const preferencesDefaultValues: PreferencesFormValues = {
   openToPaidPromotion: false,
   toolsUsedToday: [],
   teamSize: 'solo',
+
+  scriptDurationSec: 60,
+  scriptTone: 'Conversational',
+  scriptFormat: 'Auto — AI Recommended',
+  signatureTagline: '',
 
   emailAlerts: true,
   inAppAlerts: true,

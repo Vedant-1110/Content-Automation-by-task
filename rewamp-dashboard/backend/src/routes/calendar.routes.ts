@@ -6,8 +6,11 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import {
   createContentProject,
   deleteContentProject,
+  ensureProjectLinkedDraft,
   getContentProject,
+  isValidHttpUrl,
   listContentProjects,
+  listCalendarProjects,
   syncProjectPublishState,
   updateContentProject,
   updateContentProjectStage,
@@ -17,6 +20,16 @@ import {
 } from '../services/production-planner.service.js';
 
 const router = Router();
+router.get('/events', (_req, res, next) => {
+  const trace = `[Calendar ${crypto.randomUUID().slice(0, 8)}]`;
+  res.locals.trace = trace;
+  const started = Date.now();
+  console.info(`${trace} request received`);
+  res.once('close', () => console.info(
+    `${trace} ${res.writableFinished ? res.statusCode : 'disconnected'} after ${Date.now() - started}ms`
+  ));
+  next();
+});
 router.use(requireAuth);
 
 const taskSchema = z.object({
@@ -54,6 +67,11 @@ async function writeTasks(req: AuthRequest, tasks: Record<string, unknown>[]) {
   });
 }
 
+type PlatformDraftSummary = {
+  id: string; title: string; status: string; createdAt: Date; updatedAt: Date;
+  state: Record<string, unknown>; result: Record<string, unknown>;
+};
+
 function inRange(date: string | Date | null | undefined, from: Date, to: Date) {
   if (!date) return false;
   const time = new Date(date).getTime();
@@ -66,30 +84,60 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) { res.status(400).json({ error: 'Invalid calendar range.' }); return; }
   const workspaceId = req.user!.workspaceId;
   const t0 = Date.now();
+  const trace = res.locals.trace;
   const timeQuery = async <T>(label: string, p: Promise<T>): Promise<T> => {
     const start = Date.now();
+    console.info(`${trace} starting ${label}`);
     try {
       const res = await p;
-      console.info(`[Calendar] ${label} ok in ${Date.now() - start}ms`);
+      console.info(`${trace} ${label} ok in ${Date.now() - start}ms`);
       return res;
     } catch (e) {
-      console.error(`[Calendar] ${label} FAILED in ${Date.now() - start}ms:`, (e as Error).message);
+      console.error(`${trace} ${label} FAILED in ${Date.now() - start}ms:`, (e as Error).message);
       throw e;
     }
   };
   const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos, projects] = await Promise.all([
     timeQuery('readTasks', readTasks(req)),
     timeQuery('socialAccount', prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true, name: true, platform: true } })),
-    timeQuery('contentDraft', prisma.contentDraft.findMany({
-      where: {
-        workspaceId,
-        NOT: [{ title: { startsWith: '__PROD_PROJECT__:' } }, { title: { startsWith: '__COMMENT_' } }],
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 100,
-    })),
-    timeQuery('youtubeDraft', prisma.youtubeDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 })),
-    timeQuery('instagramDraft', prisma.instagramDraft.findMany({ where: { workspaceId }, orderBy: { updatedAt: 'desc' }, take: 100 })),
+    timeQuery('contentDraft', prisma.$queryRaw<{
+      id: string; title: string; platform: string; status: string; scheduledFor: Date | null;
+      createdAt: Date; updatedAt: Date; targets: Record<string, unknown>; results: Record<string, unknown>;
+    }[]>`
+      WITH drafts AS MATERIALIZED (
+        SELECT id, title, platform, status, "scheduledFor", "createdAt", "updatedAt",
+               CASE WHEN pg_input_is_valid(body, 'jsonb') THEN body::jsonb END AS payload
+        FROM "ContentDraft" WHERE "workspaceId" = ${workspaceId}
+          AND status IN ('SCHEDULED', 'PUBLISHED')
+          AND NOT starts_with(title, '__PROD_PROJECT__:') AND NOT starts_with(title, '__COMMENT_')
+      )
+      SELECT id, title, platform::text, status::text, "scheduledFor", "createdAt", "updatedAt",
+             coalesce(meta.targets, '{}'::jsonb) AS targets, coalesce(meta.results, '{}'::jsonb) AS results
+      FROM drafts
+      CROSS JOIN LATERAL (
+        SELECT jsonb_object_agg(key, jsonb_build_object(
+                 'scheduleAt', value->'scheduleAt', 'pageId', value->'pageId', 'accountId', value->'accountId'
+               )) AS targets,
+               jsonb_object_agg(key, jsonb_build_object(
+                 'status', r->'status', 'publishedAt', r->'publishedAt', 'accountName', r->'accountName',
+                 'accountId', r->'accountId', 'url', r->'url', 'error', r->'error',
+                 'result', jsonb_build_object('url', r#>'{result,url}', 'permalink', r#>'{result,permalink}')
+               )) AS results
+        FROM jsonb_each(CASE WHEN jsonb_typeof(payload->'targets') = 'object'
+                        THEN payload->'targets' ELSE '{}'::jsonb END)
+        CROSS JOIN LATERAL (SELECT payload->'results'->key AS r) result
+      ) meta
+    `),
+    timeQuery('youtubeDraft', prisma.$queryRaw<PlatformDraftSummary[]>`
+      SELECT id, title, status, "createdAt", "updatedAt", jsonb_build_object('schedule', state->'schedule') AS state,
+             jsonb_build_object('publishAt', result->'publishAt', 'url', result->'url') AS result
+      FROM "YoutubeDraft" WHERE "workspaceId" = ${workspaceId}
+    `),
+    timeQuery('instagramDraft', prisma.$queryRaw<PlatformDraftSummary[]>`
+      SELECT id, title, status, "updatedAt", "updatedAt" AS "createdAt", jsonb_build_object('scheduleAt', state->'scheduleAt') AS state,
+             jsonb_build_object('scheduledAt', result->'scheduledAt', 'url', result->'url') AS result
+      FROM "InstagramDraft" WHERE "workspaceId" = ${workspaceId}
+    `),
     timeQuery('socialVideo', prisma.socialVideo.findMany({
       where: { socialAccount: { workspaceId }, publishedAt: { gte: from, lte: to } },
       select: {
@@ -105,9 +153,9 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       orderBy: { publishedAt: 'desc' },
       take: 200,
     })),
-    timeQuery('listContentProjects', listContentProjects(workspaceId)),
+    timeQuery('listCalendarProjects', listCalendarProjects(workspaceId)),
   ]);
-  console.info(`[Calendar] all queries done in ${Date.now() - t0}ms`);
+  console.info(`${trace} all queries done in ${Date.now() - t0}ms`);
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const events: Record<string, unknown>[] = [];
   const projectLinkedPublishDraftIds = new Set<string>();
@@ -150,10 +198,7 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
   }
   for (const record of drafts) {
     if (projectLinkedPublishDraftIds.has(record.id)) continue;
-    let body: Record<string, unknown> = {};
-    try { body = JSON.parse(record.body) as Record<string, unknown>; } catch { /* ignore malformed legacy payload */ }
-    const targets = body.targets && typeof body.targets === 'object' ? body.targets as Record<string, unknown> : {};
-    const results = body.results && typeof body.results === 'object' ? body.results as Record<string, unknown> : {};
+    const { targets, results } = record;
     for (const [platform, target] of Object.entries(targets)) {
       const value = target && typeof target === 'object' ? target as Record<string, unknown> : {};
       const resObj = results[platform] && typeof results[platform] === 'object' ? results[platform] as Record<string, unknown> : {};
@@ -363,6 +408,16 @@ router.patch('/projects/:id/stages/:stageType', async (req: AuthRequest, res: Re
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid stage update' });
     return;
   }
+  const contentObj = parsed.data.content || {};
+  for (const field of ['rawVideoLink', 'editedVideoLink'] as const) {
+    const val = contentObj[field];
+    if (typeof val === 'string' && val.trim() && !isValidHttpUrl(val)) {
+      res.status(400).json({
+        error: `${field === 'rawVideoLink' ? 'Raw shoot video link' : 'Edited video link'} must be a valid HTTP or HTTPS URL.`,
+      });
+      return;
+    }
+  }
   try {
     const project = await updateContentProjectStage(
       req.user!.workspaceId,
@@ -385,6 +440,22 @@ router.patch('/projects/:id/stages/:stageType', async (req: AuthRequest, res: Re
     res.json({ project });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message || 'Failed to update stage' });
+  }
+});
+
+router.post('/projects/:id/ensure-draft', async (req: AuthRequest, res: Response) => {
+  try {
+    const project = await ensureProjectLinkedDraft(
+      req.user!.workspaceId,
+      String(req.params.id)
+    );
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    res.json({ project, linkedDraftId: project.linkedDraftId });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to ensure linked draft' });
   }
 });
 

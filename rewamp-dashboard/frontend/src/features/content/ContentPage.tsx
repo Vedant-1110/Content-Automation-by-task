@@ -119,10 +119,11 @@ export function ContentPage() {
   }, [searchParams]);
 
   useEffect(() => {
+    if (activeTab !== 'list') return;
     void loadItems();
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeTab]);
 
   const filtered = useMemo(() => {
     return items.filter((item) => {

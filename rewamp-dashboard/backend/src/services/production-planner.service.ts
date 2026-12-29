@@ -411,6 +411,101 @@ export async function listContentProjects(workspaceId: string): Promise<ContentP
   return rows.map(serializeProject);
 }
 
+export async function listCalendarProjects(workspaceId: string) {
+  const projects = await prisma.contentProject.findMany({
+    where: { workspaceId, stages: { some: { scheduledAt: { not: null } } } },
+    select: {
+      id: true, topic: true, platforms: true, linkedDraftId: true,
+      linkedDraft: { select: { status: true } },
+      stages: { select: {
+        stageType: true, scheduledDate: true, scheduledTime: true, scheduledAt: true,
+        status: true, notes: true,
+      } },
+    },
+  });
+  return projects.map((project) => {
+    const completed = project.stages.filter((stage) => stage.status === 'COMPLETED').length;
+    const skipped = project.stages.filter((stage) => stage.status === 'SKIPPED').length;
+    return {
+      ...project,
+      progressPercent: Math.round(100 * completed / Math.max(1, STAGE_DEFS.length - skipped)),
+      stages: project.stages.map((stage) => ({
+        ...stage,
+        type: PRISMA_TO_STAGE[stage.stageType],
+        label: STAGE_DEFS.find((def) => def.prismaType === stage.stageType)!.label,
+        status: PRISMA_TO_STATUS[stage.status],
+      })),
+    };
+  });
+}
+
+export function isValidHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureProjectLinkedDraft(
+  workspaceId: string,
+  projectId: string
+): Promise<ContentProjectDTO | null> {
+  const updatedId = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<
+      Array<{
+        id: string;
+        userId: string;
+        topic: string;
+        platforms: string[];
+        linkedDraftId: string | null;
+      }>
+    >`SELECT id, "userId", topic, platforms, "linkedDraftId" FROM "ContentProject" WHERE id = ${projectId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+    const row = locked[0];
+    if (!row) return null;
+
+    if (row.linkedDraftId) {
+      const exists = await tx.contentDraft.findFirst({
+        where: { id: row.linkedDraftId, workspaceId },
+        select: { id: true },
+      });
+      if (exists) return row.id;
+    }
+
+    const platforms = row.platforms?.length ? row.platforms : ['YOUTUBE'];
+    const primaryPlat =
+      platforms[0] === 'INSTAGRAM' || platforms[0] === 'FACEBOOK' ? platforms[0] : 'YOUTUBE';
+    const draft = await tx.contentDraft.create({
+      data: {
+        workspaceId,
+        userId: row.userId,
+        title: row.topic,
+        platform: primaryPlat,
+        status: 'DRAFT',
+        body: JSON.stringify({
+          title: row.topic,
+          topic: row.topic,
+          selectedPlatforms: platforms,
+          lastOpenSection: 'script',
+        }),
+      },
+    });
+    await tx.contentProject.update({
+      where: { id: row.id },
+      data: { linkedDraftId: draft.id },
+    });
+    return row.id;
+  });
+
+  if (!updatedId) return null;
+  const full = await prisma.contentProject.findFirst({
+    where: { id: updatedId, workspaceId },
+    include: PROJECT_INCLUDE,
+  });
+  return full ? serializeProject(full) : null;
+}
+
 export async function getContentProject(
   workspaceId: string,
   projectId: string
@@ -419,7 +514,11 @@ export async function getContentProject(
     where: { id: projectId, workspaceId },
     include: PROJECT_INCLUDE,
   });
-  return row ? serializeProject(row) : null;
+  if (!row) return null;
+  if (!row.linkedDraftId || !row.linkedDraft) {
+    return ensureProjectLinkedDraft(workspaceId, projectId);
+  }
+  return serializeProject(row);
 }
 
 export interface StageScheduleInput {
@@ -704,7 +803,15 @@ export async function updateContentProjectStage(
       ? (stage.content as Record<string, unknown>)
       : {}),
     ...(patch.content || {}),
+    ...(patch.notes !== undefined ? { remarks: patch.notes } : {}),
   };
+
+  const nextNotes =
+    patch.notes !== undefined
+      ? patch.notes
+      : typeof patch.content?.remarks === 'string'
+        ? patch.content.remarks
+        : stage.notes;
 
   const nextRevision = scheduleChanged ? stage.scheduleRevision + 1 : stage.scheduleRevision;
 
@@ -716,7 +823,7 @@ export async function updateContentProjectStage(
         scheduledTime: nextScheduledTime,
         scheduledAt: nextScheduledAt,
         status: nextStatus,
-        notes: patch.notes !== undefined ? patch.notes : stage.notes,
+        notes: nextNotes,
         content: mergedContent as Prisma.InputJsonObject,
         reminderEnabled: nextReminderEnabled,
         reminderTime: nextReminderTime,

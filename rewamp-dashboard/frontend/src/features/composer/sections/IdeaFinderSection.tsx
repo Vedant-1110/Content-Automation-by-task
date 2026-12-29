@@ -37,7 +37,7 @@ export function IdeaFinderSection({
   const [sortBy, setSortBy] = useState<
     'best_performing' | 'most_viewed' | 'most_recent' | 'highest_engagement' | 'views_per_day'
   >('best_performing');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters] = useState(false);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
   const [pillars, setPillars] = useState<Array<{ name: string; targetSharePercent: number }>>([]);
   const [pillarsLoaded, setPillarsLoaded] = useState(false);
@@ -173,20 +173,7 @@ export function IdeaFinderSection({
             {lastFetched ? `Last fetched ${lastFetched}` : `Uses your ${nicheName} niche and cached trends.`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowFilters((v) => !v)}
-          className="rounded-[var(--qs-radius-chip)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] px-2.5 py-1 text-xs text-[var(--qs-text-secondary)] hover:text-[var(--qs-text)]"
-        >
-          {country} · {platform === 'all' ? 'All platforms' : platform} · Change
-        </button>
       </div>
-
-      {country !== 'WW' && (
-        <p className="text-[11px] text-[var(--qs-text-secondary)]">
-          Country filtering uses YouTube region signals plus public channel country metadata; channels without a public country cannot be strictly verified.
-        </p>
-      )}
 
       {showFilters && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">

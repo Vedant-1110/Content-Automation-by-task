@@ -117,7 +117,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
       const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
       const res = await fetch(`/api${path}`, {
         ...fetchOptions,
-        signal: method === 'GET' && !skipCache ? controller.signal : (fetchOptions.signal || controller.signal),
+        signal: fetchOptions.signal && (method !== 'GET' || skipCache)
+          ? AbortSignal.any([controller.signal, fetchOptions.signal])
+          : controller.signal,
         credentials: 'include',
         headers: {
           ...(isFormData ? {} : { 'Content-Type': 'application/json' }),

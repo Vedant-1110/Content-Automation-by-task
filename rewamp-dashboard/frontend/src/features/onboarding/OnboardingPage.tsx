@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, SlidersHorizontal, Sparkles, ArrowRight } from 'lucide-react';
-import { fetchPreferences, fetchTopics } from './api';
+import { ArrowRight } from 'lucide-react';
+import { fetchPreferences } from './api';
 import { PreferencesForm } from './PreferencesForm';
-import type { PreferencesFormValues, TopicsFormValues } from './schemas';
-import { TopicsForm } from './TopicsForm';
-
-type OnboardingTab = 'preferences' | 'topics';
+import type { PreferencesFormValues } from './schemas';
 
 interface SectionNavItem {
   id: string;
@@ -14,50 +11,35 @@ interface SectionNavItem {
   label: string;
 }
 
-const PREFERENCES_NAV: SectionNavItem[] = [
+const ONBOARDING_NAV: SectionNavItem[] = [
   { id: 'pref-about', step: 1, label: 'About you' },
   { id: 'pref-niche', step: 2, label: 'Niche brief' },
-  { id: 'pref-notifications', step: 3, label: 'Notifications' },
-];
-
-const TOPICS_NAV: SectionNavItem[] = [
-  { id: 'topics-interests', step: 1, label: 'Your interests' },
+  { id: 'pref-script', step: 3, label: 'Script preferences' },
+  { id: 'pref-notifications', step: 4, label: 'Notifications' },
 ];
 
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<OnboardingTab>('preferences');
   const [preferencesSaved, setPreferencesSaved] = useState(false);
-  const [topicsSaved, setTopicsSaved] = useState(false);
   const [initialPreferences, setInitialPreferences] = useState<
     Partial<PreferencesFormValues> | undefined
-  >(undefined);
-  const [initialTopics, setInitialTopics] = useState<
-    Partial<TopicsFormValues> | undefined
   >(undefined);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([fetchPreferences(), fetchTopics()]).then(
-      ([prefsRes, topicsRes]) => {
+    fetchPreferences()
+      .then((prefs) => {
         if (cancelled) return;
-        if (prefsRes.status === 'fulfilled' && prefsRes.value) {
-          setInitialPreferences(prefsRes.value);
+        if (prefs) {
+          setInitialPreferences(prefs);
           setPreferencesSaved(true);
         }
-        if (topicsRes.status === 'fulfilled' && topicsRes.value) {
-          setInitialTopics(topicsRes.value);
-          setTopicsSaved(true);
-        }
-      },
-    );
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
-
-  const currentNav = activeTab === 'preferences' ? PREFERENCES_NAV : TOPICS_NAV;
-  const completedCount = (preferencesSaved ? 1 : 0) + (topicsSaved ? 1 : 0);
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -79,20 +61,11 @@ export function OnboardingPage() {
                 Personalise your content automation
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm text-zinc-600">
-                Configure your brand voice, publishing schedule, and topic interests so Trend Discovery, Content Studio, and Smart Inbox work the way you do.
+                Configure your profile, niche brief, default script preferences, and notifications so Trend Discovery, Content Studio, and Smart Inbox work the way you do.
               </p>
             </div>
 
             <div className="flex items-center gap-3 self-start sm:self-auto">
-              <div className="inline-flex shrink-0 items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-medium text-indigo-700">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    completedCount === 2 ? 'bg-indigo-600' : 'bg-indigo-400'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{completedCount} of 2 steps saved</span>
-              </div>
               <Link
                 to="/dashboard"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 transition-colors"
@@ -101,68 +74,6 @@ export function OnboardingPage() {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Onboarding steps"
-            className="mt-6 grid grid-cols-2 gap-2 rounded-xl bg-zinc-100 p-1 sm:inline-flex"
-          >
-            <button
-              id="tab-preferences"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'preferences'}
-              aria-controls="panel-preferences"
-              onClick={() => setActiveTab('preferences')}
-              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 ${
-                activeTab === 'preferences'
-                  ? 'bg-white text-zinc-900 shadow-xs'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <SlidersHorizontal
-                className={`h-4 w-4 ${
-                  activeTab === 'preferences' ? 'text-teal-600' : 'text-zinc-500'
-                }`}
-                aria-hidden="true"
-              />
-              <span>1. Preferences</span>
-              {preferencesSaved && (
-                <CheckCircle2
-                  className="h-4 w-4 text-teal-600"
-                  aria-label="Saved"
-                />
-              )}
-            </button>
-
-            <button
-              id="tab-topics"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'topics'}
-              aria-controls="panel-topics"
-              onClick={() => setActiveTab('topics')}
-              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 ${
-                activeTab === 'topics'
-                  ? 'bg-white text-zinc-900 shadow-xs'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Sparkles
-                className={`h-4 w-4 ${
-                  activeTab === 'topics' ? 'text-teal-600' : 'text-zinc-500'
-                }`}
-                aria-hidden="true"
-              />
-              <span>2. Topics</span>
-              {topicsSaved && (
-                <CheckCircle2
-                  className="h-4 w-4 text-teal-600"
-                  aria-label="Saved"
-                />
-              )}
-            </button>
           </div>
         </div>
       </div>
@@ -173,7 +84,7 @@ export function OnboardingPage() {
           aria-label="Jump to section"
           className="mb-5 flex flex-wrap gap-2 pb-1"
         >
-          {currentNav.map((item) => (
+          {ONBOARDING_NAV.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -188,41 +99,17 @@ export function OnboardingPage() {
           ))}
         </nav>
 
-        <div>
-          <main className="w-full">
-            <div
-              id="panel-preferences"
-              role="tabpanel"
-              aria-labelledby="tab-preferences"
-              className={activeTab === 'preferences' ? 'block' : 'hidden'}
-            >
-              <PreferencesForm
-                defaultValues={initialPreferences}
-                onSaved={() => {
-                  setPreferencesSaved(true);
-                  setActiveTab('topics');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-              />
-            </div>
-
-            <div
-              id="panel-topics"
-              role="tabpanel"
-              aria-labelledby="tab-topics"
-              className={activeTab === 'topics' ? 'block' : 'hidden'}
-            >
-              <TopicsForm
-                defaultValues={initialTopics}
-                onSaved={() => {
-                  setTopicsSaved(true);
-                  sessionStorage.removeItem('just_registered');
-                  navigate('/dashboard', { replace: true });
-                }}
-              />
-            </div>
-          </main>
-        </div>
+        <main className="w-full">
+          <PreferencesForm
+            defaultValues={initialPreferences}
+            isExistingUser={preferencesSaved}
+            onSaved={() => {
+              setPreferencesSaved(true);
+              sessionStorage.removeItem('just_registered');
+              navigate('/dashboard', { replace: true });
+            }}
+          />
+        </main>
       </div>
     </div>
   );

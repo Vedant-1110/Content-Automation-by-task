@@ -550,6 +550,24 @@ export async function generateAutomationScripts(
   const savedPrefLang = Array.isArray((ctx.preferences as { contentLanguages?: unknown[] } | null)?.contentLanguages)
     ? String((ctx.preferences as { contentLanguages: unknown[] }).contentLanguages[0] || '').trim()
     : '';
+  const savedPrefTone =
+    typeof (ctx.preferences as { scriptTone?: unknown } | null)?.scriptTone === 'string'
+      ? String((ctx.preferences as { scriptTone: string }).scriptTone).trim()
+      : '';
+  const savedPrefFormat =
+    typeof (ctx.preferences as { scriptFormat?: unknown } | null)?.scriptFormat === 'string'
+      ? String((ctx.preferences as { scriptFormat: string }).scriptFormat).trim()
+      : '';
+  const savedSignatureTagline =
+    typeof (ctx.preferences as { signatureTagline?: unknown } | null)?.signatureTagline === 'string'
+      ? String((ctx.preferences as { signatureTagline: string }).signatureTagline).trim()
+      : '';
+
+  const resolvedTone = explicitTone || savedPrefTone || 'Conversational';
+  const resolvedFormat =
+    (typeof input.brief.scriptFormat === 'string' && input.brief.scriptFormat.trim()) ||
+    savedPrefFormat ||
+    'Auto — AI Recommended';
   const resolvedLanguage = rawExplicitLang || draftLang || savedPrefLang || 'English';
   const languageScriptStyle = typeof input.brief.languageScriptStyle === 'string' ? input.brief.languageScriptStyle : undefined;
   const languageCode = normalizeLanguageCode(resolvedLanguage, languageScriptStyle);
@@ -567,7 +585,7 @@ export async function generateAutomationScripts(
         }) => rest)(ctx.preferences as Record<string, unknown>)
       : ctx.preferences;
 
-  const isNewsMode = /news|trending|anchor/i.test(`${effectiveFormat} ${explicitTone}`);
+  const isNewsMode = /news|trending|anchor/i.test(`${resolvedFormat} ${resolvedTone}`);
   const newsReportingGuidance = buildNewsReportingGuidance(isNewsMode, factSheet.verifiedAvailable);
   const compactFactSheetInstruction = factSheet.requiresGrounding
     ? ` VERIFIED INTERNAL FACT SHEET (do NOT print metadata/URLs in spoken dialogue; use ONLY verified numbers/dates and qualify expectations): ${JSON.stringify({
@@ -656,9 +674,13 @@ export async function generateAutomationScripts(
         .join('')
     : ' IMPORTANT: Do NOT invent any personal stories, client testimonials, or unverified statistics.';
 
+  const signatureTaglineInstruction = savedSignatureTagline
+    ? ` CREATOR SIGNATURE TAGLINE: Incorporate the creator's exact signature tagline "${savedSignatureTagline}" naturally ONCE in the script (preserve its exact wording, and do not repeat it alongside any video-specific CTA).`
+    : ' Do NOT invent or force a signature tagline.';
+
   const topicDriftGuard = explicitTopic
-    ? ` STRICT TOPIC & NICHE: The script MUST be 100% about "${explicitTopic}"${explicitNiche ? ` in the "${explicitNiche}" niche` : ''}. Never drift into unrelated topics (such as finance, investing, or wealth) from older profiles.`
-    : '';
+    ? ` STRICT TOPIC & NICHE: The script MUST be 100% about "${explicitTopic}"${explicitNiche ? ` in the "${explicitNiche}" niche` : ''}. Never drift into unrelated topics (such as finance, investing, or wealth) from older profiles.${signatureTaglineInstruction}`
+    : signatureTaglineInstruction;
 
   const q5Personalize = (input.brief.personalization || {}) as {
     keyTakeaway?: string;
