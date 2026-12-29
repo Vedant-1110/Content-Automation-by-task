@@ -6,8 +6,13 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import {
   createContentProject,
   deleteContentProject,
+  getContentProject,
   listContentProjects,
+  syncProjectPublishState,
   updateContentProject,
+  updateContentProjectStage,
+  type StageScheduleInput,
+  type StageStatus,
   type StageType,
 } from '../services/production-planner.service.js';
 
@@ -71,9 +76,18 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
   ]);
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
   const events: Record<string, unknown>[] = [];
+  const projectLinkedPublishDraftIds = new Set<string>();
   for (const proj of projects) {
+    const publishStage = proj.stages.find((s) => s.type === 'publish');
+    if (proj.linkedDraftId && publishStage?.scheduledAt) {
+      projectLinkedPublishDraftIds.add(proj.linkedDraftId);
+    }
     for (const stage of proj.stages) {
       if (inRange(stage.scheduledAt, from, to)) {
+        const publishStatus =
+          stage.type === 'publish' && proj.linkedDraft
+            ? proj.linkedDraft.status
+            : undefined;
         events.push({
           id: `proj-${proj.id}-${stage.type}`,
           kind: 'project_stage',
@@ -85,7 +99,12 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
           platform: proj.platforms[0] || 'GENERAL',
           platforms: proj.platforms,
           startAt: stage.scheduledAt,
+          scheduledDate: stage.scheduledDate,
+          scheduledTime: stage.scheduledTime,
           status: stage.status,
+          publishStatus,
+          progressPercent: proj.progressPercent,
+          linkedDraftId: proj.linkedDraftId,
           notes: stage.notes,
         });
       }
@@ -96,6 +115,7 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     if (inRange(startAt, from, to)) events.push({ id: `task-${String(task.id)}`, kind: 'task', ...task, startAt });
   }
   for (const record of drafts) {
+    if (projectLinkedPublishDraftIds.has(record.id)) continue;
     let body: Record<string, unknown> = {};
     try { body = JSON.parse(record.body) as Record<string, unknown>; } catch { /* ignore malformed legacy payload */ }
     const targets = body.targets && typeof body.targets === 'object' ? body.targets as Record<string, unknown> : {};
@@ -189,47 +209,165 @@ router.delete('/tasks/:id', async (req: AuthRequest, res: Response) => {
 });
 
 router.get('/projects', async (req: AuthRequest, res: Response) => {
-  const projects = await listContentProjects(req.user!.workspaceId);
-  res.json({ projects });
+  try {
+    const projects = await listContentProjects(req.user!.workspaceId);
+    res.json({ projects });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load content projects' });
+  }
+});
+
+router.get('/projects/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const project = await getContentProject(req.user!.workspaceId, String(req.params.id));
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    res.json({ project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to load project' });
+  }
+});
+
+const stageScheduleSchema = z.object({
+  date: z.string().nullable().optional(),
+  time: z.string().nullable().optional(),
 });
 
 router.post('/projects', async (req: AuthRequest, res: Response) => {
-  const parsed = z.object({
-    topic: z.string().trim().min(1).max(200),
-    platforms: z.array(z.string()).optional(),
-    format: z.string().optional(),
-    notes: z.string().optional(),
-    linkedDraftId: z.string().nullable().optional(),
-    stageDates: z.record(z.string(), z.string().nullable().optional()).optional(),
-  }).safeParse(req.body);
+  const parsed = z
+    .object({
+      topic: z.string().trim().min(1, 'Topic is required').max(200),
+      platforms: z.array(z.string()).optional(),
+      format: z.string().optional(),
+      notes: z.string().optional(),
+      linkedDraftId: z.string().nullable().optional(),
+      timezone: z.string().optional(),
+      defaultReminderTime: z.string().optional(),
+      remindersEnabled: z.boolean().optional(),
+      stageSchedules: z.record(z.string(), stageScheduleSchema.nullable().optional()).optional(),
+    })
+    .safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project payload' });
     return;
   }
-  const project = await createContentProject({
-    workspaceId: req.user!.workspaceId,
-    userId: req.user!.id,
-    topic: parsed.data.topic,
-    platforms: parsed.data.platforms,
-    format: parsed.data.format,
-    notes: parsed.data.notes,
-    linkedDraftId: parsed.data.linkedDraftId,
-    stageDates: parsed.data.stageDates as Partial<Record<StageType, string | null>> | undefined,
-  });
-  res.status(201).json({ project });
+  try {
+    const project = await createContentProject({
+      workspaceId: req.user!.workspaceId,
+      userId: req.user!.id,
+      topic: parsed.data.topic,
+      platforms: parsed.data.platforms,
+      format: parsed.data.format,
+      notes: parsed.data.notes,
+      linkedDraftId: parsed.data.linkedDraftId,
+      timezone: parsed.data.timezone,
+      defaultReminderTime: parsed.data.defaultReminderTime,
+      remindersEnabled: parsed.data.remindersEnabled,
+      stageSchedules: parsed.data.stageSchedules as
+        | Partial<Record<StageType, StageScheduleInput | null>>
+        | undefined,
+    });
+    res.status(201).json({ project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to create project' });
+  }
 });
 
 router.patch('/projects/:id', async (req: AuthRequest, res: Response) => {
-  const project = await updateContentProject(
-    req.user!.workspaceId,
-    String(req.params.id),
-    req.body
-  );
-  if (!project) {
-    res.status(404).json({ error: 'Project not found' });
+  const parsed = z
+    .object({
+      topic: z.string().trim().min(1).max(200).optional(),
+      platforms: z.array(z.string()).min(1).optional(),
+      format: z.string().optional(),
+      notes: z.string().optional(),
+      linkedDraftId: z.string().nullable().optional(),
+      timezone: z.string().optional(),
+      defaultReminderTime: z.string().optional(),
+      remindersEnabled: z.boolean().optional(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project update' });
     return;
   }
-  res.json({ project });
+  try {
+    const project = await updateContentProject(
+      req.user!.workspaceId,
+      String(req.params.id),
+      parsed.data
+    );
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    res.json({ project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to update project' });
+  }
+});
+
+router.patch('/projects/:id/stages/:stageType', async (req: AuthRequest, res: Response) => {
+  const stageTypeRaw = String(req.params.stageType).toLowerCase();
+  if (!['script', 'shoot', 'editing', 'metadata', 'publish'].includes(stageTypeRaw)) {
+    res.status(400).json({ error: 'Invalid stage type' });
+    return;
+  }
+  const parsed = z
+    .object({
+      scheduledDate: z.string().nullable().optional(),
+      scheduledTime: z.string().nullable().optional(),
+      status: z.enum(['not_started', 'in_progress', 'completed', 'skipped']).optional(),
+      notes: z.string().optional(),
+      content: z.record(z.string(), z.unknown()).optional(),
+      reminderEnabled: z.boolean().optional(),
+      reminderTime: z.string().nullable().optional(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid stage update' });
+    return;
+  }
+  try {
+    const project = await updateContentProjectStage(
+      req.user!.workspaceId,
+      String(req.params.id),
+      stageTypeRaw as StageType,
+      {
+        scheduledDate: parsed.data.scheduledDate,
+        scheduledTime: parsed.data.scheduledTime,
+        status: parsed.data.status as StageStatus | undefined,
+        notes: parsed.data.notes,
+        content: parsed.data.content,
+        reminderEnabled: parsed.data.reminderEnabled,
+        reminderTime: parsed.data.reminderTime,
+      }
+    );
+    if (!project) {
+      res.status(404).json({ error: 'Project or stage not found' });
+      return;
+    }
+    res.json({ project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to update stage' });
+  }
+});
+
+router.post('/projects/:id/sync-publish', async (req: AuthRequest, res: Response) => {
+  try {
+    const project = await syncProjectPublishState(
+      req.user!.workspaceId,
+      String(req.params.id)
+    );
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    res.json({ project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to sync publish status' });
+  }
 });
 
 router.delete('/projects/:id', async (req: AuthRequest, res: Response) => {

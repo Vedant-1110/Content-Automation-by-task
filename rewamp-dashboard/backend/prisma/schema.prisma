@@ -84,6 +84,7 @@ model User {
   activityLogs      ActivityLog[]
   notifications     Notification[]
   oauthTransactions OAuthTransaction[]
+  contentProjects   ContentProject[]
 
   @@index([email])
   @@index([role])
@@ -103,6 +104,7 @@ model Workspace {
   automationRules AutomationRule[]
   contentDrafts   ContentDraft[]
   oauthTransactions OAuthTransaction[]
+  contentProjects ContentProject[]
 
   @@index([ownerId])
 }
@@ -353,6 +355,7 @@ model ContentDraft {
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  contentProjects ContentProject[]
 
   @@index([workspaceId])
   @@index([workspaceId, updatedAt])
@@ -705,4 +708,97 @@ model InstagramPromptTraining {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   @@index([workspaceId, userId])
+}
+
+enum ProductionStageType {
+  SCRIPT
+  SHOOT
+  EDITING
+  METADATA
+  PUBLISH
+}
+
+enum ProductionStageStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum ReminderDeliveryStatus {
+  PENDING
+  SENT
+  SUPPRESSED
+  FAILED
+}
+
+model ContentProject {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  userId              String
+  topic               String
+  platforms           String[] @default(["YOUTUBE"])
+  format              String   @default("Short / Reel")
+  notes               String   @default("")
+  linkedDraftId       String?
+  timezone            String   @default("UTC")
+  defaultReminderTime String   @default("09:00")
+  remindersEnabled    Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedDraft ContentDraft?         @relation(fields: [linkedDraftId], references: [id], onDelete: SetNull)
+  stages      ContentProjectStage[]
+
+  @@index([workspaceId, updatedAt])
+  @@index([userId])
+  @@index([linkedDraftId])
+}
+
+model ContentProjectStage {
+  id               String                @id @default(cuid())
+  projectId        String
+  stageType        ProductionStageType
+  scheduledDate    String?
+  scheduledTime    String?
+  scheduledAt      DateTime?
+  status           ProductionStageStatus @default(NOT_STARTED)
+  notes            String                @default("")
+  content          Json                  @default("{}")
+  reminderEnabled  Boolean               @default(true)
+  reminderTime     String?
+  scheduleRevision Int                   @default(1)
+  completedAt      DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  project   ContentProject       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reminders ProductionReminder[]
+
+  @@unique([projectId, stageType])
+  @@index([projectId])
+  @@index([scheduledAt])
+}
+
+model ProductionReminder {
+  id               String                 @id @default(cuid())
+  stageId          String
+  userId           String
+  workspaceId      String
+  scheduledFor     DateTime
+  scheduleRevision Int
+  deliveryStatus   ReminderDeliveryStatus @default(PENDING)
+  deliveredAt      DateTime?
+  lockedAt         DateTime?
+  errorMessage     String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  stage ContentProjectStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  @@unique([stageId, scheduleRevision])
+  @@index([deliveryStatus, scheduledFor])
+  @@index([userId, deliveryStatus])
 }
