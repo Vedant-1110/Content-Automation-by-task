@@ -482,6 +482,24 @@ model InsightRule {
   @@index([workspaceId])
 }
 
+model CommentAutomationExecution {
+  id                String   @id @default(cuid())
+  platform          String
+  accountExternalId String
+  mediaId           String   @default("")
+  commentId         String
+  actionType        String
+  ruleId            String?
+  status            String   @default("PENDING")
+  externalMessageId String?
+  error             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([platform, accountExternalId, commentId, actionType])
+  @@index([accountExternalId, commentId])
+}
+
 model PostSnapshot {
   id          String    @id @default(cuid())
   workspaceId String

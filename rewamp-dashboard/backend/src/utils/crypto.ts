@@ -21,8 +21,13 @@ export function decryptSecret(ciphertext: string): string {
   if (!ivHex || !tagHex || !dataHex) {
     throw new Error('Invalid encrypted payload format');
   }
-  const decipher = crypto.createDecipheriv(ALGORITHM, getKey(), Buffer.from(ivHex, 'hex'));
-  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-  const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);
-  return decrypted.toString('utf8');
+  try {
+    const decipher = crypto.createDecipheriv(ALGORITHM, getKey(), Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch (err) {
+    const msg = (err as Error).message || 'Unable to authenticate data';
+    throw new Error(`OAuth token decryption failed (${msg}). Reconnect Required.`);
+  }
 }

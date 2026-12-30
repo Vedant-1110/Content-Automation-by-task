@@ -652,6 +652,8 @@ export async function syncInstagramAccount(
     let postsSynced = 0;
     let commentsSynced = 0;
     let note: string | undefined;
+    const liveMediaIds: string[] = [];
+    const liveCommentIds: string[] = [];
 
     try {
       const mediaResponse = await instagramFetch<{
@@ -663,6 +665,7 @@ export async function syncInstagramAccount(
 
       for (const media of mediaResponse.data || []) {
         if (!media.id) continue;
+        liveMediaIds.push(media.id);
 
         const bodyText = media.caption || 'Instagram Post';
         const title =
@@ -734,6 +737,7 @@ export async function syncInstagramAccount(
 
           for (const comment of commentsResponse.data || []) {
             if (!comment.id || !comment.text) continue;
+            liveCommentIds.push(comment.id);
 
             const publishedAt = comment.timestamp
               ? new Date(comment.timestamp)
@@ -835,6 +839,19 @@ export async function syncInstagramAccount(
           );
         }
       }
+      // Reconcile deleted/unavailable posts and their conversations only after successful API retrieval
+      await prisma.socialVideo.deleteMany({
+        where: {
+          socialAccountId: account.id,
+          ...(liveMediaIds.length > 0 ? { externalId: { notIn: liveMediaIds } } : {}),
+        },
+      });
+      await prisma.inboxConversation.deleteMany({
+        where: {
+          socialAccountId: account.id,
+          ...(liveCommentIds.length > 0 ? { externalThreadId: { notIn: liveCommentIds } } : {}),
+        },
+      });
     } catch (postErr) {
       note = `Profile synced. Reading media/comments skipped (${(postErr as Error).message}).`;
     }

@@ -411,15 +411,96 @@ export async function processMetaCommentEvent(event: {
   }
   const matchingAccountIds = new Set(accounts.map((a) => a.id));
 
+async function claimExecutionAction(params: {
+  platform: string;
+  accountExternalId: string;
+  mediaId?: string;
+  commentId: string;
+  actionType: 'PUBLIC_REPLY' | 'PRIVATE_DM';
+  ruleId: string;
+}): Promise<{ claimed: boolean; recordId?: string; existingStatus?: string }> {
+  try {
+    const created = await prisma.commentAutomationExecution.create({
+      data: {
+        platform: params.platform,
+        accountExternalId: params.accountExternalId,
+        mediaId: params.mediaId || '',
+        commentId: params.commentId,
+        actionType: params.actionType,
+        ruleId: params.ruleId,
+        status: 'PROCESSING',
+      },
+      select: { id: true },
+    });
+    return { claimed: true, recordId: created.id };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code !== 'P2002') throw err;
+
+    const existing = await prisma.commentAutomationExecution.findUnique({
+      where: {
+        platform_accountExternalId_commentId_actionType: {
+          platform: params.platform,
+          accountExternalId: params.accountExternalId,
+          commentId: params.commentId,
+          actionType: params.actionType,
+        },
+      },
+      select: { id: true, status: true },
+    });
+    if (!existing) return { claimed: false };
+    if (existing.status === 'FAILED') {
+      const updated = await prisma.commentAutomationExecution.updateMany({
+        where: { id: existing.id, status: 'FAILED' },
+        data: { status: 'PROCESSING', ruleId: params.ruleId, error: null },
+      });
+      if (updated.count === 1) {
+        return { claimed: true, recordId: existing.id };
+      }
+    }
+    return { claimed: false, existingStatus: existing.status };
+  }
+}
+
+async function completeExecutionAction(
+  recordId: string | undefined,
+  status: 'SENT' | 'FAILED' | 'SKIPPED',
+  externalMessageId?: string,
+  error?: string
+) {
+  if (!recordId) return;
+  await prisma.commentAutomationExecution
+    .update({
+      where: { id: recordId },
+      data: {
+        status,
+        externalMessageId: externalMessageId || null,
+        error: error || null,
+      },
+    })
+    .catch(() => {});
+}
+
   const rules = await listAutomationRules(account.workspaceId);
-  const matchingRule = rules.find(
-    (r) =>
-      r.enabled &&
-      r.platform === event.platform &&
-      matchingAccountIds.has(r.socialAccountId) &&
-      (!r.postId || r.postId === event.postId) &&
-      matchCommentKeyword(event.commentText, r.keywords, r.matchType)
-  );
+  const matchingRule = rules.find((r) => {
+    if (
+      !r.enabled ||
+      r.platform !== event.platform ||
+      !matchingAccountIds.has(r.socialAccountId) ||
+      (r.postId && r.postId !== event.postId) ||
+      !matchCommentKeyword(event.commentText, r.keywords, r.matchType)
+    ) {
+      return false;
+    }
+    // Only process comments created at or after the rule's activation timestamp
+    const ruleCreatedAtMs = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+    if (ruleCreatedAtMs > 0) {
+      if (!event.publishedAt || event.publishedAt.getTime() < ruleCreatedAtMs) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   if (!matchingRule) {
     console.info(`[IG-RULE] No matching rule for ${event.platform} comment ${event.commentId}`);
@@ -447,52 +528,80 @@ export async function processMetaCommentEvent(event: {
   const fullDm = buildDmText(matchingRule);
 
   if (wantsDm) {
-    console.info(`[IG-DM] Sending private reply for comment ${event.commentId} (rule ${matchingRule.id})`);
-    const dmResult = await sendMetaPrivateReply({
+    const dmClaim = await claimExecutionAction({
+      platform: event.platform,
       accountExternalId: account.externalId,
+      mediaId: event.postId,
       commentId: event.commentId,
-      text: fullDm,
-      token,
+      actionType: 'PRIVATE_DM',
+      ruleId: matchingRule.id,
     });
-    dmStatus = dmResult.ok ? 'SENT' : 'FAILED';
-    dmError = dmResult.error;
-    messageId = dmResult.messageId;
-    if (!dmResult.ok) {
-      console.error(`[IG-DM-ERROR] Private reply failed for ${event.commentId}:`, dmError);
+    if (!dmClaim.claimed) {
+      dmStatus = (dmClaim.existingStatus as ActionDeliveryStatus) || 'SKIPPED';
+      console.info(`[IG-DM-DEDUP] Skipping PRIVATE_DM for ${event.commentId} (status=${dmStatus})`);
     } else {
-      console.info(`[IG-DM-SUCCESS] Private reply sent for ${event.commentId}, messageId=${messageId}`);
-      await recordOutgoingInboxMessage({
-        socialAccountId: account.id,
+      console.info(`[IG-DM] Sending private reply for comment ${event.commentId} (rule ${matchingRule.id})`);
+      const dmResult = await sendMetaPrivateReply({
+        accountExternalId: account.externalId,
         commentId: event.commentId,
-        accountName: account.name,
-        externalId: messageId || `dm_${event.commentId}`,
-        text: `[Auto DM] ${fullDm}`,
-        status: 'SENT',
+        text: fullDm,
+        token,
       });
+      dmStatus = dmResult.ok ? 'SENT' : 'FAILED';
+      dmError = dmResult.error;
+      messageId = dmResult.messageId;
+      await completeExecutionAction(dmClaim.recordId, dmStatus, messageId, dmError);
+      if (!dmResult.ok) {
+        console.error(`[IG-DM-ERROR] Private reply failed for ${event.commentId}:`, dmError);
+      } else {
+        console.info(`[IG-DM-SUCCESS] Private reply sent for ${event.commentId}, messageId=${messageId}`);
+        await recordOutgoingInboxMessage({
+          socialAccountId: account.id,
+          commentId: event.commentId,
+          accountName: account.name,
+          externalId: messageId || `dm_${event.commentId}`,
+          text: `[Auto DM] ${fullDm}`,
+          status: 'SENT',
+        });
+      }
     }
   }
 
   // Send public reply independently of private DM delivery status
   if (wantsPublicReply) {
-    const replyResult = await sendMetaPublicReply({
+    const replyClaim = await claimExecutionAction({
       platform: event.platform,
+      accountExternalId: account.externalId,
+      mediaId: event.postId,
       commentId: event.commentId,
-      message: matchingRule.publicReply!.trim(),
-      token,
+      actionType: 'PUBLIC_REPLY',
+      ruleId: matchingRule.id,
     });
-    publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
-    publicReplyError = replyResult.error;
-    publicReplyId = replyResult.replyId;
-    console.info(`[IG-PUBLIC-REPLY] ${publicReplyStatus} for ${event.commentId}`, publicReplyError || publicReplyId);
-    if (replyResult.ok) {
-      await recordOutgoingInboxMessage({
-        socialAccountId: account.id,
+    if (!replyClaim.claimed) {
+      publicReplyStatus = (replyClaim.existingStatus as ActionDeliveryStatus) || 'SKIPPED';
+      console.info(`[IG-REPLY-DEDUP] Skipping PUBLIC_REPLY for ${event.commentId} (status=${publicReplyStatus})`);
+    } else {
+      const replyResult = await sendMetaPublicReply({
+        platform: event.platform,
         commentId: event.commentId,
-        accountName: account.name,
-        externalId: publicReplyId || `reply_${event.commentId}`,
-        text: `[Auto Reply] ${matchingRule.publicReply!.trim()}`,
-        status: 'SENT',
+        message: matchingRule.publicReply!.trim(),
+        token,
       });
+      publicReplyStatus = replyResult.ok ? 'SENT' : 'FAILED';
+      publicReplyError = replyResult.error;
+      publicReplyId = replyResult.replyId;
+      await completeExecutionAction(replyClaim.recordId, publicReplyStatus, publicReplyId, publicReplyError);
+      console.info(`[IG-PUBLIC-REPLY] ${publicReplyStatus} for ${event.commentId}`, publicReplyError || publicReplyId);
+      if (replyResult.ok) {
+        await recordOutgoingInboxMessage({
+          socialAccountId: account.id,
+          commentId: event.commentId,
+          accountName: account.name,
+          externalId: publicReplyId || `reply_${event.commentId}`,
+          text: `[Auto Reply] ${matchingRule.publicReply!.trim()}`,
+          status: 'SENT',
+        });
+      }
     }
   }
 

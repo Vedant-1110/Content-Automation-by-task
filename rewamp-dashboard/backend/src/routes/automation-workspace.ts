@@ -223,6 +223,12 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
     const sortBy = (String(req.query.sortBy || 'best_performing') as IdeaSortOption);
     const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 90));
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const format: 'all' | 'shorts' | 'long' =
+      req.query.format === 'shorts'
+        ? 'shorts'
+        : req.query.format === 'videos' || req.query.format === 'long'
+          ? 'long'
+          : 'all';
     if (!query) {
       res.status(400).json({ error: 'Search keyword (q) is required.' });
       return;
@@ -238,7 +244,7 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const cacheKey = `search:v3:${query.toLowerCase()}:${country}:${platform}:${sortBy}:${windowDays}:24h`;
+    const cacheKey = `search:v4:${query.toLowerCase()}:${country}:${platform}:${format}:${sortBy}:${windowDays}:24h`;
     const cached = !refresh ? ideaSearchCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       res.json({ items: cached.items, cached: true, fetchedAt: cached.fetchedAt });
@@ -251,6 +257,7 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       regionCode: country === 'WW' ? undefined : country,
       strictCountry: country !== 'WW',
       maxResults: 30,
+      format,
       publishedAfter: new Date(Date.now() - windowDays * 86_400_000).toISOString(),
     });
 
@@ -291,7 +298,12 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
     const sortBy = (String(req.query.sortBy || 'best_performing') as IdeaSortOption);
     const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
-    const format = req.query.format === 'shorts' ? 'shorts' : req.query.format === 'videos' ? 'long' : 'all';
+    const format: 'all' | 'shorts' | 'long' =
+      req.query.format === 'shorts'
+        ? 'shorts'
+        : req.query.format === 'videos' || req.query.format === 'long'
+          ? 'long'
+          : 'all';
 
     if (platform !== 'all' && platform !== 'youtube') {
       res.json({

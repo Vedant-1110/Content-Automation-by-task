@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
-import { Button, EmptyState, ErrorState, Input, Skeleton } from '../../../components/ui';
+import { Button, EmptyState, ErrorState, Skeleton } from '../../../components/ui';
 import { VideoAnalyticsHoverCard } from '../../../components/ui/VideoAnalyticsHoverCard';
 import { PlatformLogo } from '../../content/PlatformBadges';
 
@@ -30,6 +30,7 @@ interface IdeaItem {
   trendScore?: number;
   viewsPerDay?: number;
   publishedAt?: string | null;
+  duration?: string | null;
 }
 
 export function IdeaFinderSection({
@@ -44,6 +45,7 @@ export function IdeaFinderSection({
   const [query, setQuery] = useState('');
   const [country, setCountry] = useState('IN');
   const [platform, setPlatform] = useState('all');
+  const [videoFormat, setVideoFormat] = useState<'all' | 'shorts' | 'long'>('all');
   const [sortBy, setSortBy] = useState<
     'best_performing' | 'most_viewed' | 'most_recent' | 'highest_engagement' | 'views_per_day'
   >('best_performing');
@@ -115,9 +117,10 @@ export function IdeaFinderSection({
     return () => window.removeEventListener('rewamp:niche-changed', fetchActivePillars);
   }, [nicheId, nicheName]);
 
-  const fetchIdeas = async () => {
+  const fetchIdeas = async (formatOverride?: 'all' | 'shorts' | 'long') => {
     const seq = ++searchSeqRef.current;
-    const isRefresh = ideas.length > 0;
+    const isRefresh = ideas.length > 0 && !formatOverride;
+    const activeFormat = formatOverride ?? videoFormat;
     setLoading(true);
     setError(null);
     setInfoMessage(null);
@@ -133,6 +136,7 @@ export function IdeaFinderSection({
           country,
           platform,
           sortBy,
+          ...(platform === 'all' || platform === 'youtube' ? { format: activeFormat } : {}),
           ...(nicheId ? { nicheId } : {}),
           ...(nicheName ? { niche: nicheName } : {}),
           ...(isRefresh ? { refresh: '1' } : {}),
@@ -148,6 +152,7 @@ export function IdeaFinderSection({
           country,
           platform,
           sortBy,
+          ...(platform === 'all' || platform === 'youtube' ? { format: activeFormat } : {}),
           ...(nicheId ? { nicheId } : {}),
           ...(nicheName ? { niche: nicheName } : {}),
           ...(isRefresh ? { refresh: '1' } : {}),
@@ -255,17 +260,52 @@ export function IdeaFinderSection({
         </p>
       ) : null}
 
-      <div className="flex flex-col sm:flex-row gap-2 items-end">
-        <div className="flex-1 w-full">
-          <Input
-            label="Topic or keyword (optional)"
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end ${
+          platform === 'all' || platform === 'youtube'
+            ? 'lg:grid-cols-[40fr_15fr_25fr_20fr]'
+            : 'lg:grid-cols-[55fr_25fr_20fr]'
+        }`}
+      >
+        <div className="sm:col-span-2 lg:col-span-1 min-w-0">
+          <label className="block text-xs font-medium text-[var(--qs-text)] mb-1.5 leading-4 whitespace-nowrap">
+            Topic or keyword
+          </label>
+          <input
+            type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Enter a topic or keyword (optional)"
+            placeholder="Enter keyword (optional)"
+            className="h-[44px] box-border w-full rounded-[8px] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-[14px] text-[var(--qs-text)] placeholder:text-[var(--qs-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]/30 focus:border-[var(--qs-accent)]"
           />
         </div>
-        <div className="w-full sm:w-44">
-          <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">Sort by</label>
+        {(platform === 'all' || platform === 'youtube') && (
+          <div className="col-span-1 min-w-0">
+            <label className="block text-xs font-medium text-[var(--qs-text)] mb-1.5 leading-4 whitespace-nowrap">
+              Video type
+            </label>
+            <select
+              value={videoFormat}
+              onChange={(e) => {
+                const nextFormat = e.target.value as 'all' | 'shorts' | 'long';
+                setVideoFormat(nextFormat);
+                if (lastFetched) {
+                  setIdeas([]);
+                  void fetchIdeas(nextFormat);
+                }
+              }}
+              className="h-[44px] box-border w-full rounded-[8px] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-[14px] text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]/30 focus:border-[var(--qs-accent)]"
+            >
+              <option value="all">All</option>
+              <option value="shorts">Reels / Shorts</option>
+              <option value="long">Long Videos</option>
+            </select>
+          </div>
+        )}
+        <div className="col-span-1 min-w-0">
+          <label className="block text-xs font-medium text-[var(--qs-text)] mb-1.5 leading-4 whitespace-nowrap">
+            Sort by
+          </label>
           <select
             value={sortBy}
             onChange={(e) => {
@@ -287,7 +327,7 @@ export function IdeaFinderSection({
                 );
               }
             }}
-            className="h-10 w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2 text-xs text-[var(--qs-text)]"
+            className="h-[44px] box-border w-full rounded-[8px] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-[14px] text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]/30 focus:border-[var(--qs-accent)]"
           >
             <option value="best_performing">Best Performing</option>
             <option value="most_viewed">Most Viewed</option>
@@ -296,17 +336,23 @@ export function IdeaFinderSection({
             <option value="views_per_day">Est. Views / Day</option>
           </select>
         </div>
-        <Button
-          variant="primary"
-          onClick={fetchIdeas}
-          loading={loading}
-          icon={ideas.length ? <RefreshCw className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-        >
-          {ideas.length ? 'Refresh ideas' : 'Find ideas'}
-        </Button>
+        <div className="sm:col-span-2 lg:col-span-1 min-w-0">
+          <span className="hidden lg:block text-xs leading-4 mb-1.5 select-none" aria-hidden="true">
+            &nbsp;
+          </span>
+          <Button
+            variant="primary"
+            onClick={() => void fetchIdeas()}
+            loading={loading}
+            className="h-[44px] box-border w-full rounded-[8px] text-[14px] px-3 whitespace-nowrap"
+            icon={ideas.length ? <RefreshCw className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+          >
+            {ideas.length ? 'Refresh ideas' : 'Find ideas'}
+          </Button>
+        </div>
       </div>
 
-      {error && <ErrorState message={error} onRetry={fetchIdeas} />}
+      {error && <ErrorState message={error} onRetry={() => void fetchIdeas()} />}
 
       {loading ? (
         <div className="space-y-2">
@@ -321,11 +367,6 @@ export function IdeaFinderSection({
             (query.trim()
               ? `No relevant trends found for "${query.trim()}" in ${country}. Try a broader keyword or change country.`
               : `No ${country}-specific trends found for ${nicheName || 'your niche'}. Click Find ideas or try a keyword.`)
-          }
-          action={
-            <Button variant="secondary" size="sm" onClick={fetchIdeas}>
-              Find ideas
-            </Button>
           }
         />
       ) : (
@@ -354,6 +395,7 @@ export function IdeaFinderSection({
                 <li key={item.id}>
                   <VideoAnalyticsHoverCard
                     data={{
+                      id: item.id,
                       title: item.title,
                       platform: item.platform,
                       viewCount: item.viewCount ?? item.views,

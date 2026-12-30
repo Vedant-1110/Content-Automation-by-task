@@ -328,10 +328,10 @@ export function HomePage() {
   );
 
   return (
-    <div className="space-y-9">
+    <div className="w-full min-w-0 space-y-8">
       {/* A. Welcome Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
-        <div>
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 min-w-0">
+        <div className="min-w-0">
           <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-[var(--qs-text)]">
             {greeting}, {userName}
           </h1>
@@ -535,14 +535,14 @@ export function HomePage() {
 
       {/* Main Workspace Grid: Drafts + Upcoming Schedule */}
       <div
-        className={`grid grid-cols-1 gap-6 ${
+        className={`grid grid-cols-1 gap-6 min-w-0 ${
           data?.upcomingSchedule && data.upcomingSchedule.length > 0
-            ? 'lg:grid-cols-[1.85fr_1fr]'
+            ? 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'
             : ''
         }`}
       >
         {/* D. Continue Where You Left Off */}
-        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
+        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[var(--qs-text)]">

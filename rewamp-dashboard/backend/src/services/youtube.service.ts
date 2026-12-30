@@ -531,6 +531,18 @@ function mapYouTubeTrendItem(v: {
   };
 }
 
+function matchesVideoFormat(
+  duration: string | null | undefined,
+  format?: 'all' | 'shorts' | 'long'
+): boolean {
+  if (!format || format === 'all') return true;
+  const match = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(duration || '');
+  if (!match) return false;
+  const seconds = Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
+  if (seconds <= 0) return false;
+  return format === 'shorts' ? seconds <= 180 : seconds > 180;
+}
+
 export async function searchYouTubeTrends(opts: {
   query?: string;
   regionCode?: string;
@@ -574,11 +586,7 @@ export async function searchYouTubeTrends(opts: {
         channelCountry: ch?.snippet?.country,
       };
     });
-    return chartOrdered.filter((v) => {
-      const [h, m, s] = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration || '')?.slice(1).map((n) => Number(n || 0)) || [];
-      const seconds = h * 3600 + m * 60 + s;
-      return opts.format === 'shorts' ? seconds <= 180 : opts.format === 'long' ? seconds > 180 : true;
-    });
+    return chartOrdered.filter((v) => matchesVideoFormat(v.duration, opts.format));
   }
 
   // Fetch up to 50 search candidates in a single 100-unit search.list call so country/format filtering has a full pool
@@ -622,11 +630,7 @@ export async function searchYouTubeTrends(opts: {
   const channels = uniqueChannelIds.length
     ? await withRetry(() => yt.channels.list({ part: ['snippet'], id: uniqueChannelIds })).catch(() => null)
     : null;
-  const formatFiltered = ranked.filter((v) => {
-    const [h, m, s] = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(v.duration || '')?.slice(1).map((n) => Number(n || 0)) || [];
-    const seconds = h * 3600 + m * 60 + s;
-    return opts.format === 'shorts' ? seconds <= 180 : opts.format === 'long' ? seconds > 180 : true;
-  }).map((v) => {
+  const formatFiltered = ranked.filter((v) => matchesVideoFormat(v.duration, opts.format)).map((v) => {
     const ch = channels?.data.items?.find((c) => c.id === v.channelId);
     return { ...v, avatar: ch?.snippet?.thumbnails?.default?.url, channelCountry: ch?.snippet?.country };
   });

@@ -23,7 +23,7 @@ const inFlightSyncs = new Map<string, Promise<{ ok: boolean; error?: string }>>(
 const workspaceAutoSyncAt = new Map<string, number>();
 
 function isPermanentAuthError(message: string): boolean {
-  return /\b(invalid_grant|token has been expired|revoked|error validating access token|session has expired|oauth.*190|401|unauthorized|permission.*missing|reauth)\b/i.test(
+  return /\b(invalid_grant|token has been expired|revoked|error validating access token|session has expired|oauth.*190|401|unauthorized|permission.*missing|reauth)\b|unsupported state|unable to authenticate data|invalid encrypted payload|token decryption failed/i.test(
     message
   );
 }

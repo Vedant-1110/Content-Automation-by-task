@@ -21,6 +21,7 @@ export interface RawYouTubeCandidate {
   commentCount?: number | null;
   viewsPerDay?: number | null;
   engagementRate?: number | null;
+  duration?: string | null;
 }
 
 export interface RankedIdeaItem extends RawYouTubeCandidate {
