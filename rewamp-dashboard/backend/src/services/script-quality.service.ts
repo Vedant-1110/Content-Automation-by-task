@@ -20,6 +20,20 @@ const CLICHE_OPENERS = [
   'have you ever wondered',
   'in today\'s video',
   'you won\'t believe what happens next',
+  'hello everyone',
+  'welcome back to my channel',
+  'today we are going to discuss',
+  'let\'s dive into today\'s topic',
+];
+
+const HYPE_UNSUPPORTED_PHRASES = [
+  'completely free',
+  '100% guaranteed',
+  'guaranteed returns',
+  'guaranteed professional quality',
+  'instantaneous results',
+  'effortless production',
+  'overnight success',
 ];
 
 const MECHANICAL_TRANSITIONS = [
@@ -36,19 +50,24 @@ export function buildDurationStrategyGuidance(durationSeconds: number): string {
   if (!durationSeconds || durationSeconds <= 0) {
     return ' PACING STRATEGY: Open with a strong hook, build logical momentum, and land a satisfying payoff.';
   }
-  if (durationSeconds < 60) {
-    return ' DURATION STRATEGY (Very Short <1 min): Deliver an immediate 0–2 second attention-grabbing hook, focus on ONE crystal-clear idea, skip all introductory fluff, use minimal concise [VISUAL] cues, and land a fast, memorable payoff.';
+  const mm = String(Math.floor(durationSeconds / 60)).padStart(2, '0');
+  const ss = String(durationSeconds % 60).padStart(2, '0');
+  const capLabel = `[${mm}:${ss}]`;
+  const boundRule = ` Every timestamp MUST stay strictly within [00:00] to ${capLabel}, and the conclusion, CTA, and signature tagline MUST all finish within ${durationSeconds} seconds.`;
+
+  if (durationSeconds <= 90) {
+    return ` DURATION STRATEGY (Short <= ${durationSeconds}s): Deliver an immediate 0–5 second hook, tight context, focused core explanation, clear takeaway, and natural ending.${boundRule}`;
   }
   if (durationSeconds <= 180) {
-    return ' DURATION STRATEGY (1–3 min): Open with a sharp topic-specific hook, provide just enough context without over-explaining, develop 1–2 concrete examples or story beats with natural transitions, and end with a strong, earned conclusion.';
+    return ` DURATION STRATEGY (1–3 min): Open with a sharp topic-specific hook, provide just enough context without over-explaining, develop 1–2 concrete examples or story beats with natural transitions, and end with a strong, earned conclusion.${boundRule}`;
   }
   if (durationSeconds <= 420) {
-    return ' DURATION STRATEGY (5 min): Develop multiple connected ideas or narrative shifts, weave curiosity-building transitions between beats, ground each point with concrete examples/details, and avoid repeating the same point.';
+    return ` DURATION STRATEGY (5 min): Develop multiple connected ideas or narrative shifts, weave curiosity-building transitions between beats, ground each point with concrete examples/details, and avoid repeating the same point.${boundRule}`;
   }
   if (durationSeconds <= 720) {
-    return ' DURATION STRATEGY (10 min): Build a substantial, engaging narrative arc with logical progression across sections, introduce fresh insights, evolving stakes, or emotional shifts in every section, and never stretch a thin idea with filler.';
+    return ` DURATION STRATEGY (10 min): Build a substantial, engaging narrative arc with logical progression across sections, introduce fresh insights, evolving stakes, or emotional shifts in every section, and never stretch a thin idea with filler.${boundRule}`;
   }
-  return ' DURATION STRATEGY (15 min): Craft a comprehensive, deeply engaging multi-section experience with smooth transitions, callbacks to the opening hook, rising stakes or progressive depth across chapters, and a deeply satisfying resolution that pays off the central question.';
+  return ` DURATION STRATEGY (15 min): Craft a comprehensive, deeply engaging multi-section experience with smooth transitions, callbacks to the opening hook, rising stakes or progressive depth across chapters, and a deeply satisfying resolution that pays off the central question.${boundRule}`;
 }
 
 export function buildNicheWritingGuidance(niche: string, format: string): string {
@@ -119,12 +138,12 @@ export function getLanguageDisplayLabel(language?: string, code?: CanonicalLangu
 
 export function buildLanguageBalanceGuidance(
   language: string,
-  scriptStyle?: string,
-  languageMix?: string
+  _scriptStyle?: string,
+  _languageMix?: string
 ): string {
   const lang = language.trim();
   if (!lang) return '';
-  const code = normalizeLanguageCode(lang, scriptStyle);
+  const code = normalizeLanguageCode(lang);
 
   if (code === 'en') {
     return ' STRICT LANGUAGE (en / English): Write 100% in natural, fluent English ONLY. Do NOT include any Hindi, Gujarati, Hinglish, or Romanized Hindi words or sentences anywhere in the script.';
@@ -149,17 +168,15 @@ You must generate the complete spoken script in natural, conversational Gujarati
 Do NOT use Devanagari script, do NOT use Gujarati Unicode script, and do NOT switch into Hindi or Hinglish ("kya", "nahi", "aap", "kaise"). Keep Gujarati grammar and expressions (e.g. "chhe", "tame", "aapne", "kevi rite", "kem").`;
   }
 
-  const mixLabel =
-    languageMix === '70_30'
-      ? '70% primary regional language + 30% natural English terms'
-      : languageMix === '30_70'
-        ? '30% primary regional language + 70% natural English'
-        : languageMix === '50_50'
-          ? 'balanced 50/50 conversational mix'
-          : '';
-  const styleNote = scriptStyle ? ` using ${scriptStyle} script` : '';
-  const mixNote = mixLabel ? ` (${mixLabel})` : '';
-  return ` STRICT LANGUAGE (${code} / ${lang}): Write 100% in ${lang}${styleNote}${mixNote}. Mix languages naturally as a real speaker would—never translate common technical/everyday English terms awkwardly, and NEVER repeat the same sentence in both languages. The language of reference material must never override the selected output language.`;
+  if (code === 'hi') {
+    return ` STRICT LANGUAGE (hi / Hindi): Write 100% in natural, fluent Hindi using Devanagari script (हिन्दी). English brand names and necessary technical terms may be retained where natural. The language of reference material or saved profile preferences must never override the selected Hindi output language.`;
+  }
+
+  if (code === 'hinglish' || lang.toLowerCase().includes('hinglish')) {
+    return ` STRICT LANGUAGE (Hinglish): Write 100% in Hinglish — a natural conversational mixture of Hindi and English. Automatically choose an appropriate language balance based on the topic, audience, and selected tone. Mix languages naturally as a real speaker would—never translate common technical/everyday English terms awkwardly, and NEVER repeat the same sentence in both languages.`;
+  }
+
+  return ` STRICT LANGUAGE (${code} / ${lang}): Write 100% in ${lang}. Mix languages naturally as a real speaker would—never translate common technical/everyday English terms awkwardly, and NEVER repeat the same sentence in both languages. The language of reference material must never override the selected output language.`;
 }
 
 export interface LanguageValidationResult {
@@ -241,6 +258,31 @@ export function validateOutputLanguage(
     return { valid: true, stats };
   }
 
+  if (code === 'hi') {
+    const devanagariRatio = devanagariChars / totalAlpha;
+    const minHindiChars = spoken.length < 40 ? 6 : 20;
+    if (devanagariChars < minHindiChars || devanagariRatio < 0.4) {
+      return {
+        valid: false,
+        reason: `Hindi output must be written naturally in Devanagari script (devanagariRatio=${devanagariRatio.toFixed(2)}).`,
+        stats,
+      };
+    }
+    return { valid: true, stats };
+  }
+
+  if (code === 'hinglish') {
+    const devanagariRatio = devanagariChars / totalAlpha;
+    if (devanagariChars > 8 && devanagariRatio > 0.25) {
+      return {
+        valid: false,
+        reason: 'Hinglish output should use Roman script rather than heavy Devanagari.',
+        stats,
+      };
+    }
+    return { valid: true, stats };
+  }
+
   return { valid: true, stats };
 }
 
@@ -281,6 +323,11 @@ export function validateScriptQuality(
   const foundClicheOpener = CLICHE_OPENERS.filter((phrase) => first300.includes(phrase));
   if (foundClicheOpener.length > 0) {
     issues.push(`Replace cliché opening phrase (${foundClicheOpener.join(', ')}) with a sharper topic-specific hook.`);
+  }
+
+  const foundHype = HYPE_UNSUPPORTED_PHRASES.filter((phrase) => lower.includes(phrase));
+  if (foundHype.length > 0) {
+    issues.push(`Remove unsupported hype claims: ${foundHype.join(', ')}`);
   }
 
   const foundMechanical = MECHANICAL_TRANSITIONS.filter((phrase) => lower.includes(phrase));

@@ -741,7 +741,7 @@ export async function generateAutomationScripts(
       ? Math.min(16384, Math.max(4096, Math.round(targetWordCount * 4)))
       : 4096;
   const qualityCraftInstruction =
-    ' SCRIPT QUALITY & RETENTION: Start with an immediate, high-retention hook (compelling question, verified fact, sharp contrast, or relatable problem—never "In today\'s fast-paced world", "Have you ever wondered", or "In this video we will discuss"). For technology, AI, educational, and tutorial scripts, never use generic tool categories as substitutes: name the specific reliably known tool/method (or give a concrete tool-independent workflow without inventing products), and ensure every instructional step answers (1) what tool/method to use, (2) how to use it, and (3) what realistic result to expect. Never make unsupported claims ("completely free", "instantaneous", "effortless", "guaranteed professional quality"), fabricated statistics, or fake personal stories.';
+    ' SCRIPT QUALITY, COHERENCE & FACTUAL ACCURACY: (1) HOOK: Start immediately with a compelling hook (curiosity-driven question, surprising verified fact, relatable problem, sharp contrast, storytelling intro, or common misconception). NEVER open with "Hello everyone", "Welcome back to my channel", "Today we are going to discuss", "Let\'s dive into today\'s topic", "In today\'s fast-paced world", or "Have you ever wondered". (2) NARRATIVE COHERENCE: Follow one clear central narrative; if multiple trends or points are supplied, connect them logically around the core theme, explain why each point matters to the audience, and drop unrelated noise. (3) FACTUAL ACCURACY: Never fabricate statistics, percentages, dates, quotes, or company valuations. Use only supplied source facts/dates or reliably known information, distinguish forecasts/opinions from confirmed facts, and omit or clearly qualify uncertain claims. For tech/AI/educational/tutorial scripts, name specific reliably known tools/methods (or give a concrete tool-independent workflow) and answer what to use, how to use it, and what realistic result to expect. Never make unsupported claims ("completely free", "instantaneous", "effortless", "guaranteed professional quality") or fake personal stories. (4) VISUALS & CONCLUSION: Keep [VISUAL] cues clearly separated from spoken dialogue, and end with a meaningful conclusion that resolves the opening hook and delivers a clear takeaway.';
   const durationInstruction =
     targetWordCount > 0 && durationSeconds > 0
       ? ` STRICT MANDATORY LENGTH: Write approximately ${targetWordCount} spoken words (between ${Math.round(targetWordCount * 0.95)} and ${Math.round(targetWordCount * 1.05)} spoken words, excluding [VISUAL] cues, speaker labels, and timestamps) to fill ${durationSeconds} seconds of natural narration.${qualityCraftInstruction}`
@@ -752,7 +752,7 @@ export async function generateAutomationScripts(
       ? ' FRESH REGENERATION: Write a completely fresh angle, new opening hook, and different concrete examples—do NOT repeat the previous script phrasing.'
       : '';
   console.info('[ScriptGen]', {
-    promptVersion: 'v2-craft',
+    promptVersion: 'v3-creator-craft',
     action: input.action,
     target,
     durationSeconds,
@@ -957,7 +957,9 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
           ...(missingEntities.length ? [`Cover these omitted topic subjects meaningfully: ${missingEntities.join(', ')}.`] : []),
           ...(repetitions.length ? [`Remove/rewrite repeated explanations across sections without adding filler (e.g. "${repetitions[0]}").`] : []),
         ];
-        if ((diffRatio <= 0.12 && allIssues.length === 0) || correctionAttempts >= 1) break;
+        const overDuration = estimatedDurationSeconds > durationSeconds * 1.05;
+        const underDuration = estimatedDurationSeconds < durationSeconds * 0.88;
+        if ((!overDuration && !underDuration && allIssues.length === 0) || correctionAttempts >= 1) break;
 
         correctionAttempts += 1;
         const isShort = estimatedDurationSeconds < durationSeconds;
@@ -1028,7 +1030,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
         );
       }
 
-      scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat);
+      scriptText = synchronizeScriptTimestamps(scriptText, explicitLanguage, explicitTone, effectiveFormat, durationSeconds);
       spokenWords = countSpokenWords(scriptText);
       estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
       const withinTolerance =
@@ -1122,7 +1124,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
       }
     }
 
-    singleText = synchronizeScriptTimestamps(singleText, explicitLanguage, explicitTone, effectiveFormat);
+    singleText = synchronizeScriptTimestamps(singleText, explicitLanguage, explicitTone, effectiveFormat, durationSeconds);
     const spokenWords = countSpokenWords(singleText);
     const estimatedDurationSeconds = estimateDurationSeconds(spokenWords, explicitLanguage, explicitTone, effectiveFormat);
 

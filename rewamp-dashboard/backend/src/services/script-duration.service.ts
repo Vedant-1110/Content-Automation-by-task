@@ -97,17 +97,29 @@ export function synchronizeScriptTimestamps(
   script: string,
   language?: string,
   tone?: string,
-  format?: string
+  format?: string,
+  targetDurationSeconds?: number
 ): string {
   const lines = script.split('\n');
   const wpm = getNarrationWpm(language, tone, format);
+  const totalWords = countSpokenWords(script);
+  const rawTotalSec = Math.round((totalWords / wpm) * 60);
+  const capTarget = targetDurationSeconds && targetDurationSeconds > 0 ? targetDurationSeconds : 0;
+  // Proportionally scale timestamps only when spoken narration slightly exceeds targetDurationSeconds
+  // so section start timestamps stay within [00:00, targetDurationSeconds - 2] without compressing normal scripts.
+  const scaleFactor =
+    capTarget > 0 && rawTotalSec > capTarget ? Math.max(0.75, (capTarget - 2) / rawTotalSec) : 1;
+
   let cumulativeWords = 0;
   let lastSec = -1;
 
   const nextTimestamp = (): string => {
-    let currentSec = Math.round((cumulativeWords / wpm) * 60);
+    let currentSec = Math.round(((cumulativeWords / wpm) * 60) * scaleFactor);
+    if (capTarget > 0) {
+      currentSec = Math.min(currentSec, Math.max(0, capTarget - 2));
+    }
     if (lastSec >= 0 && currentSec <= lastSec) {
-      currentSec = lastSec + 1;
+      currentSec = capTarget > 0 ? Math.min(Math.max(0, capTarget - 1), lastSec + 1) : lastSec + 1;
     }
     lastSec = currentSec;
     const mm = String(Math.floor(currentSec / 60)).padStart(2, '0');

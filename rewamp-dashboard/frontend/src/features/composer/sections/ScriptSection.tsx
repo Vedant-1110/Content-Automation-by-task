@@ -433,41 +433,6 @@ export function ScriptSection({
 
       {/* Conditional Custom Inputs */}
 
-      {(draft.language === 'Hindi' || draft.language === 'Hinglish') && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
-          <div>
-            <label className="block text-xs font-medium mb-1">Writing preference</label>
-            <select
-              value={draft.languageScriptStyle || 'mixed'}
-              onChange={(e) =>
-                onChange({ languageScriptStyle: e.target.value as ComposerDraftState['languageScriptStyle'] })
-              }
-              className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2 text-sm"
-            >
-              <option value="mixed">Natural mixed language</option>
-              <option value="roman">Roman Hindi (English alphabet)</option>
-              <option value="devanagari">Devanagari</option>
-            </select>
-          </div>
-          {draft.language === 'Hinglish' && (
-            <div>
-              <label className="block text-xs font-medium mb-1">Language balance</label>
-              <select
-                value={draft.languageMix || '50_50'}
-                onChange={(e) =>
-                  onChange({ languageMix: e.target.value as ComposerDraftState['languageMix'] })
-                }
-                className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2 text-sm"
-              >
-                <option value="70_30">70% Hindi + 30% English</option>
-                <option value="50_50">50% Hindi + 50% English</option>
-                <option value="30_70">30% Hindi + 70% English</option>
-              </select>
-            </div>
-          )}
-        </div>
-      )}
-
       {draft.language === 'Custom' && (
         <Input
           label="Custom language"
