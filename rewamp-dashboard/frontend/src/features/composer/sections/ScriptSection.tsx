@@ -18,22 +18,7 @@ const DURATION_PRESETS = [
   { label: '15 minutes', value: 900 },
 ];
 
-const LANGUAGES = [
-  'English',
-  'Hindi',
-  'Hinglish',
-  'Gujarati',
-  'Roman Gujarati',
-  'Marathi',
-  'Tamil',
-  'Telugu',
-  'Bengali',
-  'Punjabi',
-  'Kannada',
-  'Malayalam',
-  'Urdu',
-  'Custom',
-];
+const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Hinglish'];
 
 const TONES = [
   'Conversational',
@@ -355,21 +340,19 @@ export function ScriptSection({
         <div>
           <label className="block text-xs font-medium text-[var(--qs-text)] mb-1">Language</label>
           <select
-            value={LANGUAGES.includes(draft.language) ? draft.language : 'Custom'}
+            value={LANGUAGES.includes(draft.language) ? draft.language : 'English'}
             onChange={(e) => onChange({ language: e.target.value })}
             className="h-10 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-sm"
           >
             {LANGUAGES.map((l) => (
               <option key={l} value={l}>
-                {l === 'Hinglish'
-                  ? 'Hinglish — Hindi + English'
+                {l === 'Hindi'
+                  ? 'Hindi (हिन्दी)'
                   : l === 'Gujarati'
                     ? 'Gujarati (ગુજરાતી)'
-                    : l === 'Roman Gujarati'
-                      ? 'Roman Gujarati (Gujarati in English letters)'
-                      : l === 'Custom'
-                        ? 'Other / Custom'
-                        : l}
+                    : l === 'Hinglish'
+                      ? 'Hinglish (Hindi + English)'
+                      : l}
               </option>
             ))}
           </select>

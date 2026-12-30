@@ -293,10 +293,18 @@ export async function emitNotification(input: EmitNotificationInput) {
     pushSseEvent(input.userId, 'notification', { ...created, read: created.isRead });
   }
 
+  const isAllowedAutoEmailEvent =
+    Boolean(input.dedupeKey?.startsWith('login:')) ||
+    (Boolean(input.dedupeKey?.startsWith('publish:')) &&
+      input.type === 'success' &&
+      !/^Post scheduled:/i.test(input.title)) ||
+    Boolean(input.dedupeKey?.startsWith('prod-rem:')) ||
+    Boolean(input.dedupeKey?.startsWith('task-due:'));
+
   const shouldEmail =
     typeof input.sendEmailOverride === 'boolean'
       ? input.sendEmailOverride
-      : prefs.emailAlerts && prefs.frequency === 'instant';
+      : prefs.emailAlerts && prefs.frequency === 'instant' && isAllowedAutoEmailEvent;
 
   if (shouldEmail) {
     const user = await prisma.user.findUnique({

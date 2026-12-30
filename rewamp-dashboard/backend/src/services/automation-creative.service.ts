@@ -740,10 +740,24 @@ export async function generateAutomationScripts(
     targetWordCount > 0
       ? Math.min(16384, Math.max(4096, Math.round(targetWordCount * 4)))
       : 4096;
+  const qualityCraftInstruction =
+    ' SCRIPT QUALITY & RETENTION: Start with an immediate, high-retention hook (compelling question, verified fact, sharp contrast, or relatable problem—never "In today\'s fast-paced world", "Have you ever wondered", or "In this video we will discuss"). For technology, AI, educational, and tutorial scripts, never use generic tool categories as substitutes: name the specific reliably known tool/method (or give a concrete tool-independent workflow without inventing products), and ensure every instructional step answers (1) what tool/method to use, (2) how to use it, and (3) what realistic result to expect. Never make unsupported claims ("completely free", "instantaneous", "effortless", "guaranteed professional quality"), fabricated statistics, or fake personal stories.';
   const durationInstruction =
     targetWordCount > 0 && durationSeconds > 0
-      ? ` STRICT MANDATORY LENGTH: Write approximately ${targetWordCount} spoken words (between ${Math.round(targetWordCount * 0.95)} and ${Math.round(targetWordCount * 1.05)} spoken words, excluding [VISUAL] cues, speaker labels, and timestamps) to fill ${durationSeconds} seconds of natural narration.`
+      ? ` STRICT MANDATORY LENGTH: Write approximately ${targetWordCount} spoken words (between ${Math.round(targetWordCount * 0.95)} and ${Math.round(targetWordCount * 1.05)} spoken words, excluding [VISUAL] cues, speaker labels, and timestamps) to fill ${durationSeconds} seconds of natural narration.${qualityCraftInstruction}`
+      : qualityCraftInstruction;
+
+  const regenInstruction =
+    input.action === 'Regenerate' && existingScript
+      ? ' FRESH REGENERATION: Write a completely fresh angle, new opening hook, and different concrete examples—do NOT repeat the previous script phrasing.'
       : '';
+  console.info('[ScriptGen]', {
+    promptVersion: 'v2-craft',
+    action: input.action,
+    target,
+    durationSeconds,
+    language: explicitLanguage,
+  });
 
   if (target === 'unified') {
     const startedAt = Date.now();
@@ -899,7 +913,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
             ? 'Use minimal, concise [VISUAL] cues so spoken dialogue stays crisp.'
             : 'Use crisp beat transitions with [VISUAL / ON-SCREEN] cues.';
         const promptText =
-          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${nicheGuidance}${newsReportingGuidance}${compactFactSheetInstruction}${requiredTopicInstruction}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Open with an immediate 0-2 second retention hook, ${productionHint} and land a memorable payoff + CTA. Never copy reference scripts or phrases verbatim. Format cleanly with [00:00] section headers (exact timestamps will be calculated from spoken words). Return JSON { "script": string }.` +
+          `${input.action} ONE unified, high-retention spoken Final Script that works seamlessly across YouTube, Instagram Reels, and Facebook Video.${regenInstruction}${nicheGuidance}${newsReportingGuidance}${compactFactSheetInstruction}${requiredTopicInstruction}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Open with an immediate 0-2 second retention hook, ${productionHint} and land a memorable payoff + CTA. Never copy reference scripts or phrases verbatim. Format cleanly with [00:00] section headers (exact timestamps will be calculated from spoken words). Return JSON { "script": string }.` +
           ' Context JSON: ' +
           mergedContext;
 
@@ -943,7 +957,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
           ...(missingEntities.length ? [`Cover these omitted topic subjects meaningfully: ${missingEntities.join(', ')}.`] : []),
           ...(repetitions.length ? [`Remove/rewrite repeated explanations across sections without adding filler (e.g. "${repetitions[0]}").`] : []),
         ];
-        if (diffRatio <= 0.05 && allIssues.length === 0) break;
+        if ((diffRatio <= 0.12 && allIssues.length === 0) || correctionAttempts >= 1) break;
 
         correctionAttempts += 1;
         const isShort = estimatedDurationSeconds < durationSeconds;
@@ -1084,7 +1098,7 @@ Return JSON matching the schema with "sectionScript" and "memoryDelta".`;
 
     let singleText = normalizeScriptResponse(
       await geminiJson(
-        `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${nicheGuidance}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
+        `${input.action} an original spoken final script specifically tailored for ${platformLabel}.${regenInstruction}${nicheGuidance}${durationStrategy}${HUMAN_NARRATION_RULES}${storyInstruction}${extraPersonalize}${topicDriftGuard}${languageInstruction}${toneInstruction}${strictCtaInstruction}${vocabInstruction}${refInstruction}${countryInstruction}${personalizationInstruction}${durationInstruction} Never copy references verbatim. Return JSON { "script": string } with labeled timestamped sections.` +
           ' Context JSON: ' +
           mergedContext,
         { maxOutputTokens, timeoutMs: 90000, responseSchema: SCRIPT_RESPONSE_SCHEMA }
