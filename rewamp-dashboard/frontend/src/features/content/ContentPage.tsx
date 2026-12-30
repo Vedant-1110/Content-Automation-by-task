@@ -25,6 +25,8 @@ interface ContentItem {
   thumbnailUrl?: string | null;
   updatedAt: string;
   scheduledAt?: string | null;
+  scheduledFor?: string | null;
+  publishedAt?: string | null;
   error?: string | null;
   platformResults?: PlatformPublishResult[];
 }
@@ -124,6 +126,20 @@ export function ContentPage() {
     return () => abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  // Automatically poll for scheduled post transitions so the user does not need to refresh manually
+  useEffect(() => {
+    if (activeTab !== 'list') return;
+    const hasScheduled = items.some((item) => {
+      const st = (item.status || '').toUpperCase();
+      return st === 'SCHEDULED' || st === 'PUBLISHING';
+    });
+    const intervalMs = hasScheduled ? 15_000 : 45_000;
+    const timer = window.setInterval(() => {
+      void loadItems({ forceRefresh: true });
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeTab, items, loadItems]);
 
   const filtered = useMemo(() => {
     return items.filter((item) => {
@@ -348,7 +364,11 @@ export function ContentPage() {
                             {item.title || 'Untitled post'}
                           </p>
                           <p className="text-xs text-[var(--qs-text-secondary)]">
-                            {new Date(item.scheduledAt || item.updatedAt).toLocaleDateString()}
+                            {st === 'PUBLISHED' || st === 'PARTLY_PUBLISHED'
+                              ? `Published ${new Date(item.publishedAt || item.updatedAt).toLocaleString()}`
+                              : st === 'SCHEDULED' && (item.scheduledFor || item.scheduledAt)
+                                ? `Scheduled ${new Date((item.scheduledFor || item.scheduledAt)!).toLocaleString()}`
+                                : new Date(item.scheduledAt || item.updatedAt).toLocaleDateString()}
                             {item.error ? ` · ${item.error}` : ''}
                           </p>
                         </div>

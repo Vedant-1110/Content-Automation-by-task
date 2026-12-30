@@ -33,6 +33,7 @@ import {
 } from './services/instagram.service.js';
 import { startAccountSyncScheduler } from './services/account-sync.service.js';
 import { startProductionReminderScheduler } from './services/production-planner.service.js';
+import { startScheduledDraftReconciler } from './services/scheduled-reconciler.service.js';
 import { startAnalyticsSnapshotScheduler } from './services/analytics-snapshots.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
@@ -148,6 +149,7 @@ app.listen(PORT, () => {
   startWeeklyTrendingScheduler();
   startTrendingAutoRefreshScheduler();
   startInstagramReelScheduler();
+  startScheduledDraftReconciler();
   startInstagramCommentPollingScheduler();
   startAccountSyncScheduler();
   startProductionReminderScheduler();

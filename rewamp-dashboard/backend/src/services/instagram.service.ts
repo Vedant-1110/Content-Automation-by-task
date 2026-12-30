@@ -6,6 +6,7 @@ import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { processMetaCommentEvent } from './comment-to-dm.service.js';
 import { buildWorkspaceTitleLookup } from '../utils/video-title.js';
+import { syncScheduledContentDraftPlatform } from './scheduled-reconciler.service.js';
 
 async function subscribeInstagramToAppWebhooks(
   igUserId: string,
@@ -933,7 +934,7 @@ const SCHEDULED_REELS_FILE = path.resolve(
   'scheduled-reels.json'
 );
 
-function readScheduledReels(): ScheduledInstagramReel[] {
+export function readScheduledReels(): ScheduledInstagramReel[] {
   try {
     if (!fs.existsSync(SCHEDULED_REELS_FILE)) {
       return [];
@@ -1107,44 +1108,24 @@ export async function processDueScheduledReels(): Promise<void> {
             })
             .catch(() => { });
 
-          try {
-            const linkedDraft = await prisma.contentDraft.findUnique({
-              where: { id: current[idx].draftId },
-              select: { id: true, body: true },
-            });
-            if (linkedDraft?.body) {
-              const parsed = JSON.parse(linkedDraft.body) as Record<string, unknown>;
-              const prevResults = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
-              const prevIg = prevResults.instagram || {};
-              const nextResults = {
-                ...prevResults,
-                instagram: {
-                  ...prevIg,
-                  status: 'success',
-                  url: res.permalink,
-                  externalId: res.mediaId,
-                  publishedAt: new Date().toISOString(),
-                },
-              };
-              const allDone = Object.values(nextResults).every((r) => r?.status === 'success');
-              await prisma.contentDraft.update({
-                where: { id: linkedDraft.id },
-                data: {
-                  body: JSON.stringify({ ...parsed, results: nextResults }),
-                  ...(allDone ? { status: 'PUBLISHED' } : {}),
-                },
-              });
-            }
-          } catch {
-            // Keep scheduled job completion intact even if ContentDraft update fails
-          }
+          await syncScheduledContentDraftPlatform({
+            draftId: current[idx].draftId,
+            externalJobId: current[idx].id,
+            platform: 'instagram',
+            outcome: 'success',
+            url: res.permalink,
+            externalId: res.mediaId,
+            accountId: current[idx].socialAccountId,
+            publishedAt: new Date().toISOString(),
+          }).catch(() => {});
         }
       } catch (err) {
+        const errMessage = (err as Error).message;
         const updated = readScheduledReels();
         const uIdx = updated.findIndex((item) => item.id === id);
         if (uIdx !== -1) {
           updated[uIdx].status = 'FAILED';
-          updated[uIdx].error = (err as Error).message;
+          updated[uIdx].error = errMessage;
           writeScheduledReels(updated);
         }
         if (current[idx].draftId) {
@@ -1155,6 +1136,14 @@ export async function processDueScheduledReels(): Promise<void> {
             })
             .catch(() => { });
         }
+        await syncScheduledContentDraftPlatform({
+          draftId: current[idx].draftId,
+          externalJobId: current[idx].id,
+          platform: 'instagram',
+          outcome: 'failed',
+          accountId: current[idx].socialAccountId,
+          error: errMessage,
+        }).catch(() => {});
       }
     }
   } finally {

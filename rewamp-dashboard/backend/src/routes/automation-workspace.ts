@@ -7,6 +7,10 @@ import { z } from 'zod';
 import { prisma, withDbRetry } from '../utils/prisma.js';
 import { appendHashtagsToText } from '../utils/hashtags.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import {
+  reconcileDueScheduledDrafts,
+  registerHistoryCacheInvalidator,
+} from '../services/scheduled-reconciler.service.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
@@ -706,13 +710,14 @@ router.post('/proxy-image', async (req: AuthRequest, res: Response) => {
 });
 
 const historyCache = new Map<string, { expiresAt: number; payload: unknown }>();
-function invalidateHistoryCache(workspaceId: string): void {
+export function invalidateHistoryCache(workspaceId: string): void {
   for (const key of historyCache.keys()) {
     if (key.startsWith(`${workspaceId}:`)) {
       historyCache.delete(key);
     }
   }
 }
+registerHistoryCacheInvalidator(invalidateHistoryCache);
 
 router.get('/history', async (req: AuthRequest, res: Response) => {
   try {
@@ -722,6 +727,9 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 25));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const bypassCache = req.query.refresh === '1';
+  if (bypassCache) {
+    await reconcileDueScheduledDrafts({ workspaceId }).catch(() => 0);
+  }
   const cacheKey = `${workspaceId}:${draftsOnly ? 'drafts' : light ? 'light' : 'full'}:${limit}:${offset}`;
 
   if (!bypassCache) {
@@ -965,6 +973,12 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
       const hasSuccess = platformResults.some((p) => p.status === 'success');
       const hasFailed = platformResults.some((p) => p.status === 'failed');
       const effectiveStatus = hasSuccess && hasFailed ? 'partly_published' : r.status.toLowerCase();
+      const latestPublishedAt =
+        platformResults
+          .filter((p) => p.status === 'success' && p.publishedAt)
+          .map((p) => p.publishedAt as string)
+          .sort()
+          .pop() || (r.status === 'PUBLISHED' ? r.updatedAt.toISOString() : null);
       const errorSummary = platformResults
         .filter((p) => p.status === 'failed' && p.error)
         .map((p) => `${p.platform}: ${p.error}`)
@@ -978,6 +992,7 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         platform: r.platform,
         status: effectiveStatus,
         scheduledFor: r.scheduledFor,
+        publishedAt: latestPublishedAt,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         thumbnailUrl,
@@ -1218,6 +1233,7 @@ async function publish(req: AuthRequest, res: Response) {
     return;
   }
 
+  const id = input.id || crypto.randomUUID();
   const results: Record<string, unknown> = {};
   let preservedDraftBody: Record<string, unknown> = {};
   if (input.id) {
@@ -1365,7 +1381,7 @@ async function publish(req: AuthRequest, res: Response) {
             coverUrl: igThumb.coverUrl,
             coverDataUri: igThumb.coverDataUri,
             shareToFeed: target.shareToFeed,
-            draftId: input.id,
+            draftId: id,
           });
           results.instagram = {
             status: 'scheduled',
@@ -1447,14 +1463,13 @@ async function publish(req: AuthRequest, res: Response) {
   await Promise.allSettled(jobs);
   const status = resultStatus(results);
   const resultValues = Object.values(results) as Array<{ status?: string }>;
-  const allScheduled =
-    resultValues.length > 0 && resultValues.every((r) => r?.status === 'scheduled');
-  const nextDraftStatus =
-    status === 'failed'
-      ? 'FAILED'
-      : allScheduled || status === 'partial'
-        ? 'SCHEDULED'
-        : 'PUBLISHED';
+  const hasRemainingScheduled = resultValues.some((r) => r?.status === 'scheduled');
+  const hasAnySuccess = resultValues.some((r) => r?.status === 'success');
+  const nextDraftStatus = hasRemainingScheduled
+    ? 'SCHEDULED'
+    : hasAnySuccess
+      ? 'PUBLISHED'
+      : 'FAILED';
   const scheduledCandidates = [
     input.targets.youtube?.scheduleAt,
     input.targets.instagram?.scheduleAt,
@@ -1464,9 +1479,8 @@ async function publish(req: AuthRequest, res: Response) {
     .map((v) => new Date(v))
     .filter((d) => !Number.isNaN(d.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
-  const nextScheduledFor = scheduledCandidates[0] ?? null;
+  const nextScheduledFor = hasRemainingScheduled ? scheduledCandidates[0] ?? null : null;
 
-  const id = input.id || crypto.randomUUID();
   const preservedTargets =
     preservedDraftBody.targets &&
     typeof preservedDraftBody.targets === 'object' &&
