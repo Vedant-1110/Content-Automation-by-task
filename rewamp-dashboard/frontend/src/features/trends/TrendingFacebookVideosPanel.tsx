@@ -224,7 +224,9 @@ export function TrendingFacebookVideosPanel() {
                     onClick={() =>
                       navigate('/dashboard/composer', {
                         state: {
-                          initialTopic: (video.title || video.caption || `Facebook video idea #${index + 1}`).slice(0, 140),
+                          sourceTitle: (video.title || video.caption || `Facebook video idea #${index + 1}`).slice(0, 300),
+                          sourceUrl: video.permalink || '',
+                          sourcePlatform: 'facebook',
                           section: 'script',
                         },
                       })

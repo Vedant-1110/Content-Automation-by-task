@@ -245,10 +245,17 @@ router.post('/login', async (req, res: Response): Promise<void> => {
       data: { userId: user.id, action: 'USER_LOGIN', entityType: 'User', entityId: user.id },
     });
 
+    const istTime = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date());
+    const userAgent = String(req.headers['user-agent'] || 'Unknown device/browser').slice(0, 160);
     void sendEmail({
       to: user.email,
-      subject: 'Welcome back to Rewamp Social AI',
-      html: `<p>Hi ${user.name},</p><p>You just signed in to your Rewamp Social AI account.</p>`,
+      subject: 'Successful Login to Rewamp Digital',
+      html: `<p>Hi ${user.name || 'Creator'},</p><p>You successfully logged in to <strong>Rewamp Digital</strong> on <strong>${istTime} IST</strong>.</p><p><strong>Device / Browser:</strong> ${userAgent}</p><p>If this was not you, please reset your password immediately to secure your account.</p>`,
+      text: `Hi ${user.name || 'Creator'},\n\nYou successfully logged in to Rewamp Digital on ${istTime} IST.\nDevice / Browser: ${userAgent}\n\nIf this was not you, please reset your password immediately.`,
     }).catch((err) => console.warn('Login email failed:', (err as Error).message));
 
     const token = signToken({ userId: user.id, role: user.role });

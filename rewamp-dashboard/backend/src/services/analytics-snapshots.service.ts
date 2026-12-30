@@ -260,8 +260,32 @@ export async function getTimeVsViewsSeries(params: {
     });
   }
 
+  if (perBucketContent.size <= 1 && videos.length > 0) {
+    for (const v of videos) {
+      if (!v.publishedAt || v.publishedAt < start || v.publishedAt > end) continue;
+      const iso = v.publishedAt.toISOString();
+      const key = bucketFor(iso);
+      let contentMap = perBucketContent.get(key);
+      if (!contentMap) {
+        contentMap = new Map();
+        perBucketContent.set(key, contentMap);
+      }
+      if (!contentMap.has(v.id)) {
+        contentMap.set(v.id, {
+          views: Number(v.viewCount || 0),
+          platform: v.socialAccount.platform,
+          likes: v.likeCount || 0,
+          comments: v.commentCount || 0,
+        });
+      }
+    }
+  }
+
   const sortedBuckets = Array.from(perBucketContent.keys()).sort((a, b) => a.localeCompare(b));
   const lastSeenByContent = new Map<string, number>();
+  for (const prevSnap of prevSnapshots) {
+    lastSeenByContent.set(prevSnap.contentId, Number(prevSnap.views));
+  }
 
   const series = sortedBuckets.map((bucket) => {
     const contentMap = perBucketContent.get(bucket)!;
@@ -277,7 +301,7 @@ export async function getTimeVsViewsSeries(params: {
     for (const [cid, rec] of contentMap.entries()) {
       cumulativeViews += rec.views;
       const prev = lastSeenByContent.get(cid);
-      const delta = prev !== undefined ? Math.max(0, rec.views - prev) : 0;
+      const delta = prev !== undefined ? Math.max(0, rec.views - prev) : rec.views;
       intervalViews += delta;
       lastSeenByContent.set(cid, rec.views);
 

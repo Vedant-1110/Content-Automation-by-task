@@ -39,6 +39,8 @@ export function ComposerPage() {
     initialTopic?: string;
     sourceTitle?: string;
     sourcePlatform?: string;
+    sourceUrl?: string;
+    sourceDescription?: string;
     initialScript?: string;
     treatedAsScript?: boolean;
     initialVideoUrl?: string;
@@ -55,6 +57,7 @@ export function ComposerPage() {
     ...DEFAULT_COMPOSER_STATE,
     topic: navState.initialTopic || '',
     title: navState.initialTopic ? navState.initialTopic.slice(0, 80) : DEFAULT_COMPOSER_STATE.title,
+    referenceUrl: navState.sourceUrl || '',
     script: navState.initialScript || '',
     treatedAsScript: navState.treatedAsScript,
     videoUrl: navState.initialVideoUrl || '',
@@ -87,7 +90,7 @@ export function ComposerPage() {
   const saveTimerRef = useRef<number | null>(null);
 
   const reframeFromSource = useCallback(
-    async (sourceTitle: string, sourcePlatform?: string) => {
+    async (sourceTitle: string, sourcePlatform?: string, sourceDescription?: string) => {
       setReframingTopic(true);
       setReframeTopicError(null);
       try {
@@ -95,6 +98,7 @@ export function ComposerPage() {
           method: 'POST',
           body: JSON.stringify({
             sourceTitle,
+            sourceDescription,
             platform: sourcePlatform,
             nicheId: navState.nicheId,
             nicheName: navState.nicheName,
@@ -120,9 +124,9 @@ export function ComposerPage() {
   useEffect(() => {
     if (navState.sourceTitle && !navState.initialTopic && !id && !reframedRef.current) {
       reframedRef.current = true;
-      void reframeFromSource(navState.sourceTitle, navState.sourcePlatform);
+      void reframeFromSource(navState.sourceTitle, navState.sourcePlatform, navState.sourceDescription);
     }
-  }, [navState.sourceTitle, navState.sourcePlatform, navState.initialTopic, id, reframeFromSource]);
+  }, [navState.sourceTitle, navState.sourcePlatform, navState.sourceDescription, navState.initialTopic, id, reframeFromSource]);
 
   useEffect(() => {
     apiFetch<{

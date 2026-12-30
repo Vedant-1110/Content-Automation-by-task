@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { PlatformLogo } from '../content/PlatformBadges';
 import { CreateProjectModal } from './CreateProjectModal';
@@ -92,6 +92,7 @@ export function ProductionCalendar() {
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<{ date?: Date; event?: CalendarEvent } | null>(null);
+  const [overflowDay, setOverflowDay] = useState<{ date: Date; events: CalendarEvent[] } | null>(null);
   const [task, setTask] = useState<Task>(blankTask());
   const [saving, setSaving] = useState(false);
 
@@ -192,6 +193,15 @@ export function ProductionCalendar() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!overflowDay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOverflowDay(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overflowDay]);
 
   const handleCloseDrawer = () => {
     setActiveProject(null);
@@ -461,12 +471,86 @@ export function ProductionCalendar() {
                       </button>
                     ))}
                     {dayEvents.length > 3 && (
-                      <p className="text-[11px] text-slate-500">+{dayEvents.length - 3} more</p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOverflowDay({ date: day, events: dayEvents });
+                        }}
+                        className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        +{dayEvents.length - 3} more
+                      </button>
                     )}
                   </div>
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {overflowDay && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+          onClick={() => setOverflowDay(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {overflowDay.date.toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </h3>
+                <p className="text-[11px] text-slate-500">{overflowDay.events.length} events</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOverflowDay(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-3 max-h-[320px] overflow-y-auto space-y-1.5">
+              {overflowDay.events.map((event) => (
+                <button
+                  key={event.id}
+                  type="button"
+                  onClick={() => {
+                    setOverflowDay(null);
+                    handleEventClick(event);
+                  }}
+                  className={`flex items-center justify-between gap-2 w-full rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${eventColor(event.platform, event.stageType)}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {event.stageType && STAGE_META[event.stageType] ? (
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${STAGE_META[event.stageType].dotClass}`}
+                      />
+                    ) : (
+                      event.platform &&
+                      event.platform !== 'GENERAL' && (
+                        <PlatformLogo platform={event.platform} className="scale-75 shrink-0" />
+                      )
+                    )}
+                    <span className="truncate font-medium">{event.title}</span>
+                  </div>
+                  <span className="text-[10px] opacity-80 shrink-0">
+                    {new Date(event.startAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {event.status ? ` · ${event.status}` : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

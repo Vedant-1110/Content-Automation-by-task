@@ -306,7 +306,12 @@ export function TrendingFeedPanel() {
                     type="button"
                     onClick={() =>
                       navigate('/dashboard/composer', {
-                        state: { initialTopic: item.title || '', section: 'script' },
+                        state: {
+                          sourceTitle: item.title || '',
+                          sourceUrl: item.url || '',
+                          sourcePlatform: item.platform,
+                          section: 'script',
+                        },
                       })
                     }
                     className="font-semibold text-[var(--qs-accent)] hover:underline"

@@ -257,7 +257,7 @@ export function VideoAnalyticsHoverCard({
             ) : (
               <div className="h-28 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={snapshots} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
+                  <AreaChart data={snapshots} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
                     <defs>
                       <linearGradient id="viewsGradient" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#6845D9" stopOpacity={0.28} />
@@ -270,14 +270,14 @@ export function VideoAnalyticsHoverCard({
                       tick={{ fontSize: 9, fill: '#667085' }}
                       axisLine={false}
                       tickLine={false}
-                      minTickGap={20}
+                      minTickGap={24}
                     />
                     <YAxis
                       tickFormatter={(val) => formatCompact(Number(val))}
                       tick={{ fontSize: 9, fill: '#667085' }}
                       axisLine={false}
                       tickLine={false}
-                      width={42}
+                      width={48}
                     />
                     <Tooltip
                       content={({ active, payload }) => {

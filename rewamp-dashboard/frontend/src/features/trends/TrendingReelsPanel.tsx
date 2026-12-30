@@ -221,7 +221,9 @@ export function TrendingReelsPanel() {
                     onClick={() =>
                       navigate('/dashboard/composer', {
                         state: {
-                          initialTopic: (reel.caption || `Instagram Reel inspiration #${index + 1}`).slice(0, 140),
+                          sourceTitle: (reel.caption || `Instagram Reel inspiration #${index + 1}`).slice(0, 300),
+                          sourceUrl: reel.permalink || '',
+                          sourcePlatform: 'instagram',
                           section: 'script',
                         },
                       })
