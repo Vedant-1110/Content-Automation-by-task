@@ -1467,11 +1467,18 @@ async function publish(req: AuthRequest, res: Response) {
   const nextScheduledFor = scheduledCandidates[0] ?? null;
 
   const id = input.id || crypto.randomUUID();
+  const preservedTargets =
+    preservedDraftBody.targets &&
+    typeof preservedDraftBody.targets === 'object' &&
+    !Array.isArray(preservedDraftBody.targets)
+      ? (preservedDraftBody.targets as Record<string, unknown>)
+      : {};
+  const mergedTargets = { ...preservedTargets, ...input.targets };
   const body = JSON.stringify({
     ...preservedDraftBody,
     automationCenter: true,
     title: input.title,
-    targets: input.targets,
+    targets: mergedTargets,
     results,
     videoUrl: publicVideoUrl || (typeof preservedDraftBody.videoUrl === 'string' ? preservedDraftBody.videoUrl : input.videoUrl),
     thumbnail:

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
+import { buildWorkspaceTitleLookup, isPlaceholderTitle, normalizeMediaUrl } from '../utils/video-title.js';
 import {
   createContentProject,
   deleteContentProject,
@@ -97,11 +98,11 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       throw e;
     }
   };
-  const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos, projects] = await Promise.all([
+  const [tasks, accounts, drafts, youtubeDrafts, instagramDrafts, videos, projects, titleLookup] = await Promise.all([
     timeQuery('readTasks', readTasks(req)),
     timeQuery('socialAccount', prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true, name: true, platform: true } })),
     timeQuery('contentDraft', prisma.$queryRaw<{
-      id: string; title: string; platform: string; status: string; scheduledFor: Date | null;
+      id: string; title: string; bodyTitle: string | null; platform: string; status: string; scheduledFor: Date | null;
       createdAt: Date; updatedAt: Date; targets: Record<string, unknown>; results: Record<string, unknown>;
     }[]>`
       WITH drafts AS MATERIALIZED (
@@ -111,21 +112,28 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
           AND status IN ('SCHEDULED', 'PUBLISHED')
           AND NOT starts_with(title, '__PROD_PROJECT__:') AND NOT starts_with(title, '__COMMENT_')
       )
-      SELECT id, title, platform::text, status::text, "scheduledFor", "createdAt", "updatedAt",
+      SELECT id, title, payload->>'title' AS "bodyTitle", platform::text, status::text, "scheduledFor", "createdAt", "updatedAt",
              coalesce(meta.targets, '{}'::jsonb) AS targets, coalesce(meta.results, '{}'::jsonb) AS results
       FROM drafts
       CROSS JOIN LATERAL (
-        SELECT jsonb_object_agg(key, jsonb_build_object(
-                 'scheduleAt', value->'scheduleAt', 'pageId', value->'pageId', 'accountId', value->'accountId'
+        SELECT jsonb_object_agg(k, jsonb_build_object(
+                 'scheduleAt', t->'scheduleAt', 'pageId', t->'pageId', 'accountId', t->'accountId'
                )) AS targets,
-               jsonb_object_agg(key, jsonb_build_object(
+               jsonb_object_agg(k, jsonb_build_object(
                  'status', r->'status', 'publishedAt', r->'publishedAt', 'accountName', r->'accountName',
-                 'accountId', r->'accountId', 'url', r->'url', 'error', r->'error',
-                 'result', jsonb_build_object('url', r#>'{result,url}', 'permalink', r#>'{result,permalink}')
+                 'accountId', r->'accountId', 'externalId', r->'externalId', 'url', r->'url', 'error', r->'error',
+                 'result', jsonb_build_object(
+                   'url', r#>'{result,url}', 'permalink', r#>'{result,permalink}',
+                   'videoId', r#>'{result,videoId}', 'mediaId', r#>'{result,mediaId}', 'id', r#>'{result,id}'
+                 )
                )) AS results
-        FROM jsonb_each(CASE WHEN jsonb_typeof(payload->'targets') = 'object'
-                        THEN payload->'targets' ELSE '{}'::jsonb END)
-        CROSS JOIN LATERAL (SELECT payload->'results'->key AS r) result
+        FROM jsonb_object_keys(
+          (CASE WHEN jsonb_typeof(payload->'targets') = 'object' THEN payload->'targets' ELSE '{}'::jsonb END) ||
+          (CASE WHEN jsonb_typeof(payload->'results') = 'object' THEN payload->'results' ELSE '{}'::jsonb END)
+        ) AS k
+        CROSS JOIN LATERAL (
+          SELECT payload->'targets'->k AS t, payload->'results'->k AS r
+        ) item
       ) meta
     `),
     timeQuery('youtubeDraft', prisma.$queryRaw<PlatformDraftSummary[]>`
@@ -142,7 +150,9 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       where: { socialAccount: { workspaceId }, publishedAt: { gte: from, lte: to } },
       select: {
         id: true,
+        externalId: true,
         title: true,
+        description: true,
         publishedAt: true,
         url: true,
         thumbnailUrl: true,
@@ -154,6 +164,7 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       take: 200,
     })),
     timeQuery('listCalendarProjects', listCalendarProjects(workspaceId)),
+    timeQuery('titleLookup', buildWorkspaceTitleLookup(workspaceId)),
   ]);
   console.info(`${trace} all queries done in ${Date.now() - t0}ms`);
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
@@ -196,10 +207,17 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     const startAt = typeof task.startAt === 'string' ? task.startAt : typeof task.dueAt === 'string' ? task.dueAt : '';
     if (inRange(startAt, from, to)) events.push({ id: `task-${String(task.id)}`, kind: 'task', ...task, startAt });
   }
+  const emittedPublishedKeys = new Set<string>();
   for (const record of drafts) {
     if (projectLinkedPublishDraftIds.has(record.id)) continue;
     const { targets, results } = record;
-    for (const [platform, target] of Object.entries(targets)) {
+    const draftTitle =
+      (!isPlaceholderTitle(record.title) ? record.title : '') ||
+      (record.bodyTitle && !isPlaceholderTitle(record.bodyTitle) ? record.bodyTitle : '') ||
+      record.title;
+    const platformKeys = Array.from(new Set([...Object.keys(targets), ...Object.keys(results)]));
+    for (const platform of platformKeys) {
+      const target = targets[platform];
       const value = target && typeof target === 'object' ? target as Record<string, unknown> : {};
       const resObj = results[platform] && typeof results[platform] === 'object' ? results[platform] as Record<string, unknown> : {};
       const innerRes = resObj.result && typeof resObj.result === 'object' ? resObj.result as Record<string, unknown> : {};
@@ -210,20 +228,28 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       const url = (typeof resObj.url === 'string' ? resObj.url : undefined) ||
         (typeof innerRes.url === 'string' ? innerRes.url : undefined) ||
         (typeof innerRes.permalink === 'string' ? innerRes.permalink : undefined);
+      const externalId = (typeof resObj.externalId === 'string' ? resObj.externalId : undefined) ||
+        (typeof innerRes.videoId === 'string' ? innerRes.videoId : undefined) ||
+        (typeof innerRes.mediaId === 'string' ? innerRes.mediaId : undefined) ||
+        (typeof innerRes.id === 'string' ? innerRes.id : undefined);
       const platformStatus = typeof resObj.status === 'string' ? resObj.status : undefined;
       const effectiveStatus = platformStatus === 'success' ? 'published' : platformStatus === 'failed' ? 'failed' : platformStatus === 'scheduled' ? 'scheduled' : record.status.toLowerCase();
       const at =
         typeof value.scheduleAt === 'string'
           ? value.scheduleAt
-          : record.scheduledFor?.toISOString() ||
-            (typeof resObj.publishedAt === 'string' ? resObj.publishedAt : undefined) ||
+          : (typeof resObj.publishedAt === 'string' ? resObj.publishedAt : undefined) ||
+            record.scheduledFor?.toISOString() ||
             (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
       if (inRange(at, from, to)) {
+        const upperPlat = platform.toUpperCase();
+        if (externalId) emittedPublishedKeys.add(`${upperPlat}:${externalId}`);
+        const normUrl = normalizeMediaUrl(url);
+        if (normUrl) emittedPublishedKeys.add(`${upperPlat}:${normUrl}`);
         events.push({
           id: `draft-${record.id}-${platform}`,
           kind: 'content',
-          title: record.title,
-          platform: platform.toUpperCase(),
+          title: draftTitle,
+          platform: upperPlat,
           accountId: accId,
           accountName,
           url,
@@ -238,7 +264,7 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
       }
     }
     const fallbackAt = record.scheduledFor?.toISOString() || (record.status === 'PUBLISHED' ? record.updatedAt.toISOString() : undefined);
-    if (Object.keys(targets).length === 0 && inRange(fallbackAt, from, to)) events.push({ id: `draft-${record.id}`, kind: 'content', title: record.title, platform: record.platform, startAt: fallbackAt, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
+    if (platformKeys.length === 0 && inRange(fallbackAt, from, to)) events.push({ id: `draft-${record.id}`, kind: 'content', title: draftTitle, platform: record.platform, startAt: fallbackAt, status: record.status.toLowerCase(), contentId: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt });
   }
   for (const record of youtubeDrafts) {
     const state = record.state && typeof record.state === 'object' && !Array.isArray(record.state) ? record.state as Record<string, unknown> : {};
@@ -253,7 +279,39 @@ router.get('/events', async (req: AuthRequest, res: Response) => {
     if (inRange(at, from, to)) events.push({ id: `instagram-${record.id}`, kind: 'content', title: record.title, platform: 'INSTAGRAM', startAt: at, status: record.status.toLowerCase(), contentId: record.id, url: typeof result.url === 'string' ? result.url : undefined, createdAt: record.updatedAt, updatedAt: record.updatedAt });
   }
   for (const video of videos) {
-    if (inRange(video.publishedAt, from, to)) events.push({ id: `video-${video.id}`, kind: 'published', title: video.title, platform: video.socialAccount.platform, accountName: video.socialAccount.name, startAt: video.publishedAt, status: 'published', contentId: video.id, url: video.url, thumbnailUrl: video.thumbnailUrl, publishedAt: video.publishedAt, createdAt: video.createdAt, updatedAt: video.updatedAt });
+    if (!inRange(video.publishedAt, from, to)) continue;
+    const plat = video.socialAccount.platform.toUpperCase();
+    const extTail = video.externalId.includes('_') ? video.externalId.split('_').pop() || '' : '';
+    const normUrl = normalizeMediaUrl(video.url);
+    if (
+      emittedPublishedKeys.has(`${plat}:${video.externalId}`) ||
+      (extTail && emittedPublishedKeys.has(`${plat}:${extTail}`)) ||
+      (normUrl && emittedPublishedKeys.has(`${plat}:${normUrl}`))
+    ) {
+      continue;
+    }
+    const resolvedTitle =
+      titleLookup.resolve({
+        externalId: video.externalId,
+        url: video.url,
+        caption: video.description,
+        currentTitle: video.title,
+      }) || video.title;
+    events.push({
+      id: `video-${video.id}`,
+      kind: 'published',
+      title: resolvedTitle,
+      platform: video.socialAccount.platform,
+      accountName: video.socialAccount.name,
+      startAt: video.publishedAt,
+      status: 'published',
+      contentId: video.id,
+      url: video.url,
+      thumbnailUrl: video.thumbnailUrl,
+      publishedAt: video.publishedAt,
+      createdAt: video.createdAt,
+      updatedAt: video.updatedAt,
+    });
   }
   const unique = Array.from(new Map(events.map((event) => [String(event.id), event])).values()).sort((a, b) => new Date(String(a.startAt)).getTime() - new Date(String(b.startAt)).getTime());
   res.json({ events: unique, accounts });

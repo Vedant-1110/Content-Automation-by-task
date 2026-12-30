@@ -5,6 +5,7 @@ import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { processMetaCommentEvent } from './comment-to-dm.service.js';
+import { buildWorkspaceTitleLookup } from '../utils/video-title.js';
 
 async function subscribeInstagramToAppWebhooks(
   igUserId: string,
@@ -656,22 +657,35 @@ export async function syncInstagramAccount(
     const liveCommentIds: string[] = [];
 
     try {
-      const mediaResponse = await instagramFetch<{
-        data?: InstagramMedia[];
-      }>(
-        `/${account.externalId}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=25`,
-        accessToken
-      );
+      const [mediaResponse, titleLookup, existingVideos] = await Promise.all([
+        instagramFetch<{ data?: InstagramMedia[] }>(
+          `/${account.externalId}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=25`,
+          accessToken
+        ),
+        buildWorkspaceTitleLookup(account.workspaceId),
+        prisma.socialVideo.findMany({
+          where: { socialAccountId: account.id },
+          select: { externalId: true, title: true },
+        }),
+      ]);
+      const existingTitleByExt = new Map(existingVideos.map((v) => [v.externalId, v.title]));
 
       for (const media of mediaResponse.data || []) {
         if (!media.id) continue;
         liveMediaIds.push(media.id);
 
         const bodyText = media.caption || 'Instagram Post';
-        const title =
+        const fallbackTitle =
           bodyText.length > 90
             ? `${bodyText.slice(0, 87)}...`
             : bodyText;
+        const title =
+          titleLookup.resolve({
+            externalId: media.id,
+            url: media.permalink,
+            caption: media.caption || '',
+            currentTitle: existingTitleByExt.get(media.id),
+          }) || fallbackTitle;
 
         let mediaViews: number | undefined;
         try {
@@ -1092,6 +1106,38 @@ export async function processDueScheduledReels(): Promise<void> {
               },
             })
             .catch(() => { });
+
+          try {
+            const linkedDraft = await prisma.contentDraft.findUnique({
+              where: { id: current[idx].draftId },
+              select: { id: true, body: true },
+            });
+            if (linkedDraft?.body) {
+              const parsed = JSON.parse(linkedDraft.body) as Record<string, unknown>;
+              const prevResults = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
+              const prevIg = prevResults.instagram || {};
+              const nextResults = {
+                ...prevResults,
+                instagram: {
+                  ...prevIg,
+                  status: 'success',
+                  url: res.permalink,
+                  externalId: res.mediaId,
+                  publishedAt: new Date().toISOString(),
+                },
+              };
+              const allDone = Object.values(nextResults).every((r) => r?.status === 'success');
+              await prisma.contentDraft.update({
+                where: { id: linkedDraft.id },
+                data: {
+                  body: JSON.stringify({ ...parsed, results: nextResults }),
+                  ...(allDone ? { status: 'PUBLISHED' } : {}),
+                },
+              });
+            }
+          } catch {
+            // Keep scheduled job completion intact even if ContentDraft update fails
+          }
         }
       } catch (err) {
         const updated = readScheduledReels();

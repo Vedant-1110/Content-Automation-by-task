@@ -2,6 +2,7 @@ import { prisma } from '../utils/prisma.js';
 import { processAutomaticReply } from './automatic-reply.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { processMetaCommentEvent } from './comment-to-dm.service.js';
+import { buildWorkspaceTitleLookup, normalizeMediaUrl } from '../utils/video-title.js';
 
 const FB_GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v21.0';
 const FB_GRAPH_BASE = `https://graph.facebook.com/${FB_GRAPH_VERSION}`;
@@ -375,15 +376,49 @@ export async function syncFacebookAccount(socialAccountId: string): Promise<{
     let note: string | undefined;
 
     try {
-      const postsRes = await fbFetch<{ data?: FacebookPostItem[] }>(
-        `/${account.externalId}/posts?fields=id,message,story,created_time,full_picture,permalink_url,reactions.summary(true),comments.summary(true){id,from,message,created_time,like_count}&limit=25`,
-        accessToken
-      );
+      const [postsRes, videosRes, titleLookup, existingVideos] = await Promise.all([
+        fbFetch<{ data?: FacebookPostItem[] }>(
+          `/${account.externalId}/posts?fields=id,message,story,created_time,full_picture,permalink_url,reactions.summary(true),comments.summary(true){id,from,message,created_time,like_count}&limit=25`,
+          accessToken
+        ),
+        fbFetch<{ data?: Array<{ id?: string; title?: string; description?: string; permalink_url?: string }> }>(
+          `/${account.externalId}/videos?fields=id,title,description,permalink_url&limit=25`,
+          accessToken
+        ).catch(() => ({ data: [] })),
+        buildWorkspaceTitleLookup(account.workspaceId),
+        prisma.socialVideo.findMany({
+          where: { socialAccountId: account.id },
+          select: { externalId: true, title: true },
+        }),
+      ]);
+
+      const existingTitleByExt = new Map(existingVideos.map((v) => [v.externalId, v.title]));
+      const fbVideoTitleByKey = new Map<string, string>();
+      for (const vid of videosRes.data || []) {
+        const t = vid.title?.trim();
+        if (!t) continue;
+        if (vid.id) fbVideoTitleByKey.set(vid.id, t);
+        const normUrl = normalizeMediaUrl(vid.permalink_url);
+        if (normUrl) fbVideoTitleByKey.set(normUrl, t);
+      }
 
       for (const post of postsRes.data || []) {
         if (!post.id) continue;
         const bodyText = post.message || post.story || 'Facebook Post';
-        const title = bodyText.length > 90 ? `${bodyText.slice(0, 87)}...` : bodyText;
+        const fallbackTitle = bodyText.length > 90 ? `${bodyText.slice(0, 87)}...` : bodyText;
+        const postTail = post.id.includes('_') ? post.id.split('_').pop() || '' : post.id;
+        const nativeTitle =
+          fbVideoTitleByKey.get(post.id) ||
+          (postTail ? fbVideoTitleByKey.get(postTail) : undefined) ||
+          fbVideoTitleByKey.get(normalizeMediaUrl(post.permalink_url));
+        const title =
+          titleLookup.resolve({
+            externalId: post.id,
+            url: post.permalink_url,
+            caption: post.message || post.story || '',
+            currentTitle: existingTitleByExt.get(post.id),
+            nativeTitle,
+          }) || fallbackTitle;
 
         let fbViews: number | undefined;
         try {

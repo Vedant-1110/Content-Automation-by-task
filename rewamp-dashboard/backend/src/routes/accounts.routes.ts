@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { prisma } from '../utils/prisma.js';
+import { prisma, withDbRetry } from '../utils/prisma.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { signToken } from '../middleware/auth.js';
 import { resolveYouTubeChannel, syncYouTubeAccount } from '../services/youtube.service.js';
@@ -170,14 +170,16 @@ router.get('/providers', (_req: AuthRequest, res: Response): void => {
 
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const accounts = await prisma.socialAccount.findMany({
-      where: { workspaceId: req.user!.workspaceId },
-      include: {
-        youtubeChannel: true,
-        _count: { select: { videos: true, conversations: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const accounts = await withDbRetry(() =>
+      prisma.socialAccount.findMany({
+        where: { workspaceId: req.user!.workspaceId },
+        include: {
+          youtubeChannel: true,
+          _count: { select: { videos: true, conversations: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+    );
     res.json({ accounts: accounts.map((account) => publicAccount(account as unknown as Record<string, unknown>)) });
   } catch (err) {
     console.error('List accounts error:', err);
@@ -304,9 +306,11 @@ router.post('/sync-stale', async (req: AuthRequest, res: Response): Promise<void
 router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const account = await prisma.socialAccount.findFirst({
-      where: { id, workspaceId: req.user!.workspaceId },
-    });
+    const account = await withDbRetry(() =>
+      prisma.socialAccount.findFirst({
+        where: { id, workspaceId: req.user!.workspaceId },
+      })
+    );
 
     if (!account) {
       res.status(404).json({ error: 'Account not found in your workspace' });
@@ -330,9 +334,11 @@ router.post('/:id/sync', async (req: AuthRequest, res: Response): Promise<void> 
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const account = await prisma.socialAccount.findFirst({
-      where: { id, workspaceId: req.user!.workspaceId },
-    });
+    const account = await withDbRetry(() =>
+      prisma.socialAccount.findFirst({
+        where: { id, workspaceId: req.user!.workspaceId },
+      })
+    );
 
     if (!account) {
       res.status(404).json({ error: 'Account not found in your workspace' });
