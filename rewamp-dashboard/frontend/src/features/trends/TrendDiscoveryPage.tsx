@@ -403,7 +403,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                     type="button"
                     onClick={() =>
                       navigate('/dashboard/composer', {
-                        state: { initialTopic: v.title || '', section: 'script' },
+                        state: { sourceTitle: v.title || '', section: 'script' },
                       })
                     }
                     className="text-[var(--qs-accent)] hover:underline font-semibold"
@@ -610,7 +610,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                             type="button"
                             onClick={() =>
                               navigate('/dashboard/composer', {
-                                state: { initialTopic: rq.query, section: 'script' },
+                                state: { sourceTitle: rq.query, section: 'script' },
                               })
                             }
                             className="text-[11px] font-medium text-[var(--qs-accent)] hover:underline"
@@ -746,7 +746,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                       type="button"
                       onClick={() =>
                         navigate('/dashboard/composer', {
-                          state: { initialTopic: t.query, section: 'script' },
+                          state: { sourceTitle: t.query, section: 'script' },
                         })
                       }
                       className="text-xs font-semibold text-[var(--qs-accent)] hover:underline"

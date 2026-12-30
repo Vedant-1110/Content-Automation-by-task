@@ -85,7 +85,7 @@ export function filterDedupeAndRankIdeas(params: {
 }): RankedIdeaItem[] {
   const nowMs = Date.now();
   const windowDays = params.windowDays ?? 30;
-  const minViews = params.minViews ?? 100;
+  const minViews = params.minViews ?? 1000;
   const maxPerChannel = params.maxPerChannel ?? 2;
   const limit = params.limit ?? 12;
   const sortBy = params.sortBy ?? 'best_performing';
@@ -116,11 +116,11 @@ export function filterDedupeAndRankIdeas(params: {
     if (metrics.views === null) continue; // unavailable stats
     if (metrics.ageDays !== null && metrics.ageDays > windowDays + 1) continue;
 
-    // Quality gate: exclude < minViews unless newly emerging (< 48h, >= 50 views, positive engagement)
+    // Quality gate: exclude < minViews unless newly emerging (< 48h, >= 500 views, positive engagement)
     const isEmerging =
       metrics.ageDays !== null &&
       metrics.ageDays <= 2 &&
-      metrics.views >= 50 &&
+      metrics.views >= 500 &&
       (metrics.engagementRate ?? 0) > 0;
     if (metrics.views < minViews && !isEmerging) continue;
 
@@ -160,7 +160,7 @@ export function filterDedupeAndRankIdeas(params: {
   );
 
   // 3. Score with weighted factors:
-  //    30% relevance + 25% total views (log) + 20% views/day (log) + 15% engagement + 10% recency
+  //    40% total views (log) + 25% velocity (log) + 20% relevance + 10% engagement + 5% freshness
   const scored: RankedIdeaItem[] = uniqueCandidates.map(({ item, metrics, relevance }) => {
     const views = metrics.views ?? 0;
     const vpd = metrics.viewsPerDay ?? 0;
@@ -179,11 +179,11 @@ export function filterDedupeAndRankIdeas(params: {
       metrics.ageDays !== null ? Math.max(0, 1 - metrics.ageDays / windowDays) : 0.3;
 
     let rawScore = Math.round(
-      (relevance * 0.30 +
-        viewsNorm * 0.25 +
-        vpdNorm * 0.20 +
-        engNorm * 0.15 +
-        recencyNorm * 0.10) *
+      (viewsNorm * 0.40 +
+        vpdNorm * 0.25 +
+        relevance * 0.20 +
+        engNorm * 0.10 +
+        recencyNorm * 0.05) *
         100
     );
 

@@ -37,6 +37,8 @@ export function ComposerPage() {
   const location = useLocation();
   const navState = (location.state || {}) as {
     initialTopic?: string;
+    sourceTitle?: string;
+    sourcePlatform?: string;
     initialScript?: string;
     treatedAsScript?: boolean;
     initialVideoUrl?: string;
@@ -73,6 +75,9 @@ export function ComposerPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const hydratedRef = useRef(!id);
   const saveSeqRef = useRef(0);
+  const reframedRef = useRef(false);
+  const [reframingTopic, setReframingTopic] = useState(Boolean(navState.sourceTitle && !navState.initialTopic && !id));
+  const [reframeTopicError, setReframeTopicError] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(Boolean(navState.openPublish));
   const [previewOpenMobile, setPreviewOpenMobile] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -80,6 +85,44 @@ export function ComposerPage() {
     Array<{ id: string; profileName: string; category?: string; isActiveProfile?: boolean }>
   >([]);
   const saveTimerRef = useRef<number | null>(null);
+
+  const reframeFromSource = useCallback(
+    async (sourceTitle: string, sourcePlatform?: string) => {
+      setReframingTopic(true);
+      setReframeTopicError(null);
+      try {
+        const res = await apiFetch<{ topic?: string }>('/automation/reframe-topic', {
+          method: 'POST',
+          body: JSON.stringify({
+            sourceTitle,
+            platform: sourcePlatform,
+            nicheId: navState.nicheId,
+            nicheName: navState.nicheName,
+          }),
+        });
+        const generated = res.topic?.trim();
+        if (!generated) throw new Error('Empty topic returned.');
+        setDraft((prev) => ({
+          ...prev,
+          topic: generated,
+          title: generated.slice(0, 80),
+        }));
+        setDirty(true);
+      } catch (err) {
+        setReframeTopicError((err as Error).message || 'Could not generate personalised topic. Please retry.');
+      } finally {
+        setReframingTopic(false);
+      }
+    },
+    [navState.nicheId, navState.nicheName]
+  );
+
+  useEffect(() => {
+    if (navState.sourceTitle && !navState.initialTopic && !id && !reframedRef.current) {
+      reframedRef.current = true;
+      void reframeFromSource(navState.sourceTitle, navState.sourcePlatform);
+    }
+  }, [navState.sourceTitle, navState.sourcePlatform, navState.initialTopic, id, reframeFromSource]);
 
   useEffect(() => {
     apiFetch<{
@@ -194,8 +237,13 @@ export function ComposerPage() {
               : prev.videoUrl,
           videoName: (rawBody.videoName as string) || prev.videoName,
           videoSize: (rawBody.videoSize as number) || prev.videoSize,
+          videoAspectRatio:
+            (rawBody.videoAspectRatio as ComposerDraftState['videoAspectRatio']) ||
+            prev.videoAspectRatio,
           thumbnailUrl:
             (rawBody.thumbnailUrl as string) || (rawBody.thumbnail as string) || prev.thumbnailUrl,
+          thumbnailVariants:
+            (rawBody.thumbnailVariants as Record<string, string>) || prev.thumbnailVariants,
           thumbnailBaseUrl: (rawBody.thumbnailBaseUrl as string) || prev.thumbnailBaseUrl,
           thumbnailProject: (rawBody.thumbnailProject as string) || prev.thumbnailProject,
           thumbnailHeadline: (rawBody.thumbnailHeadline as string) || prev.thumbnailHeadline,
@@ -386,6 +434,7 @@ export function ComposerPage() {
             videoUrl: string;
             videoName?: string;
             videoSize?: number;
+            videoMeta?: { aspectRatio?: ComposerDraftState['videoAspectRatio'] };
           };
           URL.revokeObjectURL(localPreviewUrl);
           setUploadProgress(100);
@@ -395,6 +444,9 @@ export function ComposerPage() {
               videoUrl: data.videoUrl,
               videoName: data.videoName || file.name,
               videoSize: data.videoSize || file.size,
+              ...(data.videoMeta?.aspectRatio
+                ? { videoAspectRatio: data.videoMeta.aspectRatio }
+                : {}),
             };
             persistDraft(next);
             return next;
@@ -442,15 +494,6 @@ export function ComposerPage() {
       details: detailsStale ? 'needs_update' : draft.caption.trim() ? 'done' : 'empty',
     } as Record<ComposerSectionId, 'empty' | 'done' | 'needs_update'>;
   }, [draft]);
-
-  const blockers = useMemo(() => {
-    const list: Array<{ label: string; section: ComposerSectionId }> = [];
-    if (!draft.videoUrl) list.push({ label: 'Add a video', section: 'video' });
-    if (!draft.title.trim() || draft.title === 'Untitled post') {
-      list.push({ label: 'Add a post title', section: 'details' });
-    }
-    return list;
-  }, [draft.videoUrl, draft.title]);
 
   return (
     <div className="space-y-4">
@@ -566,7 +609,7 @@ export function ComposerPage() {
       )}
 
       {/* 3-Column Composer Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-[190px_minmax(0,1fr)_280px] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[170px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_280px] gap-4 lg:gap-6 items-start">
         {/* Left Rail */}
         <nav aria-label="Composer sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-1">
           {SECTIONS.map((sec, idx) => {
@@ -609,6 +652,23 @@ export function ComposerPage() {
 
         {/* Centre Active Section */}
         <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6">
+          {reframingTopic && (
+            <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700">
+              Generating personalised topic...
+            </div>
+          )}
+          {reframeTopicError && navState.sourceTitle && (
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+              <span>{reframeTopicError}</span>
+              <button
+                type="button"
+                onClick={() => void reframeFromSource(navState.sourceTitle!, navState.sourcePlatform)}
+                className="font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {activeSection === 'idea' && (
             <IdeaFinderSection
               nicheId={draft.nicheId}
@@ -693,26 +753,6 @@ export function ComposerPage() {
             )}
           </div>
 
-          {blockers.length > 0 && (
-            <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-yellow)] p-4 space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--qs-text-secondary)]">
-                Still needed
-              </h3>
-              <ul className="space-y-1">
-                {blockers.map((b) => (
-                  <li key={b.section}>
-                    <button
-                      type="button"
-                      onClick={() => switchSection(b.section)}
-                      className="text-xs font-medium text-[var(--qs-accent)] hover:underline"
-                    >
-                      {b.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </aside>
       </div>
 

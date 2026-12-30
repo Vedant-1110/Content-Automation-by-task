@@ -245,12 +245,15 @@ export function NicheBriefStudioPanel({
                   onChange={(e) => updatePillar(idx, { description: e.target.value })}
                 />
                 <input
-                  type="number"
-                  min={0}
-                  max={100}
+                  type="text"
+                  inputMode="numeric"
                   className="input col-span-2"
-                  value={p.targetSharePercent}
-                  onChange={(e) => updatePillar(idx, { targetSharePercent: Number(e.target.value) })}
+                  value={Number.isNaN(p.targetSharePercent) ? '' : String(p.targetSharePercent)}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    const next = digits === '' ? Number.NaN : Math.min(100, Number(digits));
+                    updatePillar(idx, { targetSharePercent: next });
+                  }}
                 />
                 <div className="col-span-1 flex justify-end">
                   {draft.pillars.length > 3 && (

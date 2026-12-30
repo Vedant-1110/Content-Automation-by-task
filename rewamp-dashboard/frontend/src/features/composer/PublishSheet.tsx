@@ -46,6 +46,7 @@ export function PublishSheet({
   const [ytPrivacy, setYtPrivacy] = useState('private');
   const [ytMadeForKids, setYtMadeForKids] = useState<boolean | null>(null);
   const [ytAlteredMedia, setYtAlteredMedia] = useState(false);
+  const [ytIsShort, setYtIsShort] = useState(draft.videoAspectRatio === '9:16');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Array<{ platform: string; ok: boolean; message: string }>>([]);
@@ -132,6 +133,7 @@ export function PublishSheet({
           privacyStatus: ytPrivacy,
           madeForKids: ytMadeForKids ?? false,
           synthetic: ytAlteredMedia,
+          isShort: ytIsShort,
           tags: draft.hashtags,
           ...(scheduleIso ? { scheduleAt: scheduleIso } : {}),
         };
@@ -158,6 +160,16 @@ export function PublishSheet({
           ? `${window.location.origin}${draft.videoUrl}`
           : draft.videoUrl || undefined;
 
+      const ytRatio =
+        draft.videoAspectRatio === '9:16'
+          ? '9:16'
+          : '16:9';
+      const igRatio = videoReady ? '9:16' : '4:5';
+      const fbRatio = !videoReady
+        ? '4:5'
+        : draft.videoAspectRatio === '9:16'
+          ? '9:16'
+          : '16:9';
       const payload = {
         id: draft.id,
         title: draft.title,
@@ -166,6 +178,13 @@ export function PublishSheet({
         hashtags: draft.hashtags,
         videoUrl: resolvedVideoUrl,
         thumbnail: draft.thumbnailUrl || undefined,
+        thumbnails: draft.thumbnailVariants
+          ? {
+              youtube: draft.thumbnailVariants[ytRatio] || draft.thumbnailUrl || undefined,
+              instagram: draft.thumbnailVariants[igRatio] || draft.thumbnailUrl || undefined,
+              facebook: draft.thumbnailVariants[fbRatio] || draft.thumbnailUrl || undefined,
+            }
+          : undefined,
         targets,
       };
       const res = await apiFetch<{
@@ -410,6 +429,14 @@ export function PublishSheet({
                 onChange={(e) => setYtAlteredMedia(e.target.checked)}
               />
               Contains altered or synthetic media
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={ytIsShort}
+                onChange={(e) => setYtIsShort(e.target.checked)}
+              />
+              YouTube Short (embed thumbnail as Frame 1)
             </label>
           </div>
         )}

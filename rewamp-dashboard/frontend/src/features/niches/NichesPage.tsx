@@ -966,17 +966,18 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                             <span>Share %</span>
                             <input
                               disabled={!isEditing}
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={pillar.targetSharePercent}
-                              onChange={(e) =>
+                              type="text"
+                              inputMode="numeric"
+                              value={Number.isNaN(pillar.targetSharePercent) ? '' : String(pillar.targetSharePercent)}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, '');
+                                const next = digits === '' ? Number.NaN : Math.min(100, Number(digits));
                                 setPillars((prev) =>
                                   prev.map((item, i) =>
-                                    i === idx ? { ...item, targetSharePercent: Number(e.target.value) } : item
+                                    i === idx ? { ...item, targetSharePercent: next } : item
                                   )
-                                )
-                              }
+                                );
+                              }}
                               className="h-9 w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm disabled:opacity-75"
                             />
                           </label>

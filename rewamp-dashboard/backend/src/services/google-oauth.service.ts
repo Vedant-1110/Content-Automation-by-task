@@ -186,15 +186,43 @@ export async function uploadYouTubeVideo(input: { socialAccountId: string; title
   let thumbnailStatus = shortCoverEmbedded
     ? 'Embedded into Short Frame 1 ✓'
     : 'Skipped';
-  if (!input.embedShortCover && input.thumbnail) {
+  if (input.thumbnail) {
     try {
+      if (input.embedShortCover) {
+        await waitForYouTubeProcessing(yt, uploaded.data.id);
+      }
       const jpgThumb = await normalizeYouTubeThumbnail(input.thumbnail).catch(() => input.thumbnail!);
-      await yt.thumbnails.set({videoId:uploaded.data.id,media:{mimeType:'image/jpeg',body:Readable.from(jpgThumb)}});
-      thumbnailStatus='Applied';
+      await yt.thumbnails.set({ videoId: uploaded.data.id, media: { mimeType: 'image/jpeg', body: Readable.from(jpgThumb) } });
+      thumbnailStatus = shortCoverEmbedded ? 'Embedded into Short Frame 1 + Applied ✓' : 'Applied';
     } catch (thumbErr) {
-      const reason = (thumbErr as Error)?.message || 'Permission or eligibility error';
-      thumbnailStatus=`Custom thumbnail failed (${reason}). Video uploaded; verify phone / Intermediate Features in YouTube Studio.`;
+      if (!shortCoverEmbedded) {
+        const reason = (thumbErr as Error)?.message || 'Permission or eligibility error';
+        thumbnailStatus = `Custom thumbnail failed (${reason}). Video uploaded; verify phone / Intermediate Features in YouTube Studio.`;
+      }
     }
   }
   return { thumbnailStatus, videoId: uploaded.data.id, url: `https://www.youtube.com/watch?v=${uploaded.data.id}`, status: uploaded.data.status?.uploadStatus || 'uploaded', privacyStatus: uploaded.data.status?.privacyStatus };
+}
+
+async function waitForYouTubeProcessing(
+  yt: youtube_v3.Youtube,
+  videoId: string,
+  maxAttempts = 10,
+  delayMs = 2500
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await yt.videos.list({
+        part: ['processingDetails'],
+        id: [videoId],
+      });
+      const status = res.data.items?.[0]?.processingDetails?.processingStatus;
+      if (status === 'succeeded' || status === 'failed' || status === 'terminated') return;
+    } catch {
+      // continue polling
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
 }

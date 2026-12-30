@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
-import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '../../../components/ui';
+import { Button, EmptyState, ErrorState, Input, Skeleton } from '../../../components/ui';
 import { VideoAnalyticsHoverCard } from '../../../components/ui/VideoAnalyticsHoverCard';
+import { PlatformLogo } from '../../content/PlatformBadges';
+
+function formatCompactViews(n?: number | null): string | null {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(n);
+}
 
 interface IdeaItem {
   id: string;
@@ -10,6 +18,8 @@ interface IdeaItem {
   platform: string;
   reason?: string;
   url?: string;
+  thumbnailUrl?: string;
+  relevanceScore?: number;
   views?: number;
   viewCount?: number;
   likes?: number;
@@ -39,6 +49,8 @@ export function IdeaFinderSection({
   >('best_performing');
   const [showFilters] = useState(false);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
+  const [reframingId, setReframingId] = useState<string | null>(null);
+  const [reframeError, setReframeError] = useState<{ id: string; message: string } | null>(null);
   const [pillars, setPillars] = useState<Array<{ name: string; targetSharePercent: number }>>([]);
   const [pillarsLoaded, setPillarsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -89,7 +101,7 @@ export function IdeaFinderSection({
             (a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0)
           );
           setPillars(sorted);
-          setQuery(sorted[0]?.name || '');
+          setQuery('');
           setPillarsLoaded(true);
         })
         .catch(() => {
@@ -206,20 +218,36 @@ export function IdeaFinderSection({
       )}
 
       {pillars.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[var(--qs-text-secondary)] font-medium">Weighted pillars:</span>
-          {pillars.map((pl, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => {
-                setQuery(pl.name);
-              }}
-              className="rounded-[var(--qs-radius-chip)] border border-[var(--qs-divider)]/40 bg-[var(--qs-surface)] px-2.5 py-1 hover:bg-[var(--qs-raised)] transition-colors"
-            >
-              {pl.name} <strong className="text-[var(--qs-accent)]">{pl.targetSharePercent}%</strong>
-            </button>
-          ))}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--qs-text)]">Weighted Content Pillars</span>
+            <span className="text-[var(--qs-text-secondary)]">
+              Total: <strong className="font-medium text-[var(--qs-accent)]">{pillars.reduce((s, p) => s + (p.targetSharePercent || 0), 0)}%</strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-x-[6px] gap-y-[4px]">
+            {[...pillars]
+              .sort((a, b) => (b.targetSharePercent || 0) - (a.targetSharePercent || 0))
+              .map((pl, idx) => {
+                const isSelected = query.trim().toLowerCase() === pl.name.trim().toLowerCase();
+                const pct = Math.max(0, Math.min(100, pl.targetSharePercent || 0));
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setQuery(isSelected ? '' : pl.name)}
+                    className={`inline-flex items-center gap-1 px-[6px] py-[3px] rounded text-[12px] leading-[16px] whitespace-nowrap transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--qs-accent-soft)] text-[var(--qs-accent)] font-medium'
+                        : 'bg-transparent text-[var(--qs-text)] hover:bg-[var(--qs-raised)]'
+                    }`}
+                  >
+                    <span>{pl.name}</span>
+                    <span className="font-medium text-[var(--qs-accent)]">{pct}%</span>
+                  </button>
+                );
+              })}
+          </div>
         </div>
       ) : pillarsLoaded ? (
         <p className="text-xs text-[var(--qs-text-secondary)]">
@@ -233,7 +261,7 @@ export function IdeaFinderSection({
             label="Topic or keyword (optional)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. mutual funds, AI tools, fitness"
+            placeholder="Enter a topic or keyword (optional)"
           />
         </div>
         <div className="w-full sm:w-44">
@@ -301,58 +329,131 @@ export function IdeaFinderSection({
           }
         />
       ) : (
-        <ul className="space-y-2">
-          {ideas.map((item) => (
-            <li key={item.id}>
-              <VideoAnalyticsHoverCard
-                data={{
-                  title: item.title,
-                  platform: item.platform,
-                  viewCount: item.viewCount ?? item.views,
-                  likeCount: item.likeCount ?? item.likes,
-                  commentCount: item.commentCount ?? item.comments,
-                  engagementRate: item.engagementRate,
-                  trendScore: item.trendScore,
-                  viewsPerDay: item.viewsPerDay,
-                  publishedAt: item.publishedAt,
-                }}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3.5">
-                  <div className="min-w-0 space-y-1 flex-1">
-                    <div className="flex items-center gap-2">
-                      <StatusChip label={item.platform || 'Trend'} tone="accent" />
-                      {(() => {
-                        const videoUrl =
-                          item.url ||
-                          (item.platform?.toLowerCase() === 'youtube' && item.id
-                            ? `https://www.youtube.com/watch?v=${item.id}`
-                            : undefined);
-                        return videoUrl ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--qs-text)]">Recommended Ideas</span>
+            <span className="text-[var(--qs-text-secondary)]">
+              {Math.min(10, ideas.length)} {Math.min(10, ideas.length) === 1 ? 'result' : 'results'}
+            </span>
+          </div>
+          <ul className="max-h-[480px] overflow-y-auto pr-1 space-y-1.5">
+            {ideas.slice(0, 10).map((item) => {
+              const rawViews = item.viewCount ?? item.views;
+              const formattedViews = formatCompactViews(rawViews);
+              const thumbSrc =
+                item.thumbnailUrl ||
+                (item.platform?.toLowerCase() === 'youtube' && item.id
+                  ? `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`
+                  : undefined);
+              const videoUrl =
+                item.url ||
+                (item.platform?.toLowerCase() === 'youtube' && item.id
+                  ? `https://www.youtube.com/watch?v=${item.id}`
+                  : undefined);
+              return (
+                <li key={item.id}>
+                  <VideoAnalyticsHoverCard
+                    data={{
+                      title: item.title,
+                      platform: item.platform,
+                      viewCount: item.viewCount ?? item.views,
+                      likeCount: item.likeCount ?? item.likes,
+                      commentCount: item.commentCount ?? item.comments,
+                      engagementRate: item.engagementRate,
+                      trendScore: item.trendScore,
+                      viewsPerDay: item.viewsPerDay,
+                      publishedAt: item.publishedAt,
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-2 hover:bg-[var(--qs-raised)]/40 transition-colors">
+                      {thumbSrc ? (
+                        <img
+                          src={thumbSrc}
+                          alt={item.title}
+                          className="w-[88px] h-[50px] rounded object-cover shrink-0 bg-black/5"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-[88px] h-[50px] rounded bg-[var(--qs-raised)] shrink-0 flex items-center justify-center text-[10px] text-[var(--qs-text-secondary)]">
+                          {item.platform || 'Video'}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {videoUrl ? (
                           <a
                             href={videoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-sm font-medium text-[var(--qs-text)] hover:text-[var(--qs-accent)] hover:underline truncate"
+                            title={item.title}
+                            className="block text-xs font-medium text-[var(--qs-text)] hover:text-[var(--qs-accent)] hover:underline line-clamp-2 leading-snug"
                           >
                             {item.title}
                           </a>
                         ) : (
-                          <p className="text-sm font-medium text-[var(--qs-text)] truncate">{item.title}</p>
-                        );
-                      })()}
+                          <p
+                            title={item.title}
+                            className="text-xs font-medium text-[var(--qs-text)] line-clamp-2 leading-snug"
+                          >
+                            {item.title}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--qs-text-secondary)]">
+                          <span className="inline-flex items-center gap-1">
+                            <PlatformLogo platform={item.platform || 'YOUTUBE'} className="scale-75" />
+                          </span>
+                          {formattedViews && (
+                            <span title={rawViews?.toLocaleString()}>{formattedViews} views</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={reframingId === item.id}
+                          onClick={async () => {
+                            setReframingId(item.id);
+                            setReframeError(null);
+                            try {
+                              const res = await apiFetch<{ topic?: string }>(
+                                '/automation/reframe-topic',
+                                {
+                                  method: 'POST',
+                                  body: JSON.stringify({
+                                    sourceTitle: item.title,
+                                    sourceDescription: item.reason,
+                                    platform: item.platform,
+                                    nicheId,
+                                    nicheName,
+                                  }),
+                                }
+                              );
+                              if (!res.topic?.trim()) throw new Error('Empty topic returned.');
+                              onUseIdea(res.topic.trim());
+                            } catch (err) {
+                              setReframeError({
+                                id: item.id,
+                                message:
+                                  (err as Error).message || 'Topic generation failed. Please retry.',
+                              });
+                            } finally {
+                              setReframingId(null);
+                            }
+                          }}
+                        >
+                          {reframingId === item.id ? 'Generating...' : 'Use Idea'}
+                        </Button>
+                        {reframeError?.id === item.id && (
+                          <span className="text-[11px] text-rose-600">{reframeError.message}</span>
+                        )}
+                      </div>
                     </div>
-                    {item.reason && (
-                      <p className="text-xs text-[var(--qs-text-secondary)]">{item.reason}</p>
-                    )}
-                  </div>
-                  <Button variant="primary" size="sm" onClick={() => onUseIdea(item.title)}>
-                    Use this idea
-                  </Button>
-                </div>
-              </VideoAnalyticsHoverCard>
-            </li>
-          ))}
-        </ul>
+                  </VideoAnalyticsHoverCard>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );

@@ -158,7 +158,7 @@ export function ScriptSection({
       setError('Could not copy script to clipboard.');
     }
   };
-  const [showSources, setShowSources] = useState(false);
+
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState('');
 
@@ -314,26 +314,6 @@ export function ScriptSection({
             >
               Undo
             </Button>
-          )}
-          {draft.script.trim() && (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={generating}
-                onClick={() => runScriptAction('Shorten')}
-              >
-                Shorter
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={generating}
-                onClick={() => runScriptAction('Expand')}
-              >
-                Longer
-              </Button>
-            </>
           )}
           <Button
             variant={personalizeOpen ? 'primary' : 'secondary'}
@@ -606,45 +586,6 @@ export function ScriptSection({
           className="w-full rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] p-3 text-sm leading-relaxed text-[var(--qs-text)] placeholder:text-[var(--qs-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)]"
         />
       </div>
-
-      {draft.scriptSources && draft.scriptSources.length > 0 && (
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowSources((v) => !v)}
-            className="text-xs font-medium text-[var(--qs-accent)] hover:underline"
-          >
-            {showSources
-              ? `Hide sources (${draft.scriptSources.length})`
-              : `Sources (${draft.scriptSources.length})`}
-          </button>
-          {showSources && (
-            <div className="mt-2 space-y-2 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-3">
-              {draft.scriptSources.map((src, idx) => (
-                <div key={idx} className="text-xs space-y-0.5 border-b border-[var(--qs-divider)] last:border-b-0 pb-2 last:pb-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <a
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-medium text-[var(--qs-accent)] hover:underline"
-                    >
-                      {src.title}
-                    </a>
-                    <span className="text-[11px] text-[var(--qs-text-secondary)]">
-                      {src.publisher}
-                      {src.publishedAt ? ` · ${src.publishedAt}` : ''}
-                    </span>
-                  </div>
-                  {src.claim && (
-                    <p className="text-[11px] text-[var(--qs-text-secondary)]">{src.claim}</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       <div>
         <button

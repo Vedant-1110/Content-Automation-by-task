@@ -14,9 +14,7 @@ import { apiFetch } from '../../../lib/api';
 import { Button, ErrorState } from '../../../components/ui';
 import type { ComposerDraftState } from '../types';
 import {
-  getPresetsForPlatform,
   getThumbnailPreset,
-  type ThumbnailPlatform,
 } from '../thumbnailPresets';
 
 function buildCompactContext(draft: ComposerDraftState): string {
@@ -55,21 +53,46 @@ export function ThumbnailSection({
   } | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [externalNotice, setExternalNotice] = useState<string | null>(null);
-  const [platform, setPlatform] = useState<ThumbnailPlatform>('youtube');
-  const [contentType, setContentType] = useState<string>('long_video');
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
+  const [showAdaptedFormats, setShowAdaptedFormats] = useState(false);
   const [cropAspect, setCropAspect] = useState<'preset' | '16:9' | '9:16' | '4:5' | '1:1'>('preset');
   const [cropZoom, setCropZoom] = useState(1);
   const [cropOffset, setCropOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [applyingCrop, setApplyingCrop] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const platformPresets = getPresetsForPlatform(platform);
-  const activePreset = getThumbnailPreset(platform, contentType);
+  const activePreset =
+    draft.videoAspectRatio === '9:16'
+      ? getThumbnailPreset('instagram', 'reel')
+      : draft.videoAspectRatio === '4:5'
+        ? getThumbnailPreset('instagram', 'post')
+        : getThumbnailPreset('youtube', 'long_video');
+
+  useEffect(() => {
+    if (!draft.thumbnailUrl || draft.thumbnailUrl.startsWith('blob:')) return;
+    if (draft.thumbnailVariants && Object.keys(draft.thumbnailVariants).length > 0) return;
+    let cancelled = false;
+    apiFetch<{ variants?: Record<string, string> }>('/automation/adapt-thumbnail', {
+      method: 'POST',
+      body: JSON.stringify({
+        thumbnailUrl: draft.thumbnailUrl,
+        ratios: ['16:9', '9:16', '4:5'],
+      }),
+    })
+      .then((res) => {
+        if (!cancelled && res.variants) {
+          onChange({ thumbnailVariants: res.variants });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.thumbnailUrl, draft.thumbnailVariants, onChange]);
 
   const scriptChanged =
     Boolean(draft.thumbnailUrl) &&
@@ -462,46 +485,51 @@ export function ThumbnailSection({
         </p>
       </div>
 
-      {/* Platform & Content Type Format Selector */}
-      <div className="rounded-lg border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] p-3.5 space-y-2">
+      {/* Detected Video Aspect Ratio */}
+      <div className="rounded-lg border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] p-3.5 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Thumbnail platform"
-              value={platform}
-              onChange={(e) => {
-                const nextPlat = e.target.value as ThumbnailPlatform;
-                setPlatform(nextPlat);
-                setContentType(getPresetsForPlatform(nextPlat)[0].contentType);
-              }}
-              className="h-8 rounded-md border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] px-2.5 text-xs font-medium text-[var(--qs-text)]"
-            >
-              <option value="youtube">YouTube</option>
-              <option value="instagram">Instagram</option>
-              <option value="facebook">Facebook</option>
-            </select>
-
-            <select
-              aria-label="Thumbnail content type"
-              value={activePreset.contentType}
-              onChange={(e) => setContentType(e.target.value)}
-              className="h-8 rounded-md border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] px-2.5 text-xs font-medium text-[var(--qs-text)]"
-            >
-              {platformPresets.map((p) => (
-                <option key={p.contentType} value={p.contentType}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
+          <span className="text-xs font-medium text-[var(--qs-text)]">
+            Master Thumbnail Aspect Ratio {draft.videoAspectRatio ? '(Detected from Video)' : '(Default)'}
+          </span>
           <span className="inline-flex items-center rounded-md bg-[var(--qs-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--qs-accent)]">
-            {activePreset.width} × {activePreset.height} · {activePreset.aspectRatio}
+            {activePreset.width} × {activePreset.height} · {draft.videoAspectRatio || activePreset.aspectRatio}
           </span>
         </div>
         <p className="text-[11px] text-[var(--qs-text-secondary)]">
           Safe zone: {activePreset.safeZoneHint}
         </p>
+        {draft.thumbnailVariants && Object.keys(draft.thumbnailVariants).length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAdaptedFormats((v) => !v)}
+              className="text-[11px] font-medium text-[var(--qs-accent)] hover:underline"
+            >
+              {showAdaptedFormats
+                ? 'Hide Preview Formats'
+                : `Preview Formats (${Object.keys(draft.thumbnailVariants).length} prepared)`}
+            </button>
+            {showAdaptedFormats && (
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {Object.entries(draft.thumbnailVariants).map(([ratio, src]) => (
+                  <div
+                    key={ratio}
+                    className="rounded border border-black/10 dark:border-white/10 p-1.5 text-center space-y-1"
+                  >
+                    <img
+                      src={src}
+                      alt={`${ratio} variant`}
+                      className="w-full h-20 object-contain rounded bg-black/5"
+                    />
+                    <span className="block text-[10px] font-medium text-[var(--qs-text-secondary)]">
+                      {ratio}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 1. Thumbnail Prompt */}

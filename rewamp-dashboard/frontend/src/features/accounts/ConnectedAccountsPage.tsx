@@ -5,9 +5,9 @@ import {
   Trash2,
   PlaySquare,
   Camera,
+  ChevronRight,
   Globe,
   Briefcase,
-  AtSign,
   CheckCircle2,
   AlertCircle,
   X,
@@ -34,11 +34,30 @@ export interface SocialAccount {
 }
 
 const PLATFORMS = [
-  { id: 'YOUTUBE', name: 'YouTube', icon: PlaySquare, available: true, statusLabel: 'Ready (Stage 1)', color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/40' },
-  { id: 'LINKEDIN', name: 'LinkedIn', icon: Briefcase, available: true, statusLabel: 'Ready (Buffer API)', color: 'text-sky-700 bg-sky-50 dark:bg-sky-950/40' },
-  { id: 'INSTAGRAM', name: 'Instagram', icon: Camera, available: true, statusLabel: 'Ready (Graph API)', color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40' },
-  { id: 'FACEBOOK', name: 'Facebook', icon: Globe, available: true, statusLabel: 'Ready (Graph API)', color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/40' },
-  { id: 'X', name: 'X (Twitter)', icon: AtSign, available: false, statusLabel: 'Coming Soon', color: 'text-slate-800 bg-slate-100 dark:bg-slate-800 dark:text-slate-200' },
+  {
+    id: 'YOUTUBE',
+    name: 'YouTube',
+    icon: PlaySquare,
+    available: true,
+    statusLabel: 'Publish videos, Shorts & track channel analytics',
+    color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/40',
+  },
+  {
+    id: 'INSTAGRAM',
+    name: 'Instagram',
+    icon: Camera,
+    available: true,
+    statusLabel: 'Publish Reels, posts & automate DM replies',
+    color: 'text-pink-600 bg-pink-50 dark:bg-pink-950/40',
+  },
+  {
+    id: 'FACEBOOK',
+    name: 'Facebook',
+    icon: Globe,
+    available: true,
+    statusLabel: 'Publish videos, posts & manage Page comments',
+    color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/40',
+  },
 ] as const;
 
 export function ConnectedAccountsPage() {
@@ -47,9 +66,7 @@ export function ConnectedAccountsPage() {
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
-  const [channelInput, setChannelInput] = useState('');
   const [linkedinToken, setLinkedinToken] = useState('');
-  const [facebookToken, setFacebookToken] = useState('');
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -94,32 +111,6 @@ export function ConnectedAccountsPage() {
     void loadAccounts();
   }, []);
 
-  const handleAddYouTube = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdding(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{ account: SocialAccount; syncResult: { videosSynced: number; commentsSynced: number } }>(
-        '/accounts/youtube/public',
-        {
-          method: 'POST',
-          body: JSON.stringify({ channelInput }),
-        }
-      );
-      setToast(
-        `Connected ${res.account.name}! Synced ${res.syncResult.videosSynced} videos and ${res.syncResult.commentsSynced} comments.`
-      );
-      setModalOpen(false);
-      setSelectedPlatform(null);
-      setChannelInput('');
-      await loadAccounts();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setAdding(false);
-    }
-  };
-
   const handleConnectLinkedInBuffer = async () => {
     setAdding(true);
     setError(null);
@@ -156,34 +147,6 @@ export function ConnectedAccountsPage() {
       setModalOpen(false);
       setSelectedPlatform(null);
       setLinkedinToken('');
-      await loadAccounts();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  const handleConnectFacebookToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdding(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{ accounts: SocialAccount[]; account?: SocialAccount }>(
-        '/accounts/facebook/token',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            ...(facebookToken.trim() ? { accessToken: facebookToken.trim() } : {}),
-          }),
-        }
-      );
-      const count = res.accounts?.length ?? (res.account ? 1 : 0);
-      const names = res.accounts?.map((a) => a.name).join(', ') || res.account?.name || 'Facebook';
-      setToast(`Connected ${count} Facebook account${count === 1 ? '' : 's'}: ${names}!`);
-      setModalOpen(false);
-      setSelectedPlatform(null);
-      setFacebookToken('');
       await loadAccounts();
     } catch (err) {
       setError((err as Error).message);
@@ -440,10 +403,12 @@ export function ConnectedAccountsPage() {
                   : selectedPlatform === 'LINKEDIN'
                     ? 'Connect LinkedIn Account'
                     : selectedPlatform === 'FACEBOOK'
-                      ? 'Connect Facebook Page / Account'
+                      ? 'Connect Facebook'
                       : selectedPlatform === 'INSTAGRAM'
-                        ? 'Connect Instagram Account'
-                        : 'Select Social Platform'}
+                        ? 'Connect Instagram'
+                        : selectedPlatform === 'YOUTUBE'
+                          ? 'Connect YouTube'
+                          : 'Connect a Social Account'}
               </h2>
               <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="h-5 w-5" />
@@ -457,29 +422,29 @@ export function ConnectedAccountsPage() {
             )}
 
             {!selectedPlatform ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-3">
                 {PLATFORMS.map((p) => {
                   const Icon = p.icon;
                   return (
                     <button
                       key={p.id}
-                      disabled={!p.available}
                       onClick={() => setSelectedPlatform(p.id)}
-                      className={`p-4 rounded-xl border text-left flex items-center justify-between transition-all ${
-                        p.available
-                          ? 'border-slate-200 dark:border-slate-700 hover:border-indigo-500 cursor-pointer'
-                          : 'border-slate-100 dark:border-slate-800 opacity-60 cursor-not-allowed'
-                      }`}
+                      className="group w-full p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-indigo-500 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 text-left flex items-center justify-between gap-3 transition-all cursor-pointer"
                     >
-                      <div className="flex items-center gap-3">
-                        <div className={`p-2 rounded-lg ${p.color}`}>
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className={`p-2.5 rounded-xl shrink-0 ${p.color}`}>
                           <Icon className="h-5 w-5" />
                         </div>
-                        <div>
-                          <div className="text-sm font-medium text-slate-900 dark:text-white">{p.name}</div>
-                          <div className="text-xs text-slate-500">{p.statusLabel}</div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                            {p.name}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {p.statusLabel}
+                          </div>
                         </div>
                       </div>
+                      <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                     </button>
                   );
                 })}
@@ -553,112 +518,75 @@ export function ConnectedAccountsPage() {
                 </div>
               </div>
             ) : selectedPlatform === 'FACEBOOK' ? (
-              <div className="space-y-5">
-                <form onSubmit={handleConnectFacebookToken} className="p-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 space-y-3">
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 space-y-3">
                   <div className="text-sm font-medium text-slate-900 dark:text-white">
-                    Option 1: Connect via User Access Token / .env
+                    Facebook OAuth 2.0
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Leave blank to use <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">FACEBOOK_ACCESS_TOKEN</code> from backend{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">.env</code>, or paste a generated User Access Token below. Automatically imports managed Facebook Pages.
+                    Securely authorize your Facebook account and select the managed Facebook Pages you want to connect.
                   </p>
-                  <input
-                    type="password"
-                    value={facebookToken}
-                    onChange={(e) => setFacebookToken(e.target.value)}
-                    placeholder="Leave blank to use FACEBOOK_ACCESS_TOKEN from .env"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
                   <button
-                    type="submit"
-                    disabled={adding}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      window.location.href = '/api/auth/facebook';
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
                   >
                     <Globe className="h-4 w-4" />
-                    {adding ? 'Connecting Facebook...' : 'Connect Facebook Account'}
+                    Continue with Facebook
                   </button>
-                </form>
+                </div>
 
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                    Option 2: Facebook OAuth 2.0
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Uses <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">META_APP_ID</code>,{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">META_CONFIG_ID</code>, and{' '}
-                    <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">FB_REDIRECT_URI</code> from backend <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.env</code>.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError(null);
-                        window.location.href = '/api/auth/facebook';
-                      }}
-                      className="flex-1 px-3.5 py-2 text-xs font-medium rounded-lg border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
-                    >
-                      Connect with Facebook OAuth
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPlatform(null)}
-                      className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-                    >
-                      Back
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : selectedPlatform === 'INSTAGRAM' ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-2">
-                  <div className="text-sm font-medium text-slate-900 dark:text-white">Instagram Login</div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    You will sign in with Instagram or Facebook through Meta Unified Login and select a business portfolio. Only Business or Creator accounts work; a business portfolio is required and no Facebook Page is needed.
-                  </p>
-                </div>
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => setSelectedPlatform(null)}
-                    className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                    className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                   >
-                    Back
-                  </button>
+                      Back
+                    </button>
+                  </div>
+              </div>
+            ) : selectedPlatform === 'INSTAGRAM' ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl border border-pink-200 dark:border-pink-900 bg-pink-50/50 dark:bg-pink-950/20 space-y-3">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">Instagram Login</div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Sign in via Meta Unified Login to connect an eligible Business or Creator account (business portfolio required; no Facebook Page needed).
+                  </p>
                   <button
                     type="button"
                     onClick={() => {
                       setError(null);
                       window.location.href = '/api/auth/instagram';
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-pink-600 hover:bg-pink-700 text-white transition-colors"
                   >
                     <Camera className="h-4 w-4" />
-                    Connect Instagram
+                    Continue with Instagram
+                  </button>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlatform(null)}
+                    className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Back
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleAddYouTube} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    YouTube Channel URL, @handle, or Channel ID
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={channelInput}
-                    onChange={(e) => setChannelInput(e.target.value)}
-                    placeholder="e.g. @GoogleDevelopers or https://youtube.com/@mkbhd"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <p className="text-xs text-slate-500 mt-1.5">
-                    Connects in <strong>Public Channel Tracking</strong> mode using YouTube Data API v3.
-                    OAuth 2.0 for publishing &amp; external replies is available in Stage 2.
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20 space-y-3">
+                  <div className="text-sm font-medium text-slate-900 dark:text-white">
+                    Google OAuth 2.0
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Securely authorize your Google account to connect your YouTube channel for publishing and analytics.
                   </p>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2">
                   <button
                     type="button"
                     onClick={async () => {
@@ -670,29 +598,23 @@ export function ConnectedAccountsPage() {
                         setError((err as Error).message);
                       }
                     }}
-                    className="px-3.5 py-2 text-xs font-medium rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors"
                   >
-                    Connect with Google OAuth
+                    <PlaySquare className="h-4 w-4" />
+                    Continue with Google
                   </button>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPlatform(null)}
-                      className="px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-                    >
-                      Back
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={adding}
-                      className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
-                    >
-                      {adding ? 'Connecting & Syncing...' : 'Connect Channel'}
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
                 </div>
-              </form>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlatform(null)}
+                    className="px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>

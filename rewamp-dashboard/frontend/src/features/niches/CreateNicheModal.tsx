@@ -520,16 +520,15 @@ export function CreateNicheModal({
                     <div className="flex-1">
                       <label className="sm:hidden block text-[11px] text-slate-500 mb-1">Weight (%)</label>
                       <input
-                        type="number"
-                        min={0}
-                        max={100}
+                        type="text"
+                        inputMode="numeric"
                         aria-label={`Pillar ${idx + 1} Weight`}
-                        value={pl.targetSharePercent}
+                        value={Number.isNaN(pl.targetSharePercent) ? '' : String(pl.targetSharePercent)}
                         onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+                          const digits = e.target.value.replace(/\D/g, '');
+                          const next = digits === '' ? Number.NaN : Math.min(100, Number(digits));
                           setPillars((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, targetSharePercent: clamped } : item))
+                            prev.map((item, i) => (i === idx ? { ...item, targetSharePercent: next } : item))
                           );
                           if (fieldErrors.totalWeight) {
                             setFieldErrors((p) => ({ ...p, totalWeight: undefined }));

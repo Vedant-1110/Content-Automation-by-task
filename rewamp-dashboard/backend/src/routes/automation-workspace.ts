@@ -10,7 +10,7 @@ import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { uploadYouTubeVideo } from '../services/google-oauth.service.js';
 import { publishInstagramReel, scheduleInstagramReel, uploadVideoToCloudinary } from '../services/instagram.service.js';
 import { publishFacebookPost, publishFacebookVideo } from '../services/facebook.service.js';
-import { extractVideoFrames, getMediaRootDir, normalizeCoverAspect } from '../services/ffmpeg-media.service.js';
+import { extractVideoFrames, getMediaRootDir, normalizeCoverAspect, probeVideoDimensions } from '../services/ffmpeg-media.service.js';
 import { isLocalOrPrivateUrl, resolveLocalDraftVideo, resolveLocalThumbnail } from '../services/media-asset.service.js';
 import { searchYouTubeTrends } from '../services/youtube.service.js';
 import { filterDedupeAndRankIdeas, type IdeaSortOption } from '../services/idea-ranking.service.js';
@@ -23,6 +23,7 @@ import {
 import { emitNotification } from '../services/notification.service.js';
 import { captureWorkspaceSnapshots } from '../services/analytics-snapshots.service.js';
 import { syncProjectPublishState } from '../services/production-planner.service.js';
+import { geminiJson } from '../utils/gemini.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -253,18 +254,23 @@ router.get('/discover/search', async (req: AuthRequest, res: Response) => {
       publishedAfter: new Date(Date.now() - windowDays * 86_400_000).toISOString(),
     });
 
-    const scored = filterDedupeAndRankIdeas({
-      candidates: ytResults,
-      country,
-      windowDays,
-      sortBy,
-      limit: 12,
-      relevanceScorer: (v) => {
-        const text = `${v.title || ''} ${v.description || ''} ${v.channelTitle || ''}`;
-        const rel = scoreRelevance(text, terms, query);
-        return rel >= 60 ? rel / 100 : null;
-      },
-    });
+    const runRank = (minViewsThreshold: number) =>
+      filterDedupeAndRankIdeas({
+        candidates: ytResults,
+        country,
+        windowDays,
+        minViews: minViewsThreshold,
+        sortBy,
+        limit: 15,
+        relevanceScorer: (v) => {
+          const text = `${v.title || ''} ${v.description || ''} ${v.channelTitle || ''}`;
+          const rel = scoreRelevance(text, terms, query);
+          return rel >= 60 ? rel / 100 : null;
+        },
+      });
+    let scored = runRank(1000);
+    if (scored.length < 10) scored = runRank(200);
+    if (scored.length < 10) scored = runRank(0);
 
     const fetchedAt = new Date().toISOString();
     ideaSearchCache.set(cacheKey, { expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS, items: scored, fetchedAt });
@@ -464,33 +470,38 @@ router.get('/discover/personalized', async (req: AuthRequest, res: Response) => 
       weight: Math.max(0, Number(p.targetSharePercent) || 0) / 100,
     }));
 
-    const deduped = filterDedupeAndRankIdeas({
-      candidates: rawItems,
-      country,
-      windowDays,
-      sortBy,
-      limit: 12,
-      relevanceScorer: (item) => {
-        const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
-        const phraseMatched = topicPhrases.some((ph) => hay.includes(ph));
-        const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
-        const isRelevant =
-          topicTokens.length === 0 ||
-          phraseMatched ||
-          matchedTokens.length >= Math.min(2, topicTokens.length);
-        if (!isRelevant) return null;
-        let pillarWeightBoost = 0;
-        for (const wp of weightedPillarDefs) {
-          if (wp.tokens.some((tok) => hay.includes(tok))) {
-            pillarWeightBoost = Math.max(pillarWeightBoost, wp.weight * 0.25);
+    const runPersonalizedRank = (minViewsThreshold: number) =>
+      filterDedupeAndRankIdeas({
+        candidates: rawItems,
+        country,
+        windowDays,
+        minViews: minViewsThreshold,
+        sortBy,
+        limit: 15,
+        relevanceScorer: (item) => {
+          const hay = `${item.title || ''} ${item.description || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+          const phraseMatched = topicPhrases.some((ph) => hay.includes(ph));
+          const matchedTokens = topicTokens.filter((tok) => hay.includes(tok));
+          const isRelevant =
+            topicTokens.length === 0 ||
+            phraseMatched ||
+            matchedTokens.length >= 1;
+          if (!isRelevant) return null;
+          let pillarWeightBoost = 0;
+          for (const wp of weightedPillarDefs) {
+            if (wp.tokens.some((tok) => hay.includes(tok))) {
+              pillarWeightBoost = Math.max(pillarWeightBoost, wp.weight * 0.25);
+            }
           }
-        }
-        const baseScore = phraseMatched
-          ? Math.min(1, 0.72 + matchedTokens.length * 0.08)
-          : Math.min(1, matchedTokens.length / Math.min(3, Math.max(1, topicTokens.length)));
-        return Math.min(1, baseScore + pillarWeightBoost);
-      },
-    });
+          const baseScore = phraseMatched
+            ? Math.min(1, 0.72 + matchedTokens.length * 0.08)
+            : Math.min(1, Math.max(0.45, matchedTokens.length / Math.min(3, Math.max(1, topicTokens.length))));
+          return Math.min(1, baseScore + pillarWeightBoost);
+        },
+      });
+    let deduped = runPersonalizedRank(1000);
+    if (deduped.length < 10) deduped = runPersonalizedRank(200);
+    if (deduped.length < 10) deduped = runPersonalizedRank(0);
 
     const fetchedAt = new Date().toISOString();
     ideaSearchCache.set(cacheKey, {
@@ -1090,11 +1101,14 @@ router.post('/drafts/video', videoUpload.single('videoFile'), async (req: AuthRe
       }
     }
 
+    const videoMeta = await probeVideoDimensions(targetPath);
+
     res.status(201).json({
       videoUrl: `/api/media/draft-videos/${safeName}`,
       videoName: file.originalname || safeName,
       videoSize: file.size,
       mimeType: file.mimetype || 'video/mp4',
+      ...(videoMeta ? { videoMeta } : {}),
     });
   } catch (err) {
     await fs.promises.unlink(file.path).catch(() => {});
@@ -1126,6 +1140,27 @@ router.post('/drafts', async (req: AuthRequest, res: Response) => {
 });
 
 const inFlightPublishes = new Set<string>();
+
+async function fetchPublicVideoBuffer(
+  videoUrl?: string
+): Promise<{ mimeType: string; data: Buffer } | undefined> {
+  if (!videoUrl || isLocalOrPrivateUrl(videoUrl) || !/^https?:\/\//i.test(videoUrl)) {
+    return undefined;
+  }
+  const resp = await fetch(videoUrl, { signal: AbortSignal.timeout(60_000) });
+  if (!resp.ok) {
+    throw new Error(`Failed to download public video (${resp.status})`);
+  }
+  const contentLength = Number(resp.headers.get('content-length') || '0');
+  if (contentLength > 500 * 1024 * 1024) {
+    throw new Error('Video exceeds 500 MB download limit for YouTube upload.');
+  }
+  const ab = await resp.arrayBuffer();
+  const data = Buffer.from(ab);
+  if (data.length === 0) return undefined;
+  const mimeType = resp.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4';
+  return { mimeType, data };
+}
 
 async function publish(req: AuthRequest, res: Response) {
   const uploadedFile = req.file;
@@ -1241,7 +1276,16 @@ async function publish(req: AuthRequest, res: Response) {
     return extracted;
   };
   const ytThumb = await resolveThumb(input.thumbnails?.youtube || input.thumbnail);
-  const igThumb = await resolveThumb(input.thumbnails?.instagram || input.thumbnail);
+  const rawIgThumb = await resolveThumb(input.thumbnails?.instagram || input.thumbnail);
+  const igThumb = rawIgThumb.buffer
+    ? {
+        ...rawIgThumb,
+        coverUrl: undefined,
+        coverDataUri: await normalizeCoverAspect(rawIgThumb.buffer, '9:16').catch(
+          () => rawIgThumb.coverDataUri
+        ),
+      }
+    : rawIgThumb;
   const fbThumb = await resolveThumb(input.thumbnails?.facebook || input.thumbnail);
 
   const jobs: Array<Promise<void>> = [];
@@ -1256,7 +1300,11 @@ async function publish(req: AuthRequest, res: Response) {
             `"${a.name}" is a Public Tracked (read-only) YouTube channel. Reconnect it using Google OAuth in Connected Accounts to publish videos.`
           );
         }
-        if (!videoBuffer) throw new Error('YouTube requires an uploaded video file, not only a public URL.');
+        const effectiveVideoBuffer =
+          videoBuffer || (publicVideoUrl ? await fetchPublicVideoBuffer(publicVideoUrl) : undefined);
+        if (!effectiveVideoBuffer) {
+          throw new Error('YouTube requires an uploaded video file, not only a public URL.');
+        }
         const effectivePrivacy = target.scheduleAt ? 'private' : target.privacyStatus;
         const result = await uploadYouTubeVideo({
           socialAccountId: a.id,
@@ -1269,8 +1317,8 @@ async function publish(req: AuthRequest, res: Response) {
           madeForKids: target.madeForKids,
           notifySubscribers: target.notifySubscribers,
           synthetic: target.synthetic,
-          mimeType: videoBuffer.mimeType,
-          data: videoBuffer.data,
+          mimeType: effectiveVideoBuffer.mimeType,
+          data: effectiveVideoBuffer.data,
           thumbnail: ytThumb.buffer,
           embedShortCover: target.isShort,
         });
@@ -1508,6 +1556,133 @@ async function publish(req: AuthRequest, res: Response) {
 router.post('/upload', videoUpload.single('videoFile'), publish);
 router.post('/schedule', videoUpload.single('videoFile'), publish);
 
+router.post('/adapt-thumbnail', async (req: AuthRequest, res: Response) => {
+  const parsed = z
+    .object({
+      thumbnailUrl: z.string().min(1),
+      ratios: z.array(z.enum(['16:9', '9:16', '4:5', '1:1'])).min(1),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid adapt-thumbnail request.' });
+    return;
+  }
+  try {
+    const localThumb = await resolveLocalThumbnail(parsed.data.thumbnailUrl);
+    const master = localThumb || extractBase64Image(parsed.data.thumbnailUrl);
+    if (!master.buffer || master.buffer.length === 0) {
+      res.status(400).json({ error: 'Master thumbnail image could not be loaded.' });
+      return;
+    }
+    const uniqueRatios = Array.from(new Set(parsed.data.ratios));
+    const variants: Record<string, string> = {};
+    for (const ratio of uniqueRatios) {
+      variants[ratio] = await normalizeCoverAspect(master.buffer, ratio);
+    }
+    res.json({ variants });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Thumbnail adaptation failed.' });
+  }
+});
+
+router.post('/reframe-topic', async (req: AuthRequest, res: Response) => {
+  const parsed = z
+    .object({
+      sourceTitle: z.string().trim().min(1).max(400),
+      sourceDescription: z.string().max(1000).optional(),
+      category: z.string().optional(),
+      platform: z.string().optional(),
+      nicheId: z.string().optional(),
+      nicheName: z.string().optional(),
+      language: z.string().optional(),
+      tone: z.string().optional(),
+      scriptFormat: z.string().optional(),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'sourceTitle is required.' });
+    return;
+  }
+  const { sourceTitle, sourceDescription, category, platform, nicheId, nicheName, language, tone, scriptFormat } = parsed.data;
+  try {
+    const ctx = await loadCreatorContext({
+      userId: req.user!.id,
+      workspaceId: req.user!.workspaceId,
+      nicheId,
+    });
+    const prefs = (ctx.preferences || {}) as Record<string, unknown>;
+    const prefLang = Array.isArray(prefs.contentLanguages) ? String(prefs.contentLanguages[0] || '').trim() : '';
+    const targetLang = language?.trim() || prefLang || 'English';
+    const targetTone = tone?.trim() || (typeof prefs.scriptTone === 'string' ? prefs.scriptTone : '') || 'Conversational';
+    const targetFormat = scriptFormat?.trim() || (typeof prefs.scriptFormat === 'string' ? prefs.scriptFormat : '') || 'Auto — AI Recommended';
+    const briefName = nicheName?.trim() || (ctx.nicheBrief as { profileName?: string } | null)?.profileName || '';
+
+    const sourceParts = sourceTitle
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const potentialCreatorSegments = sourceParts.slice(1).filter((p) => p.split(/\s+/).length <= 3);
+
+    const validateTopic = (candidate: string): string | null => {
+      if (!candidate || candidate.length < 10) return 'Topic too short.';
+      if (candidate.includes('|') || candidate.includes('#')) return 'Contains separator or hashtag.';
+      if (candidate.toLowerCase() === sourceTitle.toLowerCase()) return 'Copied original title.';
+      for (const seg of potentialCreatorSegments) {
+        if (seg.length >= 4 && candidate.toLowerCase().includes(seg.toLowerCase())) {
+          return `Contains source branding/creator name "${seg}".`;
+        }
+      }
+      return null;
+    };
+
+    const basePrompt = [
+      `You are a professional social media content strategist specialising in original content ideation.`,
+      `Your task is to analyse the provided reference video metadata, identify its underlying subject and generate one completely original content topic.`,
+      `Do not copy, paraphrase or simply clean the original video title. Understand the subject and develop a fresh, meaningful content angle that remains relevant to the original idea.`,
+      `Never include the original creator's name, channel name, source branding, promotional keywords, hashtags or unnecessary separators unless an entity is genuinely essential to the subject.`,
+      `Personalise the topic according to the user's niche, niche brief, language, content style, target platform and available preferences.`,
+      `The generated topic must provide a clear direction for subsequent script generation.`,
+      `Return only one final topic in ${targetLang} (6 to 15 words). Do not include explanations, quotation marks, labels or additional commentary.`,
+      `Return JSON: {"topic": "..."}`,
+      `Reference title: "${sourceTitle}"`,
+      sourceDescription ? `Reference description: "${sourceDescription}"` : '',
+      platform ? `Platform: ${platform}` : '',
+      category ? `Category: ${category}` : '',
+      briefName ? `Niche: ${briefName}` : '',
+      `Tone: ${targetTone} | Script format: ${targetFormat}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    let generated = '';
+    let lastReason = '';
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const prompt =
+        attempt === 1
+          ? basePrompt
+          : `${basePrompt}\nCORRECTION REQUIRED: Previous attempt failed validation (${lastReason}). Generate a completely original ${targetLang} topic without any creator names, channel names, or separators.`;
+      const ai = (await geminiJson(prompt)) as { topic?: string };
+      const candidate = (ai.topic || '').replace(/^["'“”]+|["'“”]+$/g, '').trim();
+      const errReason = validateTopic(candidate);
+      if (!errReason) {
+        generated = candidate;
+        break;
+      }
+      lastReason = errReason;
+    }
+
+    if (!generated) {
+      res.status(502).json({
+        error: `Could not generate a valid personalised topic (${lastReason || 'validation failed'}). Please retry.`,
+      });
+      return;
+    }
+    res.json({ topic: generated });
+  } catch (err) {
+    res.status(502).json({ error: (err as Error).message || 'AI topic generation failed. Please retry.' });
+  }
+});
+
 router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
   try {
     const existing = await prisma.contentDraft.findFirst({
@@ -1540,11 +1715,53 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
 
     const jobs: Promise<void>[] = [];
     if (failedPlatforms.includes('youtube')) {
-      results.youtube = {
-        ...results.youtube,
-        status: 'failed',
-        error: 'YouTube retry requires re-uploading the video file in Composer.',
-      };
+      jobs.push((async () => {
+        try {
+          const target = targets.youtube!;
+          const a = await account(req, String(target.accountId || ''), 'YOUTUBE');
+          if (a.connectionType !== 'OAUTH_AUTHORIZED') {
+            throw new Error(`"${a.name}" is a Public Tracked (read-only) YouTube channel.`);
+          }
+          const localBuf = await resolveLocalDraftVideo(publicVideoUrl);
+          const ytBuf = localBuf
+            ? { mimeType: localBuf.mimeType, data: localBuf.data }
+            : await fetchPublicVideoBuffer(publicVideoUrl);
+          if (!ytBuf) {
+            throw new Error('YouTube retry requires an uploaded video file or accessible video URL.');
+          }
+          const thumbRaw =
+            (parsed.thumbnails as Record<string, string> | undefined)?.youtube ||
+            (typeof parsed.thumbnail === 'string' ? parsed.thumbnail : undefined);
+          const localThumb = await resolveLocalThumbnail(thumbRaw);
+          const thumb = localThumb || extractBase64Image(thumbRaw);
+          const result = await uploadYouTubeVideo({
+            socialAccountId: a.id,
+            title: existing.title,
+            description,
+            tags: Array.isArray(target.tags) ? (target.tags as string[]) : [],
+            privacyStatus: (target.privacyStatus as 'public' | 'private' | 'unlisted') || 'private',
+            publishAt: typeof target.scheduleAt === 'string' ? target.scheduleAt : undefined,
+            madeForKids: Boolean(target.madeForKids),
+            notifySubscribers: target.notifySubscribers !== false,
+            synthetic: Boolean(target.synthetic),
+            mimeType: ytBuf.mimeType,
+            data: ytBuf.data,
+            thumbnail: thumb.buffer,
+            embedShortCover: Boolean(target.isShort),
+          });
+          results.youtube = {
+            status: target.scheduleAt ? 'scheduled' : 'success',
+            url: result.url,
+            externalId: result.videoId,
+            accountId: a.id,
+            accountName: a.name,
+            publishedAt: new Date().toISOString(),
+            result,
+          };
+        } catch (err) {
+          results.youtube = { status: 'failed', error: (err as Error).message };
+        }
+      })());
     }
 
     if (failedPlatforms.includes('instagram')) {
@@ -1553,11 +1770,23 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
           const target = targets.instagram!;
           const a = await account(req, String(target.accountId || ''), 'INSTAGRAM');
           if (!publicVideoUrl) throw new Error('Instagram requires a public video URL or Cloudinary configuration.');
+          const igThumbRaw =
+            (parsed.thumbnails as Record<string, string> | undefined)?.instagram ||
+            (typeof parsed.thumbnail === 'string' ? parsed.thumbnail : undefined);
+          const igLocal = await resolveLocalThumbnail(igThumbRaw);
+          const igResolved = igLocal || extractBase64Image(igThumbRaw);
+          const igCoverDataUri = igResolved.buffer
+            ? await normalizeCoverAspect(igResolved.buffer, '9:16').catch(
+                () => igResolved.coverDataUri
+              )
+            : igResolved.coverDataUri;
           const result = await publishInstagramReel({
             videoUrl: publicVideoUrl,
             caption,
             socialAccountId: a.id,
             shareToFeed: target.shareToFeed !== false,
+            coverUrl: igCoverDataUri ? undefined : ('coverUrl' in igResolved ? igResolved.coverUrl : undefined),
+            coverDataUri: igCoverDataUri,
           });
           results.instagram = {
             status: 'success',

@@ -43,7 +43,9 @@ export interface ComposerDraftState {
   videoUrl: string;
   videoName: string;
   videoSize?: number;
+  videoAspectRatio?: '9:16' | '16:9' | '4:5' | '1:1' | 'custom';
   thumbnailUrl: string;
+  thumbnailVariants?: Record<string, string>;
   thumbnailBaseUrl?: string;
   thumbnailProject?: string;
   thumbnailHeadline?: string;

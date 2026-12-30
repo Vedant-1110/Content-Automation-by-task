@@ -11,6 +11,41 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+export async function probeVideoDimensions(filePath: string): Promise<{
+  width: number;
+  height: number;
+  aspectRatio: '9:16' | '16:9' | '4:5' | '1:1' | 'custom';
+  orientation: 'vertical' | 'landscape' | 'square';
+} | null> {
+  if (!ffmpegPath) return null;
+  try {
+    const { stderr } = await execFileAsync(ffmpegPath, ['-i', filePath], { timeout: 10000 }).catch(
+      (err: { stderr?: string }) => ({ stderr: err.stderr || '' })
+    );
+    const dimMatch = stderr.match(/Stream\s+#\d+:\d+.*Video:.*?,\s+(\d{2,5})x(\d{2,5})\b/);
+    if (!dimMatch) return null;
+    let width = Number(dimMatch[1]);
+    let height = Number(dimMatch[2]);
+    const rotMatch = stderr.match(/rotate\s*:\s*(-?\d+)/i);
+    const rot = rotMatch ? Math.abs(Number(rotMatch[1])) % 360 : 0;
+    if (rot === 90 || rot === 270) {
+      [width, height] = [height, width];
+    }
+    if (!width || !height) return null;
+    const ratio = width / height;
+    let aspectRatio: '9:16' | '16:9' | '4:5' | '1:1' | 'custom' = 'custom';
+    if (Math.abs(ratio - 9 / 16) < 0.08) aspectRatio = '9:16';
+    else if (Math.abs(ratio - 16 / 9) < 0.1) aspectRatio = '16:9';
+    else if (Math.abs(ratio - 4 / 5) < 0.06) aspectRatio = '4:5';
+    else if (Math.abs(ratio - 1) < 0.06) aspectRatio = '1:1';
+    const orientation =
+      width === height ? 'square' : width < height ? 'vertical' : 'landscape';
+    return { width, height, aspectRatio, orientation };
+  } catch {
+    return null;
+  }
+}
+
 export async function embedCoverFrameInVideo(
   videoBuffer: Buffer,
   coverBuffer: Buffer,
@@ -343,15 +378,17 @@ export async function generateThumbnailWithFfmpeg(opts: {
 
 export async function normalizeCoverAspect(
   imageBuffer: Buffer,
-  aspectRatio: '16:9' | '9:16' | '1:1'
+  aspectRatio: '16:9' | '9:16' | '4:5' | '1:1'
 ): Promise<string> {
   const ffmpeg = getFfmpegBin();
   const dims =
     aspectRatio === '9:16'
       ? { w: 1080, h: 1920 }
-      : aspectRatio === '1:1'
-        ? { w: 1080, h: 1080 }
-        : { w: 1280, h: 720 };
+      : aspectRatio === '4:5'
+        ? { w: 1080, h: 1350 }
+        : aspectRatio === '1:1'
+          ? { w: 1080, h: 1080 }
+          : { w: 1280, h: 720 };
   const dir = await fs.mkdtemp(path.join(tmpdir(), 'rewamp-cover-norm-'));
   try {
     const src = path.join(dir, 'src.img');
