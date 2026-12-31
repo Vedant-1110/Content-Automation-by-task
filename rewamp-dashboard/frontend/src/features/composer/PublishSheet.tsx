@@ -260,7 +260,7 @@ export function PublishSheet({
       title="Review & publish"
       description="This is your final confirmation. No second dialog will appear."
       footer={
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
@@ -323,16 +323,17 @@ export function PublishSheet({
                 const checked = selectedIds.includes(acc.id);
                 return (
                   <li key={acc.id}>
-                    <label className="flex items-center justify-between gap-2 rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] px-3 py-2 text-sm cursor-pointer">
-                      <span className="flex items-center gap-2 min-w-0">
+                    <label className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] px-3 py-2 text-sm cursor-pointer">
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
                         <input
                           type="checkbox"
                           checked={checked}
                           disabled={!healthy}
                           onChange={() => toggleAccount(acc.id)}
+                          className="shrink-0"
                         />
                         <span className="truncate font-medium">{acc.name}</span>
-                        <span className="text-xs text-[var(--qs-text-secondary)]">{acc.platform}</span>
+                        <span className="text-xs text-[var(--qs-text-secondary)] shrink-0">{acc.platform}</span>
                       </span>
                       <StatusChip
                         label={
@@ -450,7 +451,7 @@ export function PublishSheet({
           @keyframes popIn { from { opacity: 0; transform: scale(0.92) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
           @keyframes drawCheck { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
         `}</style>
-        <div className="w-full max-w-md rounded-2xl border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 shadow-2xl space-y-4 animate-[popIn_0.28s_cubic-bezier(0.16,1,0.3,1)]">
+        <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 shadow-2xl space-y-4 animate-[popIn_0.28s_cubic-bezier(0.16,1,0.3,1)]">
           <div className="flex flex-col items-center text-center space-y-2.5">
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 ring-4 ring-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.28)]">
               <svg className="h-8 w-8 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

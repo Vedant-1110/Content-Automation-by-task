@@ -71,8 +71,8 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
   };
 
   return (
-    <div className={`inline-flex items-center gap-2 ${className}`}>
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+    <div className={`flex flex-wrap sm:inline-flex sm:flex-nowrap items-center gap-2 w-full sm:w-auto max-w-full ${className}`}>
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
         <Layers className="h-3.5 w-3.5 text-indigo-500" />
         Niche:
       </span>
@@ -80,7 +80,7 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
         disabled={loading}
         value={activeId}
         onChange={(e) => void handleChange(e.target.value)}
-        className="input py-1.5 text-xs w-52"
+        className="input py-1.5 text-xs flex-1 min-w-0 sm:w-52 sm:flex-initial"
         aria-label="Select Active Niche"
       >
         {profiles.length === 0 && <option value="">No saved niches</option>}
@@ -95,7 +95,7 @@ export function NicheSelector({ onNicheChange, className = '' }: NicheSelectorPr
         type="button"
         onClick={() => navigate('/dashboard/niches?new=1')}
         title="Create New Niche"
-        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>

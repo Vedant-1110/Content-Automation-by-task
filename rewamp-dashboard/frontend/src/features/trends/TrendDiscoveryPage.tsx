@@ -258,8 +258,8 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       {(youtubeAutomation || activeTab === 'youtube') && (
         <>
 
-      <form onSubmit={handleSearch} className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[240px]">
+      <form onSubmit={handleSearch} className="flex flex-wrap gap-2.5 sm:gap-3">
+        <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -372,8 +372,8 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
                   </h3></div>
                   <p className="text-xs text-slate-500 mt-1">{v.channelTitle}</p>
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="inline-flex items-center gap-1" title={typeof v.viewCount === 'number' ? 'Public views' : 'Views unavailable'}>
                       <Eye className="h-3.5 w-3.5" /> {typeof v.viewCount === 'number' ? v.viewCount.toLocaleString() : 'Unavailable'}
                     </span>
@@ -444,8 +444,8 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
           </button>
         </div>
 
-        <form onSubmit={handleGoogleKeywordSearch} className="flex flex-wrap gap-3">
-          <div className="relative flex-1 min-w-[220px]">
+        <form onSubmit={handleGoogleKeywordSearch} className="flex flex-wrap gap-2.5 sm:gap-3">
+          <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"

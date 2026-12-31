@@ -45,7 +45,7 @@ export function Sheet({
         onClick={(e) => e.stopPropagation()}
         className="flex h-full w-full max-w-md flex-col bg-[var(--qs-surface)] text-[var(--qs-text)] border-l border-[var(--qs-divider)] shadow-xl outline-none"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--qs-divider)] px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--qs-divider)] px-4 py-3.5 sm:px-5 sm:py-4">
           <div className="min-w-0">
             <h2 className="text-base font-semibold">{title}</h2>
             {description && (
@@ -56,14 +56,14 @@ export function Sheet({
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">{children}</div>
         {footer && (
-          <div className="border-t border-[var(--qs-divider)] bg-[var(--qs-surface)] px-5 py-4">
+          <div className="border-t border-[var(--qs-divider)] bg-[var(--qs-surface)] px-4 py-3.5 sm:px-5 sm:py-4">
             {footer}
           </div>
         )}

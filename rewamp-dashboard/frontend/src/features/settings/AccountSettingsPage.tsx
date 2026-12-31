@@ -266,7 +266,7 @@ export function AccountSettingsPage() {
     : [];
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -319,9 +319,9 @@ export function AccountSettingsPage() {
       {profile && (
         <>
           {/* 1. Identity & Workspace Overview */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <div className="h-14 w-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-lg font-bold shrink-0">
                   {initials || 'CR'}
                 </div>
@@ -382,7 +382,7 @@ export function AccountSettingsPage() {
           </section>
 
           {/* 2. Creator & Brand Profile (Onboarding Preferences) */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -425,7 +425,7 @@ export function AccountSettingsPage() {
           </section>
 
           {/* 3. Interests, Tracked Keywords & Topic Strategy */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -481,8 +481,8 @@ export function AccountSettingsPage() {
 
           {/* 4. Niche Brief & Brand Kit Snapshot */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2">
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Layers className="h-4 w-4 text-indigo-600" />
                   Active Niche Brief {profile.nicheBrief ? `(v${profile.nicheBrief.version})` : ''}
@@ -516,8 +516,8 @@ export function AccountSettingsPage() {
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2">
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Palette className="h-4 w-4 text-indigo-600" />
                   Brand Kit &amp; Connected Channels
@@ -533,7 +533,7 @@ export function AccountSettingsPage() {
                     <span className="font-semibold text-slate-800 dark:text-slate-100">{profile.brandKit.brandName}</span>
                     <span className="text-slate-500">{profile.brandKit.fontFamily}</span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: profile.brandKit.primaryColor }} />
                       Primary: {profile.brandKit.primaryColor}
@@ -587,7 +587,7 @@ export function AccountSettingsPage() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
         <div className="flex items-start gap-3">
           <Bell className="h-5 w-5 text-indigo-600 mt-0.5" />
           <div>
@@ -647,7 +647,7 @@ export function AccountSettingsPage() {
 
         <div className="space-y-2">
           <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Categories</p>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5 text-xs">
             {(
               [
                 ['content', 'Scripts & thumbnails'],
@@ -693,7 +693,7 @@ export function AccountSettingsPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-6">
+      <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 sm:p-6">
         <div className="flex items-start gap-3">
           <Bot className="h-5 w-5 text-indigo-600 mt-0.5" />
           <div>
@@ -746,7 +746,7 @@ export function AccountSettingsPage() {
             </div>
           </div>
           {rules.length > 0 && <div className="mt-3 space-y-2">
-            {rules.map((rule) => <div key={rule.id} className="flex items-center justify-between gap-3 rounded-lg border border-indigo-100 dark:border-indigo-900/60 bg-white/70 dark:bg-slate-900/60 px-3 py-2 text-xs">
+            {rules.map((rule) => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 dark:border-indigo-900/60 bg-white/70 dark:bg-slate-900/60 px-3 py-2 text-xs">
               <span className="min-w-0"><strong>{rule.name}</strong> · {rule.platform} · {(rule.conditions?.keywords || []).join(', ')} → {rule.actionConfig?.replyText}</span>
               <button type="button" onClick={() => void removeRule(rule.id)} className="text-rose-600 hover:underline shrink-0">Delete</button>
             </div>)}
@@ -754,7 +754,7 @@ export function AccountSettingsPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/20 p-6">
+      <section className="rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/20 p-4 sm:p-6">
         <div className="flex items-start gap-3">
           <AlertTriangle className="h-5 w-5 text-rose-600 mt-0.5" />
           <div>

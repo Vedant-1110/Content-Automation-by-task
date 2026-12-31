@@ -183,17 +183,17 @@ export function DraftsPage() {
             return (
               <div
                 key={draft.id}
-                className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 flex flex-col justify-between gap-4 hover:bg-[var(--qs-raised)]/30 transition-colors"
+                className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-5 flex flex-col justify-between gap-4 hover:bg-[var(--qs-raised)]/30 transition-colors"
               >
                 <div className="flex items-start gap-3">
                   {draft.thumbnailUrl ? (
                     <img
                       src={draft.thumbnailUrl}
                       alt=""
-                      className="h-14 w-24 rounded-[var(--qs-radius-chip)] object-cover bg-[var(--qs-raised)] shrink-0"
+                      className="h-12 w-20 sm:h-14 sm:w-24 rounded-[var(--qs-radius-chip)] object-cover bg-[var(--qs-raised)] shrink-0"
                     />
                   ) : (
-                    <div className="h-14 w-24 rounded-[var(--qs-radius-chip)] bg-[var(--qs-raised)] flex items-center justify-center shrink-0">
+                    <div className="h-12 w-20 sm:h-14 sm:w-24 rounded-[var(--qs-radius-chip)] bg-[var(--qs-raised)] flex items-center justify-center shrink-0">
                       <FileText className="h-5 w-5 text-[var(--qs-text-secondary)]" />
                     </div>
                   )}

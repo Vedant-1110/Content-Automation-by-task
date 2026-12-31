@@ -407,7 +407,8 @@ export function IdeaFinderSection({
                       publishedAt: item.publishedAt,
                     }}
                   >
-                    <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-2 hover:bg-[var(--qs-raised)]/40 transition-colors">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-2.5 sm:p-2 hover:bg-[var(--qs-raised)]/40 transition-colors">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       {thumbSrc ? (
                         <img
                           src={thumbSrc}
@@ -448,7 +449,8 @@ export function IdeaFinderSection({
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
+                      </div>
+                      <div className="flex flex-col sm:items-end gap-1 shrink-0">
                         <Button
                           variant="primary"
                           size="sm"

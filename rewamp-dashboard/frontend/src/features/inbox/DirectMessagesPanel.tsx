@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Camera,
   Globe,
   MessageSquare,
@@ -78,6 +79,7 @@ export function DirectMessagesPanel({
   const [sending, setSending] = useState(false);
   const [suggestions, setSuggestions] = useState<Array<{ id: string; text: string }>>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
 
   const loadThreads = useCallback(async () => {
     setLoading(true);
@@ -214,8 +216,8 @@ export function DirectMessagesPanel({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 min-w-[160px] sm:flex-initial">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -224,7 +226,7 @@ export function DirectMessagesPanel({
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void loadThreads()}
                 placeholder="Search DMs or user..."
-                className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                className="w-full sm:w-48 pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
               />
             </div>
             <button
@@ -232,7 +234,7 @@ export function DirectMessagesPanel({
               onClick={() => void loadThreads()}
               disabled={loading}
               aria-label="Refresh direct messages"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -311,9 +313,13 @@ export function DirectMessagesPanel({
       </div>
 
       {/* 2-Column Chatbox Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row min-h-[420px] lg:h-[580px] overflow-hidden rounded-b-[var(--qs-radius-panel)] border border-t-0 border-slate-200 dark:border-slate-800">
         {/* Left: Thread List */}
-        <div className="w-80 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-y-auto">
+        <div
+          className={`w-full lg:w-80 lg:shrink-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-y-auto ${
+            mobileView === 'chat' && activeThread ? 'hidden lg:block' : 'block'
+          }`}
+        >
           {loading ? (
             <div className="p-6 text-center text-xs text-slate-400">Loading conversations...</div>
           ) : threads.length === 0 ? (
@@ -339,6 +345,7 @@ export function DirectMessagesPanel({
                     onClick={() => {
                       setSelectedThreadId(thread.id);
                       setSuggestions([]);
+                      setMobileView('chat');
                     }}
                     className={`w-full text-left p-3.5 transition-colors space-y-1 ${
                       selected
@@ -377,7 +384,11 @@ export function DirectMessagesPanel({
         </div>
 
         {/* Right: Active Chatbox */}
-        <div className="flex-1 flex flex-col bg-slate-50/60 dark:bg-slate-950 min-w-0">
+        <div
+          className={`flex-1 flex flex-col bg-slate-50/60 dark:bg-slate-950 min-w-0 ${
+            mobileView === 'list' && activeThread ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           {!activeThread ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 space-y-2">
               <User className="h-9 w-9 text-slate-300" />
@@ -391,11 +402,19 @@ export function DirectMessagesPanel({
           ) : (
             <>
               {/* Chat Header */}
-              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    {activeThread.participantName}
-                    <span className="text-[11px] font-normal text-slate-400">
+              <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('list')}
+                    aria-label="Back to conversations"
+                    className="lg:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="truncate">{activeThread.participantName}</span>
+                    <span className="text-[11px] font-normal text-slate-400 truncate">
                       via {activeThread.accountHandle || activeThread.accountName} ({activeThread.platform})
                     </span>
                   </div>
@@ -404,7 +423,7 @@ export function DirectMessagesPanel({
                   type="button"
                   onClick={handleSuggestReplies}
                   disabled={loadingSuggestions}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 disabled:opacity-50 shrink-0"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   {loadingSuggestions ? 'Thinking...' : 'AI Suggest Reply'}
@@ -412,7 +431,7 @@ export function DirectMessagesPanel({
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 max-h-[420px] lg:max-h-none">
                 {activeThread.messages.length === 0 ? (
                   <div className="text-xs text-slate-400 text-center py-8">
                     No text messages in this thread yet.
@@ -424,7 +443,7 @@ export function DirectMessagesPanel({
                       className={`flex flex-col ${msg.isFromOwner ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-lg px-3.5 py-2.5 rounded-2xl text-sm shadow-sm ${
+                        className={`max-w-[85%] sm:max-w-lg px-3.5 py-2.5 rounded-2xl text-sm shadow-sm ${
                           msg.isFromOwner
                             ? 'bg-indigo-600 text-white rounded-br-sm'
                             : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-bl-sm'
@@ -442,13 +461,13 @@ export function DirectMessagesPanel({
 
               {/* Smart Reply Suggestions */}
               {suggestions.length > 0 && (
-                <div className="px-5 py-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
+                <div className="px-4 sm:px-5 py-2 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
                   {suggestions.map((sug) => (
                     <button
                       key={sug.id}
                       type="button"
                       onClick={() => setReplyText(sug.text)}
-                      className="text-xs px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100"
+                      className="text-xs px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 text-left"
                     >
                       {sug.text}
                     </button>
@@ -459,7 +478,7 @@ export function DirectMessagesPanel({
               {/* Composer */}
               <form
                 onSubmit={handleSendReply}
-                className="p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
+                className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
               >
                 <input
                   type="text"
@@ -467,12 +486,12 @@ export function DirectMessagesPanel({
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   placeholder={`Message ${activeThread.participantName}...`}
-                  className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-w-0 flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
                   type="submit"
                   disabled={sending || !replyText.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-sm font-medium rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 shrink-0"
                 >
                   <Send className="h-4 w-4" />
                   {sending ? 'Sending...' : 'Send'}

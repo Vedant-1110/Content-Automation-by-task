@@ -293,7 +293,7 @@ export function ProductionCalendar() {
             Plan content projects across Script, Shoot, Editing, Metadata, and Publish stages.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
             onClick={() => setCursor(startOfMonth(new Date()))}
@@ -308,7 +308,7 @@ export function ProductionCalendar() {
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <span className="px-3 text-sm font-semibold text-slate-900 dark:text-white min-w-[140px] text-center">
+            <span className="px-2 sm:px-3 text-sm font-semibold text-slate-900 dark:text-white min-w-[120px] sm:min-w-[140px] text-center">
               {monthLabel}
             </span>
             <button
@@ -320,7 +320,7 @@ export function ProductionCalendar() {
             </button>
           </div>
           <select
-            className="input w-28"
+            className="input w-full sm:w-28"
             value={view}
             onChange={(e) => setView(e.target.value as typeof view)}
           >
@@ -331,7 +331,7 @@ export function ProductionCalendar() {
           </select>
           <button
             type="button"
-            className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
+            className="w-full sm:w-auto px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium"
             onClick={() => openNewProject()}
           >
             <Plus className="inline h-4 w-4 mr-1" />
@@ -340,7 +340,7 @@ export function ProductionCalendar() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="text-xs text-slate-500">Scheduled</div>
           <div className="text-lg font-semibold text-indigo-600">{scheduledCount}</div>
@@ -355,15 +355,15 @@ export function ProductionCalendar() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
         <input
-          className="input max-w-xs"
+          className="input w-full sm:max-w-xs"
           placeholder="Search events"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          className="input w-36"
+          className="input w-full sm:w-36"
           value={platform}
           onChange={(e) => setPlatform(e.target.value)}
         >
@@ -374,7 +374,7 @@ export function ProductionCalendar() {
           <option value="GENERAL">General</option>
         </select>
         <select
-          className="input w-36"
+          className="input w-full sm:w-36"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
         >
@@ -407,10 +407,11 @@ export function ProductionCalendar() {
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-900">
+          <div className="min-w-[680px]">
           <div className="grid grid-cols-7 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-              <div key={day} className="p-3">
+              <div key={day} className="p-2.5 sm:p-3">
                 {day}
               </div>
             ))}
@@ -422,7 +423,7 @@ export function ProductionCalendar() {
               return (
                 <div
                   key={day.toISOString()}
-                  className={`group min-h-28 p-2 border-t border-r border-slate-100 dark:border-slate-800 ${
+                  className={`group min-h-24 sm:min-h-28 p-2 border-t border-r border-slate-100 dark:border-slate-800 ${
                     inMonth ? '' : 'bg-slate-50/70 dark:bg-slate-950/50'
                   }`}
                   onDoubleClick={() => openNewProject(day)}
@@ -442,7 +443,7 @@ export function ProductionCalendar() {
                     <button
                       type="button"
                       onClick={() => openNewProject(day)}
-                      className="opacity-0 group-hover:opacity-100 text-[10px] text-indigo-600 hover:underline transition-opacity"
+                      className="sm:opacity-0 sm:group-hover:opacity-100 text-[10px] text-indigo-600 hover:underline transition-opacity"
                     >
                       + Add
                     </button>
@@ -486,6 +487,7 @@ export function ProductionCalendar() {
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       )}
@@ -618,8 +620,8 @@ export function ProductionCalendar() {
       )}
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xl">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold">
                 {selectedEvents.length ? 'Event details' : 'Create production task'}
@@ -684,7 +686,7 @@ export function ProductionCalendar() {
                   value={task.description}
                   onChange={(e) => setTask({ ...task, description: e.target.value })}
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     className="input"
                     value={task.taskType}

@@ -169,7 +169,7 @@ export function VideoAnalyticsHoverCard({
           role="tooltip"
           onMouseEnter={clearTimer}
           onMouseLeave={handleLeave}
-          className={`absolute left-1/2 -translate-x-1/2 z-40 w-[300px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3.5 space-y-3 transition-opacity duration-150 ${
+          className={`hidden sm:block absolute left-1/2 -translate-x-1/2 z-40 w-[300px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3.5 space-y-3 transition-opacity duration-150 ${
             placeAbove ? 'bottom-full mb-2' : 'top-full mt-2'
           }`}
         >

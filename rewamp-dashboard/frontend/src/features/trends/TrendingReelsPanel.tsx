@@ -59,7 +59,7 @@ export function TrendingReelsPanel() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm mb-6 space-y-4">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm mb-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
@@ -109,7 +109,7 @@ export function TrendingReelsPanel() {
             setNiche(nextNiche);
             void fetchReels(nextNiche, mode);
           }}
-          className="flex flex-wrap items-center gap-2 ml-auto"
+          className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto"
         >
           <select
             value={mode}
@@ -127,7 +127,7 @@ export function TrendingReelsPanel() {
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             placeholder="Custom #hashtag"
-            className="text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg px-2.5 py-1.5 w-36"
+            className="text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg px-2.5 py-1.5 flex-1 min-w-[120px] sm:flex-initial sm:w-36"
           />
           <button
             type="submit"

@@ -376,7 +376,7 @@ export function DmAutomationPage({ onRuleChange }: { onRuleChange?: () => void }
 
   return (
     <div className="space-y-6">
-      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 space-y-4">
+      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-[var(--qs-text)] flex items-center gap-2">
@@ -588,7 +588,7 @@ export function DmAutomationPage({ onRuleChange }: { onRuleChange?: () => void }
                       </div>
 
                       <div>
-                        <div className="flex items-center justify-between mb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                           <label className="text-xs font-medium text-[var(--qs-text)]">
                             Resource URL / File (optional)
                           </label>
@@ -749,7 +749,7 @@ export function DmAutomationPage({ onRuleChange }: { onRuleChange?: () => void }
       </div>
 
       {/* Saved Comment-to-DM Rules */}
-      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-5 space-y-3">
+      <div className="rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-5 space-y-3">
         <h3 className="text-sm font-semibold text-[var(--qs-text)]">
           Comment-to-DM &amp; Reply Rules ({rules.length})
         </h3>

@@ -233,7 +233,7 @@ export function HomePage() {
   const checklistSection = showChecklist && data && (
     <section
       aria-label="Getting started checklist"
-      className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-lavender)] p-6 space-y-5"
+      className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-lavender)] p-4 sm:p-6 space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -332,7 +332,7 @@ export function HomePage() {
       {/* A. Welcome Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-[var(--qs-text)]">
+          <h1 className="text-2xl sm:text-[28px] leading-tight font-semibold tracking-tight text-[var(--qs-text)] break-words">
             {greeting}, {userName}
           </h1>
           <p className="mt-1 text-sm text-[var(--qs-text-secondary)]">
@@ -342,7 +342,7 @@ export function HomePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
           <div className="relative">
             <Button
               variant="secondary"
@@ -355,7 +355,7 @@ export function HomePage() {
             {quickMenuOpen && (
               <div
                 onMouseLeave={() => setQuickMenuOpen(false)}
-                className="absolute right-0 mt-1.5 z-40 w-56 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-1.5 shadow-[var(--qs-shadow)] space-y-0.5 text-xs"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 z-40 w-56 max-w-[calc(100vw-2rem)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-1.5 shadow-[var(--qs-shadow)] space-y-0.5 text-xs"
               >
                 <button
                   type="button"
@@ -542,8 +542,8 @@ export function HomePage() {
         }`}
       >
         {/* D. Continue Where You Left Off */}
-        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2">
+        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[var(--qs-text)]">
                 Continue Where You Left Off
@@ -554,7 +554,7 @@ export function HomePage() {
             </div>
             <Link
               to="/dashboard/drafts"
-              className="text-xs font-semibold text-[var(--qs-accent)] hover:underline"
+              className="text-xs font-semibold text-[var(--qs-accent)] hover:underline shrink-0"
             >
               View all drafts ({data?.counts.drafts ?? 0})
             </Link>
@@ -597,8 +597,8 @@ export function HomePage() {
                         </div>
                       )}
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold text-[var(--qs-text)] truncate">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-[var(--qs-text)] truncate max-w-full">
                             {draft.title}
                           </p>
                           <StatusChip label={draft.contentType} tone="accent" />
@@ -638,15 +638,15 @@ export function HomePage() {
 
         {/* E. Upcoming Schedule */}
         {data?.upcomingSchedule && data.upcomingSchedule.length > 0 && (
-        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2">
+        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[var(--qs-text)]">Upcoming Schedule</h2>
               <p className="text-xs text-[var(--qs-text-secondary)]">Next queued posts</p>
             </div>
             <Link
               to="/dashboard/content?tab=calendar"
-              className="text-xs font-semibold text-[var(--qs-accent)] hover:underline"
+              className="text-xs font-semibold text-[var(--qs-accent)] hover:underline shrink-0"
             >
               View Calendar
             </Link>
@@ -657,7 +657,7 @@ export function HomePage() {
                 <Link
                   key={item.id}
                   to={`/dashboard/composer/${item.id}`}
-                  className="flex items-center gap-3 rounded-lg border border-black/10 dark:border-white/10 p-2.5 hover:bg-[var(--qs-raised)]/40 transition-colors"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 rounded-lg border border-black/10 dark:border-white/10 p-2.5 hover:bg-[var(--qs-raised)]/40 transition-colors"
                 >
                   {item.thumbnailUrl ? (
                     <img
@@ -674,9 +674,9 @@ export function HomePage() {
                     <p className="text-xs font-semibold text-[var(--qs-text)] truncate">
                       {item.title}
                     </p>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--qs-text-secondary)]">
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--qs-text-secondary)] min-w-0">
                       <PlatformLogo platform={item.platform} />
-                      <span>{new Date(item.scheduledAt).toLocaleString()}</span>
+                      <span className="truncate">{new Date(item.scheduledAt).toLocaleString()}</span>
                     </div>
                   </div>
                   <StatusChip label={item.status} tone="accent" />
@@ -688,8 +688,8 @@ export function HomePage() {
       </div>
 
       {/* G. Performance Overview + F. Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
-        <section className="lg:col-span-2 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-7">
+        <section className="lg:col-span-2 min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[var(--qs-text)]">Performance Overview</h2>
@@ -697,7 +697,7 @@ export function HomePage() {
                 Real metrics synced from your connected channels
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] p-0.5 text-xs">
                 {([7, 30, 90] as const).map((d) => (
                   <button
@@ -776,7 +776,7 @@ export function HomePage() {
         </section>
 
         {/* F. Recent Activity */}
-        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-5">
+        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-5">
           <div>
             <h2 className="text-base font-semibold text-[var(--qs-text)]">Recent Activity</h2>
             <p className="text-xs text-[var(--qs-text-secondary)]">

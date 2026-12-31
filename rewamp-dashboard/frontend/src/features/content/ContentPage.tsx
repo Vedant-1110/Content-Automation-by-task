@@ -297,11 +297,11 @@ export function ContentPage() {
           </div>
 
           {selectedIds.length > 0 && (
-            <div className="flex items-center justify-between rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-accent-soft)] px-4 py-2.5 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-accent-soft)] px-4 py-2.5 text-sm">
               <span className="font-medium text-[var(--qs-accent)]">
                 {selectedIds.length} selected
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
                   Clear
                 </Button>
@@ -337,7 +337,7 @@ export function ContentPage() {
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--qs-raised)]/50"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--qs-raised)]/50"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <input
@@ -375,7 +375,7 @@ export function ContentPage() {
                       </Link>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0 pl-7 sm:pl-0">
                       <PlatformBadges results={item.platformResults} postStatus={st} />
                       <StatusChip
                         label={st === 'PARTLY_PUBLISHED' ? 'Partially Published' : st.replace('_', ' ')}
@@ -444,7 +444,7 @@ export function ContentPage() {
         title="Schedule selected posts"
         description={`Adjust each slot (${timezone}) and confirm once.`}
         footer={
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" onClick={() => setBulkOpen(false)} disabled={bulkBusy}>
               Close
             </Button>

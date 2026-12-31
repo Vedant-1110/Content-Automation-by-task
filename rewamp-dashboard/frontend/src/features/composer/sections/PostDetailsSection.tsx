@@ -147,7 +147,7 @@ export function PostDetailsSection({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-[var(--qs-text)]">Post details</h2>
           <p className="text-xs text-[var(--qs-text-secondary)]">
@@ -166,7 +166,7 @@ export function PostDetailsSection({
       </div>
 
       {scriptChanged && (
-        <div className="flex items-center justify-between gap-3 rounded-[var(--qs-radius-control)] border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--qs-radius-control)] border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
           <span>Script changed since these details were generated.</span>
           <Button variant="secondary" size="sm" onClick={generateDetails} loading={generating}>
             Update details
@@ -224,7 +224,7 @@ export function PostDetailsSection({
             </span>
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={tagInput}
@@ -236,7 +236,7 @@ export function PostDetailsSection({
               }
             }}
             placeholder="Add hashtag and press Enter"
-            className="h-9 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+            className="h-9 min-w-0 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
           />
           <Button variant="secondary" size="sm" onClick={addTag}>
             Add

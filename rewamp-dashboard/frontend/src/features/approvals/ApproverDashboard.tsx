@@ -41,7 +41,7 @@ export function ApproverDashboard() {
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
           <CheckCircle2 className="h-6 w-6 text-emerald-600" />
@@ -75,9 +75,9 @@ export function ApproverDashboard() {
       ) : (
         <div className="space-y-3">
           {drafts.map((d) => (
-            <div key={d.id} className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
+            <div key={d.id} className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <FileText className="h-4 w-4 text-indigo-600" />
                   <span className="text-sm font-semibold text-slate-900 dark:text-white">{d.title}</span>
                   <span className="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{d.platform}</span>

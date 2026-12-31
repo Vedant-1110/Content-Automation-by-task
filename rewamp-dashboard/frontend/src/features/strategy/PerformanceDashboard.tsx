@@ -262,7 +262,7 @@ export function PerformanceDashboard() {
     <div className="space-y-5">
       {/* Filter & Refresh Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <select
             aria-label="Filter by platform"
             value={platform}
@@ -270,7 +270,7 @@ export function PerformanceDashboard() {
               setPlatform(e.target.value);
               setAccountId('all');
             }}
-            className="h-9 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+            className="h-9 flex-1 sm:flex-initial min-w-[130px] rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
           >
             <option value="all">All platforms</option>
             <option value="YOUTUBE">YouTube</option>
@@ -282,7 +282,7 @@ export function PerformanceDashboard() {
             aria-label="Filter by account"
             value={accountId}
             onChange={(e) => setAccountId(e.target.value)}
-            className="h-9 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+            className="h-9 flex-1 sm:flex-initial min-w-[150px] max-w-full rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
           >
             <option value="all">All accounts</option>
             {filteredAccounts.map((acc) => (
@@ -445,12 +445,12 @@ export function PerformanceDashboard() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label="Filter chart by content"
               value={selectedContentId}
               onChange={(e) => setSelectedContentId(e.target.value)}
-              className="h-8 max-w-[220px] rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-xs"
+              className="h-8 w-full sm:w-auto sm:max-w-[220px] rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-2.5 text-xs"
             >
               <option value="all">All content ({timeSeries?.contentOptions?.length ?? 0})</option>
               {(timeSeries?.contentOptions || []).map((c) => (
@@ -460,7 +460,7 @@ export function PerformanceDashboard() {
               ))}
             </select>
 
-            <div className="inline-flex rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] bg-[var(--qs-raised)]/40 p-0.5 text-xs">
+            <div className="inline-flex flex-wrap rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] bg-[var(--qs-raised)]/40 p-0.5 text-xs max-w-full">
               {(
                 [
                   ['cumulative', 'Cumulative'],
@@ -482,7 +482,7 @@ export function PerformanceDashboard() {
               ))}
             </div>
 
-            <div className="inline-flex rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] bg-[var(--qs-raised)]/40 p-0.5 text-xs">
+            <div className="inline-flex flex-wrap rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)] bg-[var(--qs-raised)]/40 p-0.5 text-xs max-w-full">
               {(['24h', '7d', '30d', '90d', '12m', 'custom'] as const).map((r) => (
                 <button
                   key={r}
@@ -602,7 +602,7 @@ export function PerformanceDashboard() {
             </p>
           </div>
         ) : (
-          <div className="h-72 w-full">
+          <div className="h-56 sm:h-72 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={timeSeries.series} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <defs>

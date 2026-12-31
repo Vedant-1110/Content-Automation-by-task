@@ -243,10 +243,10 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
   }, [searchDrafts, searchQuery]);
 
   return (
-    <div className="min-h-dvh bg-[var(--qs-bg)] text-[var(--qs-text)] flex flex-col sm:flex-row">
+    <div className="min-h-dvh bg-[var(--qs-bg)] text-[var(--qs-text)] flex flex-col md:flex-row">
       {/* Desktop / Tablet Sidebar */}
       <aside
-        className={`hidden sm:flex flex-col shrink-0 border-r border-[var(--qs-divider)] bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
+        className={`hidden md:flex flex-col shrink-0 border-r border-[var(--qs-divider)] bg-[var(--qs-surface)] sticky top-0 h-dvh transition-[width] duration-150 ${sidebarWidth}`}
       >
         <div className="flex h-16 items-center justify-between px-3 shrink-0">
           <Link to={showCreatorNav ? '/dashboard' : '/approvals'} className="flex items-center gap-2.5 min-w-0">
@@ -399,13 +399,20 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 pb-20 sm:pb-0">
-        <div className="mx-auto max-w-[1200px] px-5 pt-4 sm:px-8 flex items-center justify-between gap-3">
-          <Link to={showCreatorNav ? '/dashboard' : '/approvals'} className="sm:hidden text-base font-bold tracking-tight">
-            Rewamp<span className="text-[var(--qs-accent)]">AI</span>
+      <main className="flex-1 min-w-0 pb-24 md:pb-0">
+        <div className="mx-auto max-w-[1360px] px-4 pt-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+          <Link to={showCreatorNav ? '/dashboard' : '/approvals'} className="md:hidden flex items-center gap-2 min-w-0 text-base font-bold tracking-tight">
+            <span className="brand-mark shrink-0 scale-90" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="truncate">
+              Rewamp<span className="text-[var(--qs-accent)]">AI</span>
+            </span>
           </Link>
 
-          <div className="hidden sm:flex items-center gap-2 text-xs text-[var(--qs-text-secondary)]">
+          <div className="hidden md:flex items-center gap-2 text-xs text-[var(--qs-text-secondary)]">
             <span className="font-semibold text-[var(--qs-text)]">Discover</span>
             <span>→</span>
             <span className="font-semibold text-[var(--qs-text)]">Create</span>
@@ -415,15 +422,16 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
             <span className="font-semibold text-[var(--qs-text)]">Improve</span>
           </div>
 
-          <div className="flex items-center gap-2.5 ml-auto">
+          <div className="flex items-center gap-2 sm:gap-2.5 ml-auto shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="inline-flex items-center gap-2 h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] px-3 text-xs font-medium text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] transition-colors"
+              aria-label="Quick search"
+              className="inline-flex items-center gap-2 h-9 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] px-2.5 sm:px-3 text-xs font-medium text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)] hover:text-[var(--qs-text)] transition-colors"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Quick jump</span>
-              <kbd className="hidden md:inline rounded-[var(--qs-radius-chip)] border border-[var(--qs-divider)]/40 px-1.5 py-0.5 text-[10px] font-sans">
+              <span className="hidden sm:inline">Quick jump</span>
+              <kbd className="hidden lg:inline rounded-[var(--qs-radius-chip)] border border-[var(--qs-divider)]/40 px-1.5 py-0.5 text-[10px] font-sans">
                 Ctrl K
               </kbd>
             </button>
@@ -431,7 +439,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className="mx-auto max-w-[1200px] px-5 pb-12 pt-4 sm:px-8 sm:pb-16">{children}</div>
+        <div className="mx-auto max-w-[1360px] px-4 pb-10 pt-4 sm:px-6 lg:px-8 sm:pb-16">{children}</div>
       </main>
 
       {/* Global Search / Command Palette */}
@@ -527,7 +535,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-40 flex h-16 items-center justify-around border-t border-[var(--qs-divider)] bg-[var(--qs-surface)] px-2"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 flex min-h-16 items-center justify-around border-t border-[var(--qs-divider)] bg-[var(--qs-surface)] px-2 pb-[env(safe-area-inset-bottom)]"
       >
         <Link
           to={showCreatorNav ? '/dashboard' : '/approvals'}

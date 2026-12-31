@@ -248,7 +248,7 @@ export function ProjectDetailDrawer({
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45">
       <div className="w-full max-w-2xl h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-3 shrink-0">
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-center gap-2">
               <input

@@ -78,7 +78,11 @@
   --blue-bg: #26364e;
 }
 
-body { margin: 0; min-width: 320px; font-size: 14px; }
+html {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+body { margin: 0; min-width: 320px; font-size: 14px; overflow-x: clip; }
 button, select { cursor: pointer; }
 a { text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

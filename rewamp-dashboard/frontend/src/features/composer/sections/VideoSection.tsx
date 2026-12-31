@@ -30,7 +30,7 @@ export function VideoSection({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-[var(--qs-text)]">Video</h2>
           <p className="text-xs text-[var(--qs-text-secondary)]">
@@ -60,7 +60,7 @@ export function VideoSection({
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          className={`rounded-[var(--qs-radius-panel)] border-2 border-dashed p-10 text-center transition-colors ${
+          className={`rounded-[var(--qs-radius-panel)] border-2 border-dashed p-6 sm:p-10 text-center transition-colors ${
             dragging
               ? 'border-[var(--qs-accent)] bg-[var(--qs-accent-soft)]'
               : 'border-[var(--qs-divider)] bg-[var(--qs-surface)]'

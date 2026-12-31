@@ -502,12 +502,12 @@ export function ComposerPage() {
   return (
     <div className="space-y-4">
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--qs-divider)] pb-3">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+      <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-[var(--qs-divider)] pb-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 basis-full sm:basis-auto">
           <Link
             to="/dashboard/content"
             aria-label="Back to Content"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--qs-radius-control)] text-[var(--qs-text-secondary)] hover:bg-[var(--qs-raised)]"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
@@ -516,11 +516,11 @@ export function ComposerPage() {
             aria-label="Post title"
             value={draft.title}
             onChange={(e) => updateDraft({ title: e.target.value })}
-            className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] rounded-[var(--qs-radius-control)] px-2 py-1"
+            className="min-w-0 flex-1 bg-transparent text-base sm:text-lg font-semibold text-[var(--qs-text)] focus:outline-none focus:ring-2 focus:ring-[var(--qs-accent)] rounded-[var(--qs-radius-control)] px-2 py-1"
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
           {uploading && <StatusChip label={`Uploading video ${uploadProgress}%`} tone="accent" />}
           {uploadError && <StatusChip label={uploadError} tone="danger" />}
           {!uploading && saveState === 'saving' && <StatusChip label="Saving..." tone="neutral" />}
@@ -615,7 +615,7 @@ export function ComposerPage() {
       {/* 3-Column Composer Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-[170px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_280px] gap-4 lg:gap-6 items-start">
         {/* Left Rail */}
-        <nav aria-label="Composer sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-1">
+        <nav aria-label="Composer sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {SECTIONS.map((sec, idx) => {
             const active = activeSection === sec.id;
             const st = sectionStatus[sec.id];
@@ -655,7 +655,7 @@ export function ComposerPage() {
         </nav>
 
         {/* Centre Active Section */}
-        <section className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6">
+        <section className="min-w-0 rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6">
           {reframingTopic && (
             <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-700">
               Generating personalised topic...
@@ -703,7 +703,7 @@ export function ComposerPage() {
           )}
 
           {/* Previous / Next Step Navigation */}
-          <div className="mt-6 flex items-center justify-between border-t-2 border-[var(--qs-divider)] pt-4">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t-2 border-[var(--qs-divider)] pt-4">
             <Button
               variant="secondary"
               size="sm"

@@ -769,8 +769,8 @@ export function FacebookWorkspace() {
       )}
 
       {activeTab === 'publish' && (
-        <div className="max-w-3xl p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
-          <div className="flex items-center justify-between gap-4">
+        <div className="max-w-3xl p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
             <div className="flex gap-2">
               <button
                 type="button"

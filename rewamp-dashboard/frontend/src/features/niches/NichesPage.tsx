@@ -520,7 +520,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
               <Skeleton className="h-52 w-full" />
             </div>
           ) : profiles.length === 0 ? (
-            <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-lavender)]/45 p-10 text-center space-y-4">
+            <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-pastel-lavender)]/45 p-6 sm:p-10 text-center space-y-4">
               <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)]">
                 <Layers className="h-5 w-5 text-[var(--qs-accent)]" />
               </div>
@@ -550,7 +550,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                 return (
                   <article
                     key={niche.id}
-                    className={`rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] p-6 flex flex-col justify-between gap-5 transition-colors ${
+                    className={`rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] p-4 sm:p-6 flex flex-col justify-between gap-5 transition-colors ${
                       niche.isActiveProfile
                         ? 'bg-[var(--qs-pastel-lavender)]/40 shadow-[var(--qs-shadow-sm)]'
                         : 'bg-[var(--qs-surface)]'
@@ -762,7 +762,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
             ]}
           />
 
-          <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-6">
+          <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-6">
             {activeTab === 'overview' && (
               <div className="space-y-5 max-w-2xl">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1032,7 +1032,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                             ))}
                           </div>
                           {isEditing && (
-                            <div className="flex gap-2">
+                            <div className="flex flex-col sm:flex-row gap-2">
                               <input
                                 value={pillarTopicDraft[idx] || ''}
                                 onChange={(e) =>
@@ -1045,7 +1045,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                                   }
                                 }}
                                 placeholder="Add a topic under this pillar and press Enter..."
-                                className="h-8 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)]/40 bg-[var(--qs-surface)] px-2.5 text-xs"
+                                className="h-8 min-w-0 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-divider)]/40 bg-[var(--qs-surface)] px-2.5 text-xs"
                               />
                               <Button
                                 variant="secondary"
@@ -1090,7 +1090,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                     ))}
                   </div>
                   {isEditing && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         value={topicInput}
                         onChange={(e) => setTopicInput(e.target.value)}
@@ -1101,7 +1101,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                           }
                         }}
                         placeholder="Add topic (e.g. Index Fund vs ETF) and press Enter"
-                        className="h-9 flex-1 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+                        className="h-9 min-w-0 flex-1 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
                       />
                       <Button
                         variant="secondary"
@@ -1138,7 +1138,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                     ))}
                   </div>
                   {isEditing && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         value={keywordInput}
                         onChange={(e) => setKeywordInput(e.target.value)}
@@ -1149,7 +1149,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
                           }
                         }}
                         placeholder="Add keyword and press Enter"
-                        className="h-9 flex-1 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+                        className="h-9 min-w-0 flex-1 rounded-[var(--qs-radius-control)] border-2 border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
                       />
                       <Button
                         variant="secondary"

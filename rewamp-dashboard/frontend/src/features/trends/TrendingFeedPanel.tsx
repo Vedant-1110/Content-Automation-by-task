@@ -118,7 +118,7 @@ export function TrendingFeedPanel() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm mb-6 space-y-4">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm mb-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -130,7 +130,7 @@ export function TrendingFeedPanel() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <Clock className="h-3.5 w-3.5" />
             Last updated:{' '}
@@ -296,7 +296,7 @@ export function TrendingFeedPanel() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                 <span>
                   Score: <strong className="text-slate-800 dark:text-slate-200">{item.trendScore}</strong>
                   {item.growthPercent !== 0 && ` (${item.growthPercent > 0 ? '+' : ''}${item.growthPercent}%)`}
@@ -336,7 +336,7 @@ export function TrendingFeedPanel() {
 
       {/* Pagination */}
       {feed && feed.totalPages > 1 && (
-        <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
           <span>
             Showing page {feed.page} of {feed.totalPages} ({feed.total} items)
           </span>

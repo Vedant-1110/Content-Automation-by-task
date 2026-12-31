@@ -292,7 +292,7 @@ export function InboxPage() {
             <EmptyState message="No conversations yet." />
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4">
-              <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] max-h-[540px] overflow-y-auto">
+              <div className="divide-y divide-[var(--qs-divider)] rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] max-h-[300px] lg:max-h-[540px] overflow-y-auto">
                 {filtered.map((conv) => (
                   <button
                     key={conv.id}
@@ -334,8 +334,8 @@ export function InboxPage() {
 
               {selected && (
                 <div className="flex flex-col justify-between rounded-[var(--qs-radius-panel)] border border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 min-h-[360px]">
-                  <div className="flex items-center justify-between border-b border-[var(--qs-divider)] pb-3">
-                    <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--qs-divider)] pb-3">
+                    <div className="min-w-0">
                       <p className="text-sm font-semibold text-[var(--qs-text)]">
                         {selected.authorName || selected.authorHandle || selected.participantName || selected.senderName || selected.senderHandle || 'Conversation'}
                       </p>
@@ -358,7 +358,7 @@ export function InboxPage() {
                       threadMessages.map((msg) => (
                         <div
                           key={msg.id}
-                          className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md"
+                          className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-full sm:max-w-md break-words"
                         >
                           {msg.authorName && (
                             <div className="flex items-center justify-between gap-3 mb-1">
@@ -381,7 +381,7 @@ export function InboxPage() {
                         </div>
                       ))
                     ) : (
-                      <div className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-md">
+                      <div className="rounded-[var(--qs-radius-control)] bg-[var(--qs-raised)] p-3 max-w-full sm:max-w-md break-words">
                         {selected.lastMessage || selected.title || 'No message content'}
                       </div>
                     )}
@@ -394,7 +394,7 @@ export function InboxPage() {
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="Write a reply..."
-                      className="h-10 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
+                      className="h-10 min-w-0 flex-1 rounded-[var(--qs-radius-control)] border border-[var(--qs-input-border)] bg-[var(--qs-surface)] px-3 text-sm"
                     />
                     <Button
                       variant="primary"

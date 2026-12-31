@@ -168,7 +168,7 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -337,7 +337,7 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
 
       {(activeTab === 'overview' || activeTab === 'users') && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">User Management</h2>
             <button
               onClick={() => setShowCreateUser(!showCreateUser)}
@@ -489,7 +489,7 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
               <div className="p-6 text-center text-sm text-slate-500">No sync jobs recorded yet.</div>
             ) : (
               syncJobs.map((j) => (
-                <div key={j.id} className="px-5 py-3 flex items-center justify-between text-sm">
+                <div key={j.id} className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                   <div>
                     <span className="font-medium text-slate-900 dark:text-white">{j.socialAccount.name}</span>
                     <span className="ml-2 text-xs text-slate-500">({j.socialAccount.platform})</span>

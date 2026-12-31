@@ -44,7 +44,7 @@ export function CreatePage() {
   };
 
   return (
-    <div className="mx-auto max-w-[840px] py-4 sm:py-8 space-y-8">
+    <div className="mx-auto max-w-[840px] py-2 sm:py-6 space-y-6 sm:space-y-8">
       <PageHeader
         title="Create Content"
         subtitle="Pick any starting point below—skip straight to what you need, or follow all 7 stages through Review & Publish."
@@ -90,7 +90,7 @@ export function CreatePage() {
         </button>
       </div>
 
-      <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-6 space-y-4">
+      <div className="rounded-[var(--qs-radius-panel)] border-2 border-[var(--qs-divider)] bg-[var(--qs-surface)] p-4 sm:p-6 space-y-4">
         <label htmlFor="create-input" className="block text-[13px] font-medium text-[var(--qs-text)]">
           Type a topic or paste a script
         </label>

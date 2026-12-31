@@ -59,7 +59,7 @@ export function TrendingFacebookVideosPanel() {
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm mb-6 space-y-4">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm mb-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
@@ -111,7 +111,7 @@ export function TrendingFacebookVideosPanel() {
             setNiche(nextNiche);
             void fetchVideos(nextNiche, mode);
           }}
-          className="flex flex-wrap items-center gap-2 ml-auto"
+          className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto"
         >
           <select
             value={mode}
@@ -129,7 +129,7 @@ export function TrendingFacebookVideosPanel() {
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             placeholder="Custom #hashtag or FB URL"
-            className="text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg px-2.5 py-1.5 w-44"
+            className="text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg px-2.5 py-1.5 flex-1 min-w-[140px] sm:flex-initial sm:w-44"
           />
           <button
             type="submit"

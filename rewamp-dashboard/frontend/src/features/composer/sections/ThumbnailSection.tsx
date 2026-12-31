@@ -510,7 +510,7 @@ export function ThumbnailSection({
                 : `Preview Formats (${Object.keys(draft.thumbnailVariants).length} prepared)`}
             </button>
             {showAdaptedFormats && (
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {Object.entries(draft.thumbnailVariants).map(([ratio, src]) => (
                   <div
                     key={ratio}
@@ -535,7 +535,7 @@ export function ThumbnailSection({
       {/* 1. Thumbnail Prompt */}
       <div className="rounded-lg border border-black/15 dark:border-white/15 bg-[var(--qs-surface)] p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <label
               htmlFor="composer-thumbnail-prompt"
               className="text-xs font-medium text-[var(--qs-text)]"
@@ -552,7 +552,7 @@ export function ThumbnailSection({
               Add my face
             </label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {draft.thumbnailPrompt?.trim() && (
               <Button
                 variant="secondary"
@@ -637,7 +637,7 @@ export function ThumbnailSection({
       </div>
 
       {scriptChanged && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--qs-warning)]/40 bg-[var(--qs-warning-bg)] px-3 py-2 text-xs text-[var(--qs-warning)]">
           <span>Script changed since this thumbnail was created.</span>
         </div>
       )}

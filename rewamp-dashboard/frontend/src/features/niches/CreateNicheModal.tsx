@@ -316,7 +316,7 @@ export function CreateNicheModal({
         className="w-full max-w-[800px] max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl border border-slate-200 dark:border-slate-800"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900 z-10">
+        <div className="flex items-center justify-between px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900 z-10">
           <h2 id="niche-modal-title" className="text-lg font-semibold text-slate-900 dark:text-white">
             {mode === 'create' ? 'Create New Niche' : 'Edit Niche'}
           </h2>
@@ -330,7 +330,7 @@ export function CreateNicheModal({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSave(false, e)} className="p-6 space-y-5" noValidate>
+        <form onSubmit={(e) => void handleSave(false, e)} className="p-4 sm:p-6 space-y-5" noValidate>
           {submitError && (
             <div
               role="alert"

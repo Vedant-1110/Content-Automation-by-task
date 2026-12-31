@@ -244,7 +244,7 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Notifications panel"
-          className={`absolute z-50 mt-2 w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-black/10 dark:border-white/10 bg-[var(--qs-surface)] shadow-xl ${
+          className={`absolute z-50 mt-2 w-[min(340px,calc(100vw-1.5rem))] rounded-xl border border-black/10 dark:border-white/10 bg-[var(--qs-surface)] shadow-xl ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
         >
@@ -339,7 +339,7 @@ export function NotificationBell({
                     type="button"
                     aria-label="Delete notification"
                     onClick={(e) => void deleteNotification(e, item)}
-                    className="opacity-0 group-hover:opacity-100 rounded p-1 text-[var(--qs-text-muted)] hover:bg-rose-500/10 hover:text-rose-500 transition-opacity"
+                    className="sm:opacity-0 sm:group-hover:opacity-100 rounded p-1 text-[var(--qs-text-muted)] hover:bg-rose-500/10 hover:text-rose-500 transition-opacity"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
