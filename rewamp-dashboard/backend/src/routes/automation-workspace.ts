@@ -1734,7 +1734,8 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
     }
     const targets = (parsed.targets && typeof parsed.targets === 'object' ? parsed.targets : {}) as Record<string, Record<string, unknown>>;
     const results = (parsed.results && typeof parsed.results === 'object' ? parsed.results : {}) as Record<string, Record<string, unknown>>;
-    const publicVideoUrl = typeof parsed.videoUrl === 'string' ? parsed.videoUrl : undefined;
+    const rawVideoUrl = typeof parsed.videoUrl === 'string' ? parsed.videoUrl : undefined;
+    let publicVideoUrl = isLocalOrPrivateUrl(rawVideoUrl) ? undefined : rawVideoUrl;
     const description = typeof parsed.description === 'string' ? parsed.description : '';
     const caption = typeof parsed.caption === 'string' ? parsed.caption : '';
 
@@ -1746,6 +1747,17 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    const retryNeedsCloudinary = Boolean(
+      failedPlatforms.includes('instagram') ||
+        (failedPlatforms.includes('facebook') && targets.facebook?.publishType !== 'post')
+    );
+    if (retryNeedsCloudinary && !publicVideoUrl && rawVideoUrl) {
+      const localRetryVideo = await resolveLocalDraftVideo(rawVideoUrl);
+      if (localRetryVideo?.filePath) {
+        publicVideoUrl = await uploadVideoToCloudinary(localRetryVideo.filePath);
+      }
+    }
+
     const jobs: Promise<void>[] = [];
     if (failedPlatforms.includes('youtube')) {
       jobs.push((async () => {
@@ -1755,10 +1767,10 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
           if (a.connectionType !== 'OAUTH_AUTHORIZED') {
             throw new Error(`"${a.name}" is a Public Tracked (read-only) YouTube channel.`);
           }
-          const localBuf = await resolveLocalDraftVideo(publicVideoUrl);
+          const localBuf = await resolveLocalDraftVideo(rawVideoUrl);
           const ytBuf = localBuf
             ? { mimeType: localBuf.mimeType, data: localBuf.data }
-            : await fetchPublicVideoBuffer(publicVideoUrl);
+            : await fetchPublicVideoBuffer(publicVideoUrl || rawVideoUrl);
           if (!ytBuf) {
             throw new Error('YouTube retry requires an uploaded video file or accessible video URL.');
           }
@@ -1878,7 +1890,11 @@ router.post('/:id/retry', async (req: AuthRequest, res: Response) => {
 
     await Promise.allSettled(jobs);
     const status = resultStatus(results);
-    const nextBody = JSON.stringify({ ...parsed, results });
+    const nextBody = JSON.stringify({
+      ...parsed,
+      ...(publicVideoUrl ? { videoUrl: publicVideoUrl } : {}),
+      results,
+    });
     await prisma.contentDraft.update({
       where: { id: existing.id },
       data: {

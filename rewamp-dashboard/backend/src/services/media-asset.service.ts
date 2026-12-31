@@ -12,7 +12,13 @@ export interface ResolvedVideoAsset {
 export function isLocalOrPrivateUrl(url?: string): boolean {
   if (!url) return false;
   const trimmed = url.trim().toLowerCase();
-  if (trimmed.startsWith('blob:') || trimmed.startsWith('file:') || trimmed.startsWith('/')) {
+  if (
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('file:') ||
+    trimmed.startsWith('/') ||
+    trimmed.includes('/api/media/draft-videos/') ||
+    trimmed.includes('/api/media/thumbnails/')
+  ) {
     return true;
   }
   return (
