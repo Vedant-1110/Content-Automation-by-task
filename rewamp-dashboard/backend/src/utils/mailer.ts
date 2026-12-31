@@ -18,7 +18,7 @@ export async function sendEmail(params: {
 }): Promise<SendEmailResult> {
   const apiKey = process.env.BREVO_API_KEY?.trim();
   const fromEmail = process.env.MAIL_FROM_EMAIL?.trim();
-  const fromName = process.env.MAIL_FROM_NAME?.trim() || 'Rewamp';
+  const fromName = process.env.MAIL_FROM_NAME?.trim() || 'Crevo';
 
   const missingEnv: string[] = [];
   if (!apiKey) missingEnv.push('BREVO_API_KEY');

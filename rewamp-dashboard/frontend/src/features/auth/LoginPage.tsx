@@ -89,7 +89,7 @@ export function LoginPage() {
           </div>
           <div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-white">
-              Rewamp Social AI
+              Crevo
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               AI-Powered Content Automation Platform

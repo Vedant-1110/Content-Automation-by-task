@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useDashboard } from '../providers/dashboard';
+import { APP_NAME } from '../lib/brand';
 import { Sheet } from '../components/ui';
 import { NotificationBell } from '../components/ui/NotificationBell';
 
@@ -257,7 +258,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
             </span>
             {!collapsed && (
               <span className="text-lg font-bold tracking-tight truncate">
-                Rewamp<span className="text-[var(--qs-accent)]">AI</span>
+                {APP_NAME}
               </span>
             )}
           </Link>
@@ -408,7 +409,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
               <i />
             </span>
             <span className="truncate">
-              Rewamp<span className="text-[var(--qs-accent)]">AI</span>
+              {APP_NAME}
             </span>
           </Link>
 

@@ -89,7 +89,7 @@ export async function generateCompleteContentPackage(params: {
   const platform: Platform = params.platform || 'YOUTUBE';
   const format = params.format || (platform === 'INSTAGRAM' ? 'Reel / Carousel' : 'Short Video');
 
-  const brandName = brandKit?.brandName || 'Rewamp Creator';
+  const brandName = brandKit?.brandName || 'Crevo Creator';
   const primaryColor = brandKit?.primaryColor || '#4f46e5';
   const secondaryColor = brandKit?.secondaryColor || '#0f172a';
 

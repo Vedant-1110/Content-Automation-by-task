@@ -188,8 +188,8 @@ router.post('/register', async (req, res: Response): Promise<void> => {
 
     void sendEmail({
       to: user.email,
-      subject: 'Welcome to Rewamp Social AI',
-      html: `<p>Hi ${user.name},</p><p>Your <strong>${user.role}</strong> account is ready on Rewamp Social AI.</p>`,
+      subject: 'Welcome to Crevo',
+      html: `<p>Hi ${user.name},</p><p>Your <strong>${user.role}</strong> account is ready on Crevo.</p>`,
     }).catch((err) => console.warn('Welcome email failed:', (err as Error).message));
 
     const token = signToken({ userId: user.id, role: user.role });
@@ -253,9 +253,9 @@ router.post('/login', async (req, res: Response): Promise<void> => {
     const userAgent = String(req.headers['user-agent'] || 'Unknown device/browser').slice(0, 160);
     void sendEmail({
       to: user.email,
-      subject: 'Successful Login to Rewamp Digital',
-      html: `<p>Hi ${user.name || 'Creator'},</p><p>You successfully logged in to <strong>Rewamp Digital</strong> on <strong>${istTime} IST</strong>.</p><p><strong>Device / Browser:</strong> ${userAgent}</p><p>If this was not you, please reset your password immediately to secure your account.</p>`,
-      text: `Hi ${user.name || 'Creator'},\n\nYou successfully logged in to Rewamp Digital on ${istTime} IST.\nDevice / Browser: ${userAgent}\n\nIf this was not you, please reset your password immediately.`,
+      subject: 'Successful Login to Crevo',
+      html: `<p>Hi ${user.name || 'Creator'},</p><p>You successfully logged in to <strong>Crevo</strong> on <strong>${istTime} IST</strong>.</p><p><strong>Device / Browser:</strong> ${userAgent}</p><p>If this was not you, please reset your password immediately to secure your account.</p>`,
+      text: `Hi ${user.name || 'Creator'},\n\nYou successfully logged in to Crevo on ${istTime} IST.\nDevice / Browser: ${userAgent}\n\nIf this was not you, please reset your password immediately.`,
     }).catch((err) => console.warn('Login email failed:', (err as Error).message));
 
     const token = signToken({ userId: user.id, role: user.role });
@@ -455,7 +455,7 @@ router.post('/forgot-password', async (req, res: Response): Promise<void> => {
       resetOtpStore.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
       await sendEmail({
         to: email,
-        subject: 'Your Rewamp Social AI Password Reset Code',
+        subject: 'Your Crevo Password Reset Code',
         html: `<p>Hi ${user.name},</p><p>Your 6-digit password reset code is: <strong>${code}</strong></p><p>This code expires in 10 minutes.</p>`,
       });
     }
@@ -492,7 +492,7 @@ router.post('/reset-password', async (req, res: Response): Promise<void> => {
 
     void sendEmail({
       to: email,
-      subject: 'Your Rewamp Social AI Password Was Updated',
+      subject: 'Your Crevo Password Was Updated',
       html: `<p>Your password has been successfully updated.</p>`,
     }).catch(() => {});
 

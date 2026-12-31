@@ -103,7 +103,7 @@ async function fetchGoogleNewsRss(query: string, country: string): Promise<RawSe
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(8000),
-      headers: { 'User-Agent': 'RewampAI/1.0' },
+      headers: { 'User-Agent': 'Crevo/1.0' },
     });
     if (!res.ok) return [];
     const xml = await res.text();

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Eye, ThumbsUp, MessageSquare, ExternalLink, Flame } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { APP_NAME } from '../../lib/brand';
 import { TrendingReelsPanel } from './TrendingReelsPanel';
 import { TrendingFacebookVideosPanel } from './TrendingFacebookVideosPanel';
 import { TrendingFeedPanel } from './TrendingFeedPanel';
@@ -158,7 +159,7 @@ export function TrendDiscoveryPage({ youtubeAutomation = false }: { youtubeAutom
       if (!Array.isArray(data.items)) throw new Error('The YouTube API returned an unexpected response. Please retry.');
       setItems(data.items);
       if (data.items.some(v => !Number.isFinite(v.engagementRate) || !Number.isFinite(v.trendScore))) {
-        setError('Ranking is unavailable. Check that the updated Rewamp backend is running on port 4000.');
+        setError(`Ranking is unavailable. Check that the updated ${APP_NAME} backend is running on port 4000.`);
       }
       setVelocityNote(data.velocityNote || '');
       setHasLoadedYouTube(true);

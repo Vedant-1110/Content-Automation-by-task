@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
+import { APP_NAME } from '../../lib/brand';
 import {
   Button,
   Dialog,
@@ -527,7 +528,7 @@ export function NichesPage({ embedded = false }: { embedded?: boolean }) {
               <div className="space-y-2 max-w-md mx-auto">
                 <h2 className="text-lg font-bold text-[var(--qs-text)]">No niches created yet</h2>
                 <p className="text-sm text-[var(--qs-text-secondary)]">
-                  Start by creating your first niche. This helps RewampAI understand your content direction and recommend more relevant ideas.
+                  Start by creating your first niche. This helps {APP_NAME} understand your content direction and recommend more relevant ideas.
                 </p>
               </div>
               <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openCreate}>

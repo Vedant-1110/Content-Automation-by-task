@@ -221,12 +221,12 @@ function buildNotificationEmailHtml(params: {
         <div style="height:4px; background:${accent};"></div>
         <div style="padding:24px;">
           <p style="margin:0 0 8px; font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:#64748b; font-weight:600;">
-            RewampAI · ${escapeHtml(params.category)}
+            Crevo · ${escapeHtml(params.category)}
           </p>
           <h2 style="margin:0 0 12px; font-size:18px; color:#0f172a;">${escapeHtml(params.title)}</h2>
           <p style="margin:0 0 20px; font-size:14px; line-height:1.6; color:#334155;">${escapeHtml(params.message)}</p>
           <a href="${escapeHtml(fullLink)}" style="display:inline-block; background:#5b3ff9; color:#ffffff; text-decoration:none; padding:10px 18px; border-radius:8px; font-size:13px; font-weight:600;">
-            Open in RewampAI
+            Open in Crevo
           </a>
         </div>
       </div>
@@ -314,7 +314,7 @@ export async function emitNotification(input: EmitNotificationInput) {
     if (user?.email) {
       const result = await sendEmail({
         to: user.email,
-        subject: `[RewampAI] ${input.title}`,
+        subject: `[Crevo] ${input.title}`,
         html: buildNotificationEmailHtml({
           title: input.title,
           message: input.message,
