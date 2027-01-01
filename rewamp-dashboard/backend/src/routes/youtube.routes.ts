@@ -7,7 +7,7 @@ import workspace from './youtube-workspace.js';
 const router = Router();
 router.use(requireAuth); router.use(workspace);
 
-router.post('/publish', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/publish', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { packageId, socialAccountId, approved, videoDataUri, title, description, tags = [], categoryId, privacyStatus = 'private', publishAt, madeForKids = false, notifySubscribers = true } = req.body as Record<string, unknown>;
     if (approved !== true) { res.status(400).json({ error: 'Explicit approval is required before uploading to YouTube.' }); return; }

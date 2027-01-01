@@ -3,15 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
-  Bot,
   Briefcase,
   Calendar,
-  Compass,
+  ChevronRight,
   ExternalLink,
-  Layers,
-  Link2,
+  FileText,
   Mail,
-  Palette,
   RefreshCw,
   Save,
   Shield,
@@ -40,38 +37,6 @@ interface ProfileResponse {
     createdAt: string;
   } | null;
   preferences: Record<string, unknown> | null;
-  topics: Record<string, unknown> | null;
-  brandKit: {
-    brandName: string;
-    primaryColor: string;
-    secondaryColor: string;
-    fontFamily: string;
-    voice: string;
-  } | null;
-  nicheBrief: {
-    version: number;
-    category: string;
-    painPoint: string;
-    persona: string;
-    positioningStatement: string;
-    pillars: Array<{
-      id: string;
-      name: string;
-      description?: string | null;
-      targetSharePercent: number;
-    }>;
-  } | null;
-  accounts: Array<{
-    id: string;
-    platform: string;
-    connectionType: string;
-    name: string;
-    handle: string | null;
-    avatarUrl: string | null;
-    status: string;
-    followerCount: number;
-    lastSyncedAt: string | null;
-  }>;
 }
 
 const formatLabel = (val: unknown): string => {
@@ -93,10 +58,6 @@ export function AccountSettingsPage() {
   const [confirmation, setConfirmation] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [replyMode, setReplyMode] = useState('auto_faq_review_rest');
-  const [replyTone, setReplyTone] = useState('match_brand');
-  const [savingReplySettings, setSavingReplySettings] = useState(false);
-  const [replySettingsMessage, setReplySettingsMessage] = useState<string | null>(null);
   const [notifPrefs, setNotifPrefs] = useState({
     inAppAlerts: true,
     emailAlerts: true,
@@ -112,11 +73,6 @@ export function AccountSettingsPage() {
   });
   const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
   const [notifPrefsMsg, setNotifPrefsMsg] = useState<string | null>(null);
-  const [rules, setRules] = useState<Array<{ id: string; name: string; platform: string; conditions: { keywords?: string[] }; actionConfig: { replyText?: string } }>>([]);
-  const [ruleName, setRuleName] = useState('');
-  const [ruleKeywords, setRuleKeywords] = useState('');
-  const [ruleReply, setRuleReply] = useState('');
-  const [rulePlatform, setRulePlatform] = useState('YOUTUBE');
   const confirmed = confirmation === 'DELETE MY ACCOUNT';
 
   const loadProfile = useCallback(async () => {
@@ -126,13 +82,6 @@ export function AccountSettingsPage() {
       const data = await apiFetch<ProfileResponse>('/auth/profile');
       setProfile(data);
       setEditName(data.user.name || '');
-      const prefs = data.preferences || {};
-      if (typeof prefs.smartInboxReplyMode === 'string') {
-        setReplyMode(prefs.smartInboxReplyMode);
-      }
-      if (typeof prefs.replyTone === 'string') {
-        setReplyTone(prefs.replyTone);
-      }
     } catch (err) {
       setProfileError((err as Error).message || 'Could not load profile');
     } finally {
@@ -140,24 +89,14 @@ export function AccountSettingsPage() {
     }
   }, []);
 
-  const loadRules = useCallback(async () => {
-    try {
-      const response = await apiFetch<{ rules: typeof rules }>('/inbox/rules');
-      setRules(response.rules);
-    } catch {
-      // Rules are optional; keep the settings page usable if none exist yet.
-    }
-  }, []);
-
   useEffect(() => {
     void loadProfile();
-    void loadRules();
     void apiFetch<{ preferences?: typeof notifPrefs }>('/notifications/preferences')
       .then((res) => {
         if (res.preferences) setNotifPrefs(res.preferences);
       })
       .catch(() => {});
-  }, [loadProfile, loadRules]);
+  }, [loadProfile]);
 
   const saveNotifPreferences = async () => {
     setSavingNotifPrefs(true);
@@ -197,44 +136,6 @@ export function AccountSettingsPage() {
     }
   };
 
-  const saveReplySettings = async () => {
-    setSavingReplySettings(true);
-    setReplySettingsMessage(null);
-    try {
-      const current = await apiFetch<{ data?: Record<string, unknown> | null }>('/onboarding/preferences');
-      await apiFetch('/onboarding/preferences', {
-        method: 'PUT',
-        body: JSON.stringify({
-          ...(current.data || {}),
-          smartInboxReplyMode: replyMode,
-          replyTone,
-        }),
-      });
-      setReplySettingsMessage('Smart Inbox reply settings saved.');
-    } catch (err) {
-      setReplySettingsMessage((err as Error).message || 'Could not save reply settings.');
-    } finally {
-      setSavingReplySettings(false);
-    }
-  };
-
-  const addRule = async () => {
-    if (!ruleName.trim() || !ruleKeywords.trim() || !ruleReply.trim()) return;
-    await apiFetch('/inbox/rules', {
-      method: 'POST',
-      body: JSON.stringify({ name: ruleName, keyword: ruleKeywords, replyText: ruleReply, platform: rulePlatform }),
-    });
-    setRuleName('');
-    setRuleKeywords('');
-    setRuleReply('');
-    await loadRules();
-  };
-
-  const removeRule = async (id: string) => {
-    await apiFetch(`/inbox/rules/${id}`, { method: 'DELETE' });
-    setRules((current) => current.filter((rule) => rule.id !== id));
-  };
-
   const deleteAccount = async () => {
     if (!confirmed || deleting) return;
     setDeleting(true);
@@ -253,17 +154,12 @@ export function AccountSettingsPage() {
   };
 
   const prefs = profile?.preferences || null;
-  const topics = profile?.topics || null;
   const initials = (profile?.user.name || (session.status === 'authenticated' ? session.user.name : 'U'))
     .split(/\s+/)
     .map((w) => w[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
-
-  const topicPlans = Array.isArray(topics?.topicPlans)
-    ? (topics.topicPlans as Array<{ title?: string; platform?: string; format?: string; priority?: string; notes?: string }>)
-    : [];
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -274,7 +170,7 @@ export function AccountSettingsPage() {
             Creator Profile &amp; Settings
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            View your full creator profile, preferences, topics, brand kit, niche brief, connected channels, and workspace settings.
+            View your creator profile, preferences, notification settings, and account settings.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -304,8 +200,8 @@ export function AccountSettingsPage() {
           title="Loading your full creator profile"
           stages={[
             'Fetching account & workspace details...',
-            'Loading creator preferences, topics & niche brief...',
-            'Syncing brand kit & connected social profiles...',
+            'Loading creator preferences...',
+            'Loading notification settings...',
           ]}
         />
       )}
@@ -423,159 +319,6 @@ export function AccountSettingsPage() {
               </div>
             )}
           </section>
-
-          {/* 3. Interests, Tracked Keywords & Topic Strategy */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Compass className="h-4 w-4 text-indigo-600" />
-                  Content Interests &amp; Topic Strategy
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Interests, tracked keywords, and planned content ideas from onboarding.
-                </p>
-              </div>
-              <Link to="/onboarding" className="text-xs font-medium text-indigo-600 hover:underline inline-flex items-center gap-1">
-                Edit Topics <ExternalLink className="h-3 w-3" />
-              </Link>
-            </div>
-
-            {!topics ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">No topic preferences saved yet.</p>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
-                  <ProfileField label="Interests" value={formatLabel(topics.interests)} />
-                  <ProfileField label="Custom Topics" value={formatLabel(topics.customTopics)} />
-                  <ProfileField label="Tracked Keywords" value={formatLabel(topics.keywordsToTrack)} />
-                  <ProfileField label="Trend Sources" value={formatLabel(topics.trendSources)} />
-                  <ProfileField label="Trend Window" value={formatLabel(topics.trendWindow)} />
-                  <ProfileField label="Topics to Avoid" value={formatLabel(topics.topicsToAvoid)} />
-                </div>
-
-                {topicPlans.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Planned Content Topics ({topicPlans.length})</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {topicPlans.map((tp, idx) => (
-                        <div key={idx} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-slate-900 dark:text-white truncate">{tp.title || 'Untitled topic'}</span>
-                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 capitalize">
-                              {tp.priority || 'medium'}
-                            </span>
-                          </div>
-                          <div className="text-xs text-slate-500 mt-1 capitalize">
-                            {tp.platform} · {tp.format}
-                            {tp.notes ? ` — ${tp.notes}` : ''}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-
-          {/* 4. Niche Brief & Brand Kit Snapshot */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-indigo-600" />
-                  Active Niche Brief {profile.nicheBrief ? `(v${profile.nicheBrief.version})` : ''}
-                </h2>
-                <Link to="/dashboard/niches" className="text-xs font-medium text-indigo-600 hover:underline">
-                  Manage Brief →
-                </Link>
-              </div>
-              {!profile.nicheBrief ? (
-                <p className="text-sm text-slate-500">No Niche Brief saved yet. Create one in Niche Brief or Automation Center.</p>
-              ) : (
-                <div className="space-y-3 text-sm">
-                  <ProfileField label="Category" value={profile.nicheBrief.category} />
-                  <ProfileField label="Positioning Statement" value={profile.nicheBrief.positioningStatement} />
-                  <ProfileField label="Audience Persona" value={profile.nicheBrief.persona} />
-                  <ProfileField label="Pain Point" value={profile.nicheBrief.painPoint} />
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-slate-500">Content Pillars</span>
-                    <div className="flex flex-wrap gap-2">
-                      {profile.nicheBrief.pillars.map((p) => (
-                        <span
-                          key={p.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-xs font-medium"
-                        >
-                          {p.name} ({p.targetSharePercent}%)
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Palette className="h-4 w-4 text-indigo-600" />
-                  Brand Kit &amp; Connected Channels
-                </h2>
-                <Link to="/dashboard/accounts" className="text-xs font-medium text-indigo-600 hover:underline inline-flex items-center gap-1">
-                  <Link2 className="h-3.5 w-3.5" /> Manage Accounts
-                </Link>
-              </div>
-
-              {profile.brandKit && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">{profile.brandKit.brandName}</span>
-                    <span className="text-slate-500">{profile.brandKit.fontFamily}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: profile.brandKit.primaryColor }} />
-                      Primary: {profile.brandKit.primaryColor}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-3.5 w-3.5 rounded-full border" style={{ backgroundColor: profile.brandKit.secondaryColor }} />
-                      Secondary: {profile.brandKit.secondaryColor}
-                    </span>
-                  </div>
-                  <div className="text-slate-500">Voice: {profile.brandKit.voice}</div>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-                  Connected Social Accounts ({profile.accounts.length})
-                </div>
-                {profile.accounts.length === 0 ? (
-                  <p className="text-sm text-slate-500">No social accounts connected yet.</p>
-                ) : (
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {profile.accounts.map((acc) => (
-                      <div
-                        key={acc.id}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-900 dark:text-white truncate">{acc.name}</div>
-                          <div className="text-xs text-slate-500 truncate">
-                            {acc.platform} {acc.handle ? `· ${acc.handle}` : ''} · {acc.followerCount.toLocaleString()} followers
-                          </div>
-                        </div>
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${acc.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-amber-100 text-amber-700'}`}>
-                          {acc.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
         </>
       )}
 
@@ -693,64 +436,62 @@ export function AccountSettingsPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 sm:p-6">
-        <div className="flex items-start gap-3">
-          <Bot className="h-5 w-5 text-indigo-600 mt-0.5" />
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Smart Inbox automatic replies</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">Rules are applied first. AI replies then follow this setting whenever a new comment is synced.</p>
-          </div>
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Legal &amp; Privacy</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Review Crevo&apos;s privacy policy, terms of service, and data deletion instructions.
+          </p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
-          <label className="text-sm font-medium text-slate-800 dark:text-slate-200">
-            Reply mode
-            <select value={replyMode} onChange={(event) => setReplyMode(event.target.value)} className="mt-1.5 w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
-              <option value="review_every">Review every reply</option>
-              <option value="auto_faq_review_rest">Auto-send FAQs and review the rest</option>
-              <option value="send_all">Send all automatically</option>
-              <option value="no_ai_replies">No AI replies (rules still work)</option>
-            </select>
-          </label>
-          <label className="text-sm font-medium text-slate-800 dark:text-slate-200">
-            Reply tone
-            <select value={replyTone} onChange={(event) => setReplyTone(event.target.value)} className="mt-1.5 w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
-              <option value="match_brand">Match brand voice</option>
-              <option value="warm_friendly">Warm &amp; friendly</option>
-              <option value="concise_helpful">Concise &amp; helpful</option>
-              <option value="professional">Professional</option>
-              <option value="playful">Playful</option>
-            </select>
-          </label>
-        </div>
-        <div className="flex items-center gap-3 mt-4">
-          <button type="button" onClick={() => void saveReplySettings()} disabled={savingReplySettings} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-50">
-            {savingReplySettings ? 'Saving...' : 'Save reply settings'}
-          </button>
-          {replySettingsMessage && <span className="text-sm text-slate-600 dark:text-slate-300">{replySettingsMessage}</span>}
-        </div>
-        <div className="mt-6 pt-5 border-t border-indigo-200 dark:border-indigo-900/70">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Rule-based replies</h3>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">Use comma-separated keywords. Matching rules send their predefined reply before AI is considered.</p>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mt-3">
-            <input value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="Rule name" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
-            <input value={ruleKeywords} onChange={(event) => setRuleKeywords(event.target.value)} placeholder="Keywords: price, cost" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
-            <input value={ruleReply} onChange={(event) => setRuleReply(event.target.value)} placeholder="Automatic reply" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
-            <div className="flex gap-2">
-              <select value={rulePlatform} onChange={(event) => setRulePlatform(event.target.value)} className="min-w-0 flex-1 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
-                <option value="YOUTUBE">YouTube</option>
-                <option value="FACEBOOK">Facebook</option>
-                <option value="INSTAGRAM">Instagram</option>
-                <option value="LINKEDIN">LinkedIn</option>
-              </select>
-              <button type="button" onClick={() => void addRule()} className="px-3 py-2 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-sm font-medium">Add</button>
+
+        <div className="divide-y divide-slate-200 dark:divide-slate-800 border-2 border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <Link
+            to="/privacy-policy"
+            className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Shield className="h-5 w-5 text-indigo-600 mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-900 dark:text-white">Privacy Policy</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Learn how Crevo collects, uses, stores, and protects your personal information.
+                </p>
+              </div>
             </div>
-          </div>
-          {rules.length > 0 && <div className="mt-3 space-y-2">
-            {rules.map((rule) => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 dark:border-indigo-900/60 bg-white/70 dark:bg-slate-900/60 px-3 py-2 text-xs">
-              <span className="min-w-0"><strong>{rule.name}</strong> · {rule.platform} · {(rule.conditions?.keywords || []).join(', ')} → {rule.actionConfig?.replyText}</span>
-              <button type="button" onClick={() => void removeRule(rule.id)} className="text-rose-600 hover:underline shrink-0">Delete</button>
-            </div>)}
-          </div>}
+            <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
+
+          <Link
+            to="/terms"
+            className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <FileText className="h-5 w-5 text-indigo-600 mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-900 dark:text-white">Terms of Service</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Review the terms and conditions for using Crevo.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
+
+          <Link
+            to="/data-deletion"
+            className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Trash2 className="h-5 w-5 text-indigo-600 mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-900 dark:text-white">Data Deletion</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Learn how to request deletion of your account and personal data.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
         </div>
       </section>
 

@@ -545,7 +545,7 @@ router.post('/creative', async (req: AuthRequest, res) => {
 
 router.post(
   '/publish',
-  requireRole('ADMIN', 'STRATEGIST', 'USER'),
+  requireRole('ADMIN', 'USER'),
   async (req: AuthRequest, res) => {
     const parsed = z
       .object({
@@ -784,7 +784,7 @@ router.post(
 
 router.post(
   '/crosspost-facebook',
-  requireRole('ADMIN', 'STRATEGIST', 'USER'),
+  requireRole('ADMIN', 'USER'),
   async (req: AuthRequest, res) => {
     try {
       const parsed = z

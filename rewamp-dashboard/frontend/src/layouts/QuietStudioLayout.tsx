@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Calendar,
-  CheckSquare,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
@@ -190,7 +189,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!searchOpen) return;
     window.setTimeout(() => searchInputRef.current?.focus(), 20);
-    if (session.status === 'authenticated' && session.user.role !== 'APPROVER') {
+    if (session.status === 'authenticated') {
       void apiFetch<{
         items?: Array<{ id: string; title: string; status: string }>;
         history?: Array<{ id: string; title: string; status: string }>;
@@ -202,8 +201,7 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
 
   const role = session.status === 'authenticated' ? session.user.role : 'USER';
   const isAdmin = role === 'ADMIN';
-  const isApprover = role === 'APPROVER' || role === 'ADMIN';
-  const showCreatorNav = role !== 'APPROVER';
+  const showCreatorNav = true;
   const userName = session.status === 'authenticated' ? session.user.name || session.user.email : '';
 
   const sidebarWidth = collapsed ? 'w-16' : 'w-[240px]';
@@ -215,19 +213,15 @@ export function QuietStudioLayout({ children }: { children: ReactNode }) {
     .toUpperCase();
 
   const navGroups = useMemo(() => {
-    const groups: NavGroup[] = showCreatorNav ? [...CREATOR_GROUPS] : [];
-    const roleItems: NavEntry[] = [];
-    if (isApprover) {
-      roleItems.push({ id: 'approvals', to: '/approvals', label: 'Approvals', icon: CheckSquare });
-    }
+    const groups: NavGroup[] = [...CREATOR_GROUPS];
     if (isAdmin) {
-      roleItems.push({ id: 'admin', to: '/admin', label: 'Admin', icon: Shield });
-    }
-    if (roleItems.length > 0) {
-      groups.push({ label: 'WORKSPACE', items: roleItems });
+      groups.push({
+        label: 'WORKSPACE',
+        items: [{ id: 'admin', to: '/admin', label: 'Admin', icon: Shield }],
+      });
     }
     return groups;
-  }, [showCreatorNav, isApprover, isAdmin]);
+  }, [isAdmin]);
 
   const flatDestinations = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 

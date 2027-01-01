@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { ApiError, apiFetch, setStoredToken } from '../lib/api';
 
-export type UserRole = 'ADMIN' | 'STRATEGIST' | 'APPROVER' | 'USER';
+export type UserRole = 'ADMIN' | 'USER';
 
 export interface AuthUser {
   id: string;
@@ -23,7 +23,7 @@ interface DashboardContextValue {
   selectedAccountId: string;
   setSelectedAccountId: (id: string) => void;
   login: (email: string, password: string) => Promise<AuthUser>;
-  register: (name: string, email: string, password: string, role?: 'STRATEGIST' | 'APPROVER') => Promise<AuthUser>;
+  register: (name: string, email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -101,10 +101,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   };
 
-  const register = async (name: string, email: string, password: string, role: 'STRATEGIST' | 'APPROVER' = 'STRATEGIST') => {
+  const register = async (name: string, email: string, password: string) => {
     const data = await apiFetch<{ user: AuthUser; token?: string }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password, role }),
+      body: JSON.stringify({ name, email, password }),
     });
     if (data.token) setStoredToken(data.token);
     setSession({ status: 'authenticated', user: data.user });

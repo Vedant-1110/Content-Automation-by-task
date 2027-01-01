@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma, withDbRetry } from '../utils/prisma.js';
+import { revokeUpstreamOAuthToken } from '../services/compliance-cleanup.service.js';
+import { decryptSecret } from '../utils/crypto.js';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { signToken } from '../middleware/auth.js';
 import { resolveYouTubeChannel, syncYouTubeAccount } from '../services/youtube.service.js';
@@ -345,6 +347,9 @@ router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => 
       return;
     }
 
+    if (account.accessTokenEncrypted) {
+      await revokeUpstreamOAuthToken(account.platform, decryptSecret(account.accessTokenEncrypted));
+    }
     await prisma.socialAccount.delete({ where: { id: account.id } });
     await prisma.activityLog.create({
       data: {

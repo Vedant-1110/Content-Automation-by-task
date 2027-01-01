@@ -101,7 +101,7 @@ router.get('/profiles', async (req: AuthRequest, res: Response): Promise<void> =
   }
 });
 
-router.post('/profiles', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/profiles', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const parsed = nicheBriefSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -157,7 +157,7 @@ router.post('/profiles', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req:
   }
 });
 
-router.put('/profiles/:profileId', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/profiles/:profileId', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const parsed = nicheBriefSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -222,7 +222,7 @@ router.put('/profiles/:profileId', requireRole('ADMIN', 'STRATEGIST', 'USER'), a
   }
 });
 
-router.patch('/profiles/:profileId/rename', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.patch('/profiles/:profileId/rename', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { profileName } = z.object({ profileName: z.string().min(2).max(100) }).parse(req.body);
     const workspaceId = req.user!.workspaceId;
@@ -246,7 +246,7 @@ router.patch('/profiles/:profileId/rename', requireRole('ADMIN', 'STRATEGIST', '
   }
 });
 
-router.post('/profiles/:profileId/activate', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/profiles/:profileId/activate', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const workspaceId = req.user!.workspaceId;
     const targetId = String(req.params.profileId);
@@ -278,7 +278,7 @@ router.post('/profiles/:profileId/activate', requireRole('ADMIN', 'STRATEGIST', 
   }
 });
 
-router.post('/profiles/:profileId/duplicate', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/profiles/:profileId/duplicate', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const workspaceId = req.user!.workspaceId;
     const targetId = String(req.params.profileId);
@@ -326,7 +326,7 @@ router.post('/profiles/:profileId/duplicate', requireRole('ADMIN', 'STRATEGIST',
   }
 });
 
-router.delete('/profiles/:profileId', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.delete('/profiles/:profileId', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const workspaceId = req.user!.workspaceId;
     const targetId = String(req.params.profileId);
@@ -382,7 +382,7 @@ router.get('/profiles/:profileId/versions', async (req: AuthRequest, res: Respon
   }
 });
 
-router.post('/profiles/:profileId/restore/:versionId', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/profiles/:profileId/restore/:versionId', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const workspaceId = req.user!.workspaceId;
     const targetId = String(req.params.profileId);
@@ -441,7 +441,7 @@ router.post('/profiles/:profileId/restore/:versionId', requireRole('ADMIN', 'STR
 
 router.post(
   '/',
-  requireRole('ADMIN', 'STRATEGIST', 'USER'),
+  requireRole('ADMIN', 'USER'),
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
       const parsed = nicheBriefSchema.safeParse(req.body);

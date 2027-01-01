@@ -69,7 +69,7 @@ export function ApproverDashboard() {
           <Clock className="h-8 w-8 text-slate-400 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-900 dark:text-white">No items awaiting approval</h3>
           <p className="text-xs text-slate-500 mt-1">
-            When strategists submit content drafts or AI replies for review, they will appear here.
+            When creators submit content drafts or AI replies for review, they will appear here.
           </p>
         </div>
       ) : (

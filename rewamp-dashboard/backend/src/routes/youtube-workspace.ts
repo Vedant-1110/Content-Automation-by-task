@@ -172,7 +172,7 @@ router.post('/creative', async (req: AuthRequest, res) => {
 });
 router.post(
   '/upload',
-  requireRole('ADMIN', 'STRATEGIST', 'USER'),
+  requireRole('ADMIN', 'USER'),
   async (req: AuthRequest, res) => {
     const data = z
       .object({

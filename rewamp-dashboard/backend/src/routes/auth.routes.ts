@@ -2,6 +2,8 @@ import { Router, Request as ExpressRequest, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
+import { deleteCloudinaryAssetIfUnreferenced, revokeUpstreamOAuthToken } from '../services/compliance-cleanup.service.js';
+import { decryptSecret } from '../utils/crypto.js';
 import { sendEmail } from '../utils/mailer.js';
 import { AuthRequest, invalidateAuthCache, requireAuth, signToken } from '../middleware/auth.js';
 import { getGoogleSignInUrl, signInWithGoogle } from '../services/google-auth.service.js';
@@ -21,7 +23,6 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: passwordPolicy,
   name: z.string().min(2).max(80),
-  role: z.enum(['STRATEGIST', 'APPROVER']).default('STRATEGIST'),
 });
 
 const loginSchema = z.object({
@@ -160,7 +161,7 @@ router.post('/register', async (req, res: Response): Promise<void> => {
       return;
     }
 
-    const { email, password, name, role } = parsed.data;
+    const { email, password, name } = parsed.data;
     const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     if (existing) {
       res.status(409).json({ error: 'Email is already registered' });
@@ -174,7 +175,7 @@ router.post('/register', async (req, res: Response): Promise<void> => {
         email: email.toLowerCase(),
         passwordHash,
         name,
-        role,
+        role: 'USER',
         workspaces: {
           create: { name: `${name}'s Workspace` },
         },
@@ -297,11 +298,50 @@ router.delete('/account', requireAuth, async (req: AuthRequest, res: Response): 
       return;
     }
     const userId = req.user!.id;
+    const workspaceId = req.user!.workspaceId;
+
+    // Best-effort upstream OAuth revocation & Cloudinary cleanup before cascade delete
+    try {
+      const [accounts, thumbnails, ytDrafts] = await Promise.all([
+        workspaceId
+          ? prisma.socialAccount.findMany({
+              where: { workspaceId },
+              select: { platform: true, accessTokenEncrypted: true },
+            })
+          : Promise.resolve([]),
+        workspaceId
+          ? prisma.thumbnailAsset.findMany({
+              where: { workspaceId },
+              select: { id: true, imageUrl: true },
+            })
+          : Promise.resolve([]),
+        workspaceId
+          ? prisma.youtubeDraft.findMany({
+              where: { workspaceId },
+              select: { id: true, thumbnailUrl: true },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      await Promise.allSettled([
+        ...accounts.map(async (acc) => {
+          if (!acc.accessTokenEncrypted) return false;
+          const token = decryptSecret(acc.accessTokenEncrypted);
+          return revokeUpstreamOAuthToken(acc.platform, token);
+        }),
+        ...thumbnails.map((item) => deleteCloudinaryAssetIfUnreferenced(item.imageUrl, item.id)),
+        ...ytDrafts.map((item) => deleteCloudinaryAssetIfUnreferenced(item.thumbnailUrl, item.id)),
+      ]);
+    } catch (cleanupErr) {
+      console.warn('Best-effort account cleanup warning:', (cleanupErr as Error).message);
+    }
+
     await prisma.user.delete({ where: { id: userId } });
+    invalidateAuthCache(userId);
     res.clearCookie('auth_token', { path: '/' });
     res.json({ ok: true });
   } catch (err) {
-    console.error('Account deletion error:', (err as Error).message);
+    console.error('Account deletion error:', err);
     res.status(500).json({ error: 'Unable to delete your account. Please contact support.' });
   }
 });

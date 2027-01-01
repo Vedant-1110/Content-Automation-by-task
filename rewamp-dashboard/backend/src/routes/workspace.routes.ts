@@ -902,10 +902,6 @@ router.post('/studio/drafts', async (req: AuthRequest, res: Response): Promise<v
 
 router.patch('/studio/drafts/:id/decision', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    if (req.user!.role !== 'APPROVER' && req.user!.role !== 'ADMIN') {
-      res.status(403).json({ error: 'Only an Approver or Admin can review drafts.' });
-      return;
-    }
     const id = String(req.params.id);
     const parsed = z
       .object({

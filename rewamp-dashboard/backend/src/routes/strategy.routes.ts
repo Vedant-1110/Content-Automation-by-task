@@ -34,7 +34,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
   res.json({ strategy: await readStrategy(req) });
 });
 
-router.put('/', requireRole('ADMIN', 'STRATEGIST', 'USER'), async (req: AuthRequest, res: Response) => {
+router.put('/', requireRole('ADMIN', 'USER'), async (req: AuthRequest, res: Response) => {
   const parsed = strategyShape.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid strategy data' }); return; }
   const saved = await saveStrategy(req, { ...(await readStrategy(req)), ...parsed.data });

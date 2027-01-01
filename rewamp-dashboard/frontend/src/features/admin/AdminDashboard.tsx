@@ -11,6 +11,7 @@ import {
   XCircle,
   Activity,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiFetch } from '../../lib/api';
 
 interface AdminStats {
@@ -94,21 +95,27 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
     warning80Percent: boolean;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'USER' as 'USER' | 'ADMIN' });
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (isManualRefresh = false) => {
+    if (isManualRefresh && refreshing) return;
+    if (isManualRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [s, u, a, j, tm, apify] = await Promise.all([
-        apiFetch<AdminStats>('/admin/stats'),
-        apiFetch<{ users: AdminUser[] }>('/admin/users'),
-        apiFetch<{ accounts: AdminAccount[] }>('/admin/accounts'),
-        apiFetch<{ jobs: SyncJob[] }>('/admin/sync-jobs'),
-        apiFetch<typeof trendingStatus>('/admin/trending-maintenance').catch(() => null),
-        apiFetch<typeof apifyUsage>('/admin/apify-usage').catch(() => null),
+        apiFetch<AdminStats>('/admin/stats', { cache: 'no-store' }),
+        apiFetch<{ users: AdminUser[] }>('/admin/users', { cache: 'no-store' }),
+        apiFetch<{ accounts: AdminAccount[] }>('/admin/accounts', { cache: 'no-store' }),
+        apiFetch<{ jobs: SyncJob[] }>('/admin/sync-jobs', { cache: 'no-store' }),
+        apiFetch<typeof trendingStatus>('/admin/trending-maintenance', { cache: 'no-store' }).catch(() => null),
+        apiFetch<typeof apifyUsage>('/admin/apify-usage', { cache: 'no-store' }).catch(() => null),
       ]);
       setStats(s);
       setUsers(u.users);
@@ -116,10 +123,18 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
       setSyncJobs(j.jobs);
       if (tm) setTrendingStatus(tm);
       if (apify) setApifyUsage(apify);
+      if (isManualRefresh) {
+        toast.success('Admin dashboard refreshed');
+      }
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message || 'Failed to load admin data';
+      setError(message);
+      if (isManualRefresh) {
+        toast.error(message);
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -136,6 +151,21 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
       await loadData();
     } catch (err) {
       setError((err as Error).message);
+    }
+  };
+
+  const handleRoleChange = async (userId: string, role: 'ADMIN' | 'USER') => {
+    try {
+      await apiFetch(`/admin/users/${userId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      });
+      toast.success(`User role updated to ${role}`);
+      await loadData();
+    } catch (err) {
+      const message = (err as Error).message || 'Failed to update user role';
+      setError(message);
+      toast.error(message);
     }
   };
 
@@ -180,11 +210,13 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
           </p>
         </div>
         <button
-          onClick={() => void loadData()}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          type="button"
+          disabled={refreshing || loading}
+          onClick={() => void loadData(true)}
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <RefreshCw className="h-4 w-4" />
-          Refresh
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Refreshing...' : 'Refresh'}
         </button>
       </div>
 
@@ -407,9 +439,14 @@ export function AdminDashboard({ activeTab = 'overview' }: { activeTab?: 'overvi
                       <div className="text-xs text-slate-500">{u.email}</div>
                     </td>
                     <td className="px-5 py-3">
-                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${u.role === 'ADMIN' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
-                        {u.role}
-                      </span>
+                      <select
+                        value={u.role === 'ADMIN' ? 'ADMIN' : 'USER'}
+                        onChange={(e) => void handleRoleChange(u.id, e.target.value as 'ADMIN' | 'USER')}
+                        className={`px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 ${u.role === 'ADMIN' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'bg-slate-50 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}
+                      >
+                        <option value="USER">User</option>
+                        <option value="ADMIN">Admin</option>
+                      </select>
                     </td>
                     <td className="px-5 py-3 text-slate-600 dark:text-slate-400">{u._count?.socialAccounts ?? 0}</td>
                     <td className="px-5 py-3">

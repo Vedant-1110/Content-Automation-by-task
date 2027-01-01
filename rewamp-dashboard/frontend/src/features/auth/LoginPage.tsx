@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Sparkles, Lock, Mail, User as UserIcon, ArrowRight } from 'lucide-react';
 import { useDashboard } from '../../providers/dashboard';
 import { apiFetch } from '../../lib/api';
@@ -12,7 +12,6 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [resetCode, setResetCode] = useState('');
-  const [role, setRole] = useState<'STRATEGIST' | 'APPROVER'>('STRATEGIST');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -63,15 +62,13 @@ export function LoginPage() {
       const user =
         mode === 'login'
           ? await login(email, password)
-          : await register(name, email, password, role);
+          : await register(name, email, password);
       const target =
         user.role === 'ADMIN'
           ? '/admin'
-          : user.role === 'APPROVER'
-            ? '/approvals'
-            : mode === 'register'
-              ? '/onboarding'
-              : '/dashboard';
+          : mode === 'register'
+            ? '/onboarding'
+            : '/dashboard';
       navigate(target, { replace: true });
     } catch (err) {
       setError((err as Error).message || 'Authentication failed');
@@ -146,19 +143,6 @@ export function LoginPage() {
                     className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Role
-                </label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as 'STRATEGIST' | 'APPROVER')}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="STRATEGIST">Strategist (Create goals, ideas, plans &amp; channels)</option>
-                  <option value="APPROVER">Approver (Review &amp; approve content only)</option>
-                </select>
               </div>
             </>
           )}
@@ -295,8 +279,14 @@ export function LoginPage() {
               </>
             )}
           </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500">
-            Roles: <strong>Admin</strong> (/admin) · <strong>Strategist</strong> (/dashboard) · <strong>Approver</strong> (/approvals)
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center justify-center gap-3">
+            <Link to="/privacy-policy" className="hover:text-slate-600 dark:hover:text-slate-300 underline">
+              Privacy Policy
+            </Link>
+            <span>·</span>
+            <Link to="/terms" className="hover:text-slate-600 dark:hover:text-slate-300 underline">
+              Terms of Service
+            </Link>
           </div>
         </div>
       </div>

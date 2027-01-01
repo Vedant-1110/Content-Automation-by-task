@@ -35,6 +35,7 @@ import { startAccountSyncScheduler } from './services/account-sync.service.js';
 import { startProductionReminderScheduler } from './services/production-planner.service.js';
 import { startScheduledDraftReconciler } from './services/scheduled-reconciler.service.js';
 import { startAnalyticsSnapshotScheduler } from './services/analytics-snapshots.service.js';
+import { startComplianceRetentionScheduler } from './services/compliance-cleanup.service.js';
 import { getMediaRootDir } from './services/ffmpeg-media.service.js';
 
 const app = express();
@@ -154,4 +155,5 @@ app.listen(PORT, () => {
   startAccountSyncScheduler();
   startProductionReminderScheduler();
   startAnalyticsSnapshotScheduler();
+  startComplianceRetentionScheduler();
 });

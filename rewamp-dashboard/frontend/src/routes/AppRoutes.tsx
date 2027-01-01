@@ -5,11 +5,13 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { QuietStudioLayout } from '../layouts/QuietStudioLayout';
 
 const AdminDashboard = lazy(() => import('../features/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const PrivacyPolicyPage = lazy(() => import('../features/legal/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsOfServicePage = lazy(() => import('../features/legal/TermsOfServicePage').then((m) => ({ default: m.TermsOfServicePage })));
+const DataDeletionPage = lazy(() => import('../features/legal/DataDeletionPage').then((m) => ({ default: m.DataDeletionPage })));
 const YoutubeWorkspace = lazy(() => import('../features/youtube/Workspace').then((m) => ({ default: m.YoutubeWorkspace })));
 const InstagramWorkspace = lazy(() => import('../features/instagram/Workspace').then((m) => ({ default: m.InstagramWorkspace })));
 const TrendDiscoveryPage = lazy(() => import('../features/trends/TrendDiscoveryPage').then((m) => ({ default: m.TrendDiscoveryPage })));
 const OnboardingPage = lazy(() => import('../features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
-const ApproverDashboard = lazy(() => import('../features/approvals/ApproverDashboard').then((m) => ({ default: m.ApproverDashboard })));
 const CreatePage = lazy(() => import('../features/composer/CreatePage').then((m) => ({ default: m.CreatePage })));
 const ComposerPage = lazy(() => import('../features/composer/ComposerPage').then((m) => ({ default: m.ComposerPage })));
 const ContentPage = lazy(() => import('../features/content/ContentPage').then((m) => ({ default: m.ContentPage })));
@@ -62,11 +64,9 @@ export function AppRoutes() {
               to={
                 session.user.role === 'ADMIN'
                   ? '/admin'
-                  : session.user.role === 'APPROVER'
-                    ? '/approvals'
-                    : sessionStorage.getItem('just_registered')
-                      ? '/onboarding'
-                      : '/dashboard'
+                  : sessionStorage.getItem('just_registered')
+                    ? '/onboarding'
+                    : '/dashboard'
               }
               replace
             />
@@ -75,6 +75,10 @@ export function AppRoutes() {
           )
         }
       />
+
+      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+      <Route path="/terms" element={<TermsOfServicePage />} />
+      <Route path="/data-deletion" element={<DataDeletionPage />} />
 
       <Route
         path="/"
@@ -109,32 +113,20 @@ export function AppRoutes() {
       <Route
         path="/onboarding"
         element={
-          <RequireAuth allowedRoles={['STRATEGIST', 'USER', 'ADMIN']}>
+          <RequireAuth allowedRoles={['USER', 'ADMIN']}>
             <OnboardingPage />
           </RequireAuth>
         }
       />
 
-      {/* Approver Routes */}
-      <Route
-        path="/approvals/*"
-        element={
-          <RequireAuth allowedRoles={['APPROVER', 'ADMIN']}>
-            <QuietStudioLayout>
-              <Routes>
-                <Route index element={<ApproverDashboard />} />
-                <Route path="*" element={<Navigate to="/approvals" replace />} />
-              </Routes>
-            </QuietStudioLayout>
-          </RequireAuth>
-        }
-      />
+      {/* Redirect legacy /approvals route to /dashboard */}
+      <Route path="/approvals/*" element={<Navigate to="/dashboard" replace />} />
 
-      {/* User / Strategist Dashboard Routes */}
+      {/* User Dashboard Routes */}
       <Route
         path="/dashboard/*"
         element={
-          <RequireAuth allowedRoles={['STRATEGIST', 'USER', 'ADMIN']}>
+          <RequireAuth allowedRoles={['USER', 'ADMIN']}>
             <QuietStudioLayout>
               <Routes>
                 <Route index element={<HomePage />} />

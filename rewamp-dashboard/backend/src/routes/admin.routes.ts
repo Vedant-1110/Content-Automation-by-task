@@ -105,7 +105,7 @@ const createUserSchema = z.object({
   email: z.string().email(),
   name: z.string().min(2).max(80),
   password: z.string().min(6),
-  role: z.enum(['ADMIN', 'STRATEGIST', 'APPROVER', 'USER']).default('STRATEGIST'),
+  role: z.enum(['ADMIN', 'USER']).default('USER'),
 });
 
 router.post('/users', async (req: AuthRequest, res: Response): Promise<void> => {
@@ -166,6 +166,17 @@ router.patch('/users/:id/status', async (req: AuthRequest, res: Response): Promi
       return;
     }
 
+    if (!isActive) {
+      const targetUser = await prisma.user.findUnique({ where: { id }, select: { role: true, isActive: true } });
+      if (targetUser?.role === 'ADMIN' && targetUser.isActive) {
+        const activeAdmins = await prisma.user.count({ where: { role: 'ADMIN', isActive: true } });
+        if (activeAdmins <= 1) {
+          res.status(400).json({ error: 'Cannot deactivate the last active administrator' });
+          return;
+        }
+      }
+    }
+
     const user = await prisma.user.update({
       where: { id },
       data: { isActive },
@@ -185,6 +196,50 @@ router.patch('/users/:id/status', async (req: AuthRequest, res: Response): Promi
   } catch (err) {
     console.error('Admin toggle user status error:', err);
     res.status(500).json({ error: 'Failed to update user status' });
+  }
+});
+
+router.patch('/users/:id/role', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const parsed = z.object({ role: z.enum(['ADMIN', 'USER']) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid role. Must be ADMIN or USER.' });
+      return;
+    }
+
+    const { role } = parsed.data;
+    if (role !== 'ADMIN') {
+      const targetUser = await prisma.user.findUnique({ where: { id }, select: { role: true, isActive: true } });
+      if (targetUser?.role === 'ADMIN' && targetUser.isActive) {
+        const activeAdmins = await prisma.user.count({ where: { role: 'ADMIN', isActive: true } });
+        if (activeAdmins <= 1) {
+          res.status(400).json({ error: 'Cannot remove the last active administrator' });
+          return;
+        }
+      }
+    }
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: { role },
+      select: { id: true, email: true, name: true, role: true, isActive: true },
+    });
+
+    await prisma.activityLog.create({
+      data: {
+        userId: req.user?.id,
+        action: 'ADMIN_UPDATED_USER_ROLE',
+        entityType: 'User',
+        entityId: user.id,
+        metadata: { role },
+      },
+    });
+
+    res.json({ user });
+  } catch (err) {
+    console.error('Admin update user role error:', err);
+    res.status(500).json({ error: 'Failed to update user role' });
   }
 });
 
